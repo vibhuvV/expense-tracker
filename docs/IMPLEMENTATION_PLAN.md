@@ -410,7 +410,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 
 | Phase | Status | Branch merged | Summary added |
 | --- | --- | --- | --- |
-| 0 Foundations | ☐ | ☐ | ☐ |
+| 0 Foundations | ☑ | ☑ | ☑ |
 | 1 Auth and authorization | ☐ | ☐ | ☐ |
 | 2 Categories | ☐ | ☐ | ☐ |
 | 3 Transactions and quick-add | ☐ | ☐ | ☐ |
@@ -426,6 +426,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 Append after each phase, in this format:
 
 ```text
+```text
 ### Phase N — <title> (<date>)
 - Built: …
 - Key decisions: …
@@ -433,3 +434,14 @@ Append after each phase, in this format:
 - What to learn: …
 - Open risks / follow-ups: …
 ```
+
+### Phase 0 — Foundations (2026-12-11)
+- Built: pinned toolchain (Node 26, TS ~6.0.3, exact deps per ADR-0012); TanStack Start scaffold; Postgres 18 via Compose (dev + test DBs); Drizzle migrate tooling; Zod-validated env with fail-fast; security middleware (headers, CSP, CSRF on server fns, request ids, AppError mapping); publicFn/protectedFn stubs; /api/health; two custom daisyUI themes with no-flash light/dark/system toggle; AppShell (sidebar md+, bottom tabs at 375 px); shared primitives; three-project Vitest harness with schema-per-process isolation and a non-test-DB guard; Playwright e2e on :3100; ESLint import boundaries incl. the createServerFn ban; lefthook (pre-commit lint-staged + typecheck, pre-push tests); CI workflow; README quick start.
+- Key decisions: scaffold pins kept (nitro 3 beta, react-start 1.170.1 + react-router 1.171.0); themes named expense-light/expense-dark carried by data-theme; AppShell as pathless _app layout (rename to _authed in Phase 1); HTTP tests drive a real build + preview, not a mocked runner; boundary rules implemented as one inline resolving rule (no new deps); drizzle journal + snapshots committed.
+- Verify manually: fresh clone → pnpm install → docker compose up -d → cp .env.example .env → pnpm dev serves the themed shell (timed, target < 10 min); theme reload without flash; 375 px bottom tabs; curl security headers and {"status":"ok"} health; DATABASE_URL removal fails fast naming the variable.
+- What to learn: Vite environments (client vs server bundles), ESLint flat config with specifier-resolving boundary rules, Docker Compose healthchecks, pnpm save-exact pinning.
+- Open risks / follow-ups: BACKLOG #23 — serverFn registry empty in the nitro production build (Phase 1.1 blocker); #24 — publicFn/protectedFn must become literal createServerFn chains (Phase 1.1 redesign, ADR check); #25 — test-helper pool lacks INT8 parser (first money column); CI unexercised until the first GitHub push; nitro/vite upgrades deliberate.
+```
+
+<!-- Placeholder for future phase summaries -->
+

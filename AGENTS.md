@@ -4,8 +4,8 @@ Personal finance web app for tracking income, expenses, recurring outflows, budg
 net worth, with rule-based insights. Iteration 1 is manual data entry only (no bank integrations).
 One full-stack TypeScript codebase: TanStack Start + PostgreSQL (Drizzle ORM) + daisyUI on Tailwind CSS.
 
-**Status:** Phase 0 (foundations) is implemented on `phase/0-foundations`, pending merge; later phases have not
-started. Commands below all exist except the last row (`pnpm db:seed` · `pnpm recurring:run`, Phases 3–4).
+**Status:** Phase 0 (foundations) is merged to `main`; Phase 1 (auth) is next. Commands below all exist
+except the last row (`pnpm db:seed` · `pnpm recurring:run`, Phases 3–4).
 Order of work: [Implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
 Read next: [PRD](docs/PRD.md) (what to build) → [Architecture](docs/ARCHITECTURE.md) (how it fits together)
