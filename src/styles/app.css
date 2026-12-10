@@ -1,2 +1,90 @@
-@import "tailwindcss";
-@plugin "daisyui";
+@import 'tailwindcss';
+
+/*
+ * Theme system (ADR-0011): exactly two custom themes, no built-in daisyUI themes.
+ * `themes: false` keeps the built-ins out of the bundle; the `@plugin "daisyui/theme"`
+ * blocks below register `expense-light` and `expense-dark` instead.
+ *
+ * The choice is applied before first paint by an inline script in `src/routes/__root.tsx`
+ * that sets `data-theme` on <html>; `default: true` (light) and `prefersdark: true` (dark)
+ * are the no-JavaScript fallbacks.
+ */
+@plugin "daisyui" {
+  themes: false;
+}
+
+/*
+ * Palette rationale: a money app should feel quiet and trustworthy. Slate base for
+ * surfaces, a muted teal-blue primary (clear but not loud), emerald reserved for
+ * positive/success states. Text-on-colour pairs below hold WCAG AA contrast (≥ 4.5:1
+ * for body-size text) within their own theme.
+ */
+@plugin "daisyui/theme" {
+  name: 'expense-light';
+  default: true;
+  prefersdark: false;
+  color-scheme: 'light';
+  --color-base-100: oklch(98.4% 0.003 247.9);
+  --color-base-200: oklch(96.8% 0.007 247.9);
+  --color-base-300: oklch(92.9% 0.013 255.5);
+  --color-base-content: oklch(27.9% 0.041 260);
+  --color-primary: oklch(48.8% 0.099 224.2);
+  --color-primary-content: oklch(98.4% 0.003 247.9);
+  --color-secondary: oklch(44.4% 0.043 257.3);
+  --color-secondary-content: oklch(98.4% 0.003 247.9);
+  --color-accent: oklch(50.8% 0.118 165.6);
+  --color-accent-content: oklch(98.4% 0.003 247.9);
+  --color-neutral: oklch(27.9% 0.041 260);
+  --color-neutral-content: oklch(92.9% 0.013 255.5);
+  --color-info: oklch(54.6% 0.215 262.9);
+  --color-info-content: oklch(98.4% 0.003 247.9);
+  --color-success: oklch(50.8% 0.118 165.6);
+  --color-success-content: oklch(98.4% 0.003 247.9);
+  --color-warning: oklch(82.8% 0.155 84.4);
+  --color-warning-content: oklch(27.9% 0.041 260);
+  --color-error: oklch(57.7% 0.215 27.3);
+  --color-error-content: oklch(98.4% 0.003 247.9);
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: 'expense-dark';
+  default: false;
+  prefersdark: true;
+  color-scheme: 'dark';
+  --color-base-100: oklch(21% 0.03 259);
+  --color-base-200: oklch(18.5% 0.026 259);
+  --color-base-300: oklch(28% 0.035 260);
+  --color-base-content: oklch(88% 0.015 253);
+  --color-primary: oklch(70% 0.1 224.2);
+  --color-primary-content: oklch(19% 0.045 224.2);
+  --color-secondary: oklch(70.4% 0.04 256.8);
+  --color-secondary-content: oklch(21% 0.03 259);
+  --color-accent: oklch(74% 0.1 165.6);
+  --color-accent-content: oklch(20% 0.05 165.6);
+  --color-neutral: oklch(32% 0.038 258);
+  --color-neutral-content: oklch(88% 0.015 253);
+  --color-info: oklch(70.7% 0.135 254.6);
+  --color-info-content: oklch(19% 0.06 254.6);
+  --color-success: oklch(74% 0.1 165.6);
+  --color-success-content: oklch(20% 0.05 165.6);
+  --color-warning: oklch(84% 0.13 84.4);
+  --color-warning-content: oklch(21% 0.03 259);
+  --color-error: oklch(70% 0.15 27.3);
+  --color-error-content: oklch(19% 0.05 27.3);
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}

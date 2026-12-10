@@ -1,5 +1,10 @@
 import { defineConfig } from 'vite'
 
+// Side-effect import: validates the environment at process boot, so
+// `pnpm dev` / `pnpm build` / `pnpm preview` refuse to start when a required
+// variable is missing or malformed (src/lib/env throws a named error).
+import './src/lib/env'
+
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 
 import viteReact from '@vitejs/plugin-react'

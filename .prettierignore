@@ -1,3 +1,17 @@
 package-lock.json
 pnpm-lock.yaml
 yarn.lock
+
+# Build and generated output
+.output/
+.tanstack/
+coverage/
+test-results/
+playwright-report/
+src/routeTree.gen.ts
+
+# Hand-maintained prose documents — not code-style targets
+docs/
+.opencode/
+AGENTS.md
+README.md

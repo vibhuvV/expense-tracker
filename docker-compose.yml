@@ -1,0 +1,26 @@
+# Local development database (ADR-0002). Not a deployment artifact.
+services:
+  postgres:
+    image: postgres:18
+    container_name: expense-tracker-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - '5432:5432'
+    volumes:
+      # postgres:18 stores data in a version-specific subdirectory of
+      # /var/lib/postgresql, so the volume mounts there (not /data) to keep
+      # future major upgrades pg_upgrade-compatible.
+      - postgres-data:/var/lib/postgresql
+      # Runs once, on first init of an empty volume: creates the dev and test
+      # databases (the postgres image has no multi-database env var).
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  postgres-data:
