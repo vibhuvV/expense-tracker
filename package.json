@@ -11,14 +11,27 @@
   "packageManager": "pnpm@12.5.1",
   "scripts": {
     "dev": "vite dev --port 3000",
-    "generate-routes": "vite build",
     "build": "vite build",
     "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "check": "pnpm typecheck && pnpm lint && vitest run --project unit --project server",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node src/db/migrate.ts",
-    "lint": "eslint",
-    "format": "prettier --write . && eslint --fix",
-    "check": "prettier --check ."
+    "db:migrate": "node src/db/migrate.ts"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{css,json,yml,yaml,md}": [
+      "prettier --write"
+    ]
   },
   "dependencies": {
     "@tailwindcss/vite": "4.3.5",

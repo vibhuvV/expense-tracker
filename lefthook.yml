@@ -1,0 +1,15 @@
+# Git hook orchestration (https://lefthook.dev). Install with
+# `pnpm exec lefthook install` — the .git/hooks stubs then run
+# `lefthook run pre-commit` / `lefthook run pre-push` on commit/push.
+# The orchestrator is the only committer (docs/AGENTS.md).
+pre-commit:
+  commands:
+    lint-staged:
+      run: pnpm exec lint-staged
+    typecheck:
+      run: pnpm typecheck
+
+pre-push:
+  commands:
+    test:
+      run: pnpm test
