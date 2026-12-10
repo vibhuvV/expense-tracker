@@ -25,3 +25,5 @@ Ideas that are worth keeping but are **not** in iteration 1. Nothing here gets b
 | 18 | Automatic purge of trash after N days | Trash is manual in iteration 1 | Phase 3 |
 | 19 | Compromised-password check on sign-up (Better Auth "Have I Been Pwned" plugin) | External service | — |
 | 20 | Full account export (JSON) and account deletion | Privacy hygiene before sharing the app with anyone else | — |
+| 21 | `@tanstack/zod-adapter` declares peer zod ^3 while we pin zod 4 (ADR-0010): verify the adapter under zod 4, or move forms to TanStack Form's native Standard Schema support and drop the adapter | Peer warning today; forms arrive in Phase 3 | Phase 2/3 |
+| 22 | Deliberate upgrades of nitro (beta pin from the official template) and vite minors | Template pins kept at scaffold time; upgrades need their own verification | — |
