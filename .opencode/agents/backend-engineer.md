@@ -59,6 +59,16 @@ permissions:
   - action: edit
     resource: "pnpm-lock.yaml"
     effect: allow
+  # pnpm / scaffold tooling config (roster: backend owns tooling config)
+  - action: edit
+    resource: ".npmrc"
+    effect: allow
+  - action: edit
+    resource: "pnpm-workspace.yaml"
+    effect: allow
+  - action: edit
+    resource: ".cta.json"
+    effect: allow
   # Tooling config (roster: backend owns tooling config) — Phase 0 tasks 0.5, 0.8
   - action: edit
     resource: "tsconfig.json"

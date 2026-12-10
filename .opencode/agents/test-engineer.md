@@ -8,8 +8,22 @@ permissions:
   - action: edit
     resource: "tests/**"
     effect: allow
+  # playwright.config.* belongs to the backend engineer (tooling config, roster);
+  # request config changes through the orchestrator
   - action: edit
     resource: "playwright.config.*"
+    effect: deny
+  - action: shell
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "pnpm test*"
+    effect: allow
+  - action: shell
+    resource: "pnpm vitest*"
+    effect: allow
+  - action: shell
+    resource: "docker compose*"
     effect: allow
 ---
 

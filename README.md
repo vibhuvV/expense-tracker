@@ -1,0 +1,63 @@
+# Expense Tracker
+
+Personal finance tracker for income, expenses, recurring outflows, budgets, savings goals and net
+worth, with rule-based insights. Iteration 1 is manual entry only — no bank integrations.
+
+Stack: TanStack Start (React) · PostgreSQL 18 + Drizzle ORM · daisyUI 5 on Tailwind CSS ·
+TypeScript strict. One full-stack TypeScript codebase.
+
+## Requirements
+
+- Node 26 (see `.nvmrc`; `engines` in `package.json` enforces `>=26 <27`)
+- pnpm 12 (pinned via `packageManager`)
+- Docker, for the local PostgreSQL 18 container
+
+## Quick start
+
+```bash
+pnpm install
+docker compose up -d     # Postgres 18; creates expense_tracker + expense_tracker_test
+cp .env.example .env     # defaults work for local dev
+pnpm dev                 # → http://localhost:3000
+```
+
+## Scripts
+
+| Script | What it does |
+| --- | --- |
+| `pnpm dev` | Vite dev server on port 3000. |
+| `pnpm build` | Production build (Nitro output). |
+| `pnpm preview` | Serves the production build (e2e runs its own preview on port 3100). |
+| `pnpm check` | Typecheck + lint + unit and server tests — the gate before every commit. |
+| `pnpm typecheck` | `tsc --noEmit`. |
+| `pnpm lint` / `pnpm lint:fix` | ESLint over the repo; `:fix` applies safe fixes. |
+| `pnpm format` | Prettier across the repo. |
+| `pnpm test` | Vitest run: unit + server + client projects. |
+| `pnpm test:watch` | Same suites in watch mode. |
+| `pnpm test:e2e` | Playwright: builds, serves on port 3100, tests against `expense_tracker_test`. |
+| `pnpm db:generate` | Generate a SQL migration from the Drizzle schema — read the SQL before applying. |
+| `pnpm db:migrate` | Apply pending migrations from `drizzle/` (no-op until the first schema lands). |
+
+## Testing
+
+Four suites ([ADR-0013](docs/DECISIONS/0013-test-strategy.md)): `tests/unit` (pure logic, Node),
+`tests/server` (services against real Postgres — needs Docker), `tests/client` (components in a
+real browser via Playwright), `tests/e2e` (user flows against a preview build on port 3100). Server tests
+use schema-per-process isolation: each test process gets its own Postgres schema, so runs never
+share state.
+
+## Environment
+
+Copy `.env.example` to `.env`; env is validated at startup. Groups: `DATABASE_URL` (dev database,
+required) · `TEST_DATABASE_URL` (server tests; commented default) · `APP_ORIGIN` + auth variables
+(`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SIGNUPS_ENABLED`) · `EMAIL_PROVIDER` (`console` or
+`file`) · optional Google OAuth keys · `CRON_SECRET` (recurring-materialiser route, Phase 4).
+
+## Docs
+
+- [PRD](docs/PRD.md) — what to build
+- [Architecture](docs/ARCHITECTURE.md) — how it fits together
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md) — order of work
+- [Decision log](docs/DECISIONS/README.md) — ADRs
+- [Backlog](docs/BACKLOG.md) — unscheduled ideas
+- [AGENTS.md](AGENTS.md) — conventions, commands and rules for agents

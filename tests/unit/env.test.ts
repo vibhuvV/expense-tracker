@@ -1,0 +1,84 @@
+/**
+ * Tests for src/lib/env.ts (plan task 0.5 "Tests required": valid, missing,
+ * malformed). env.ts validates at MODULE LOAD, so every case re-imports it
+ * with `vi.resetModules` after manipulating `process.env`. Node's built-in
+ * `.env` loader is stubbed out: the tests must exercise the real environment
+ * values, not whatever the developer's .env happens to contain.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Env } from '../../src/lib/env'
+
+const ENV_KEYS = [
+  'DATABASE_URL',
+  'TEST_DATABASE_URL',
+  'APP_ORIGIN',
+  'BETTER_AUTH_SECRET',
+  'BETTER_AUTH_URL',
+  'SIGNUPS_ENABLED',
+  'EMAIL_PROVIDER',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'CRON_SECRET',
+] as const
+
+const savedEnv = new Map<string, string | undefined>()
+
+beforeEach(() => {
+  for (const key of ENV_KEYS) savedEnv.set(key, process.env[key])
+  for (const key of ENV_KEYS) delete process.env[key]
+  // Keep the repo's .env out of the test: parse only what we set here.
+  vi.spyOn(process, 'loadEnvFile').mockImplementation(() => {})
+  vi.resetModules()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+})
+
+async function importEnv(): Promise<Env> {
+  return (await import('../../src/lib/env')).env
+}
+
+describe('env validation', () => {
+  it('accepts a valid .env-shaped environment', async () => {
+    process.env.DATABASE_URL =
+      'postgres://postgres:postgres@localhost:5432/expense_tracker'
+    process.env.APP_ORIGIN = 'https://app.example.com'
+    process.env.SIGNUPS_ENABLED = 'false'
+    process.env.EMAIL_PROVIDER = 'file'
+
+    const env = await importEnv()
+    expect(env.databaseUrl).toBe(
+      'postgres://postgres:postgres@localhost:5432/expense_tracker',
+    )
+    expect(env.appOrigin).toBe('https://app.example.com')
+    expect(env.signupsEnabled).toBe(false)
+    expect(env.emailProvider).toBe('file')
+    // Defaults hold for unset optionals.
+    expect(env.betterAuthSecret).toBeUndefined()
+    expect(env.cronSecret).toBeUndefined()
+  })
+
+  it('rejects a missing DATABASE_URL, naming the variable', async () => {
+    await expect(importEnv()).rejects.toThrow(/DATABASE_URL/)
+  })
+
+  it('treats an empty-string variable as missing', async () => {
+    process.env.DATABASE_URL = '   '
+    await expect(importEnv()).rejects.toThrow(/DATABASE_URL/)
+  })
+
+  it.each(['mysql://user:pass@localhost:3306/db', 'not a url at all'])(
+    'rejects a malformed DATABASE_URL (%s)',
+    async (value) => {
+      process.env.DATABASE_URL = value
+      await expect(importEnv()).rejects.toThrow(/postgres/)
+    },
+  )
+})
