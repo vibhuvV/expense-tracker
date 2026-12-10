@@ -3,6 +3,10 @@
 # unit + server tests → build → client (browser) tests → E2E → audit.
 name: CI
 
+# Least privilege: the workflow only reads code and publishes nothing.
+permissions:
+  contents: read
+
 on:
   push:
   pull_request:

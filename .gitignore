@@ -25,11 +25,11 @@ playwright/.cache/
 *.log
 logs/
 
+# Drizzle migrations and journal are committed (Architecture §3) — no ignore entry here.
+
 # Editor and OS
 .DS_Store
 .idea/
 .vscode/
 *.swp
 
-# Drizzle
-drizzle/meta/

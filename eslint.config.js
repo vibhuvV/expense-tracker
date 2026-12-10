@@ -12,7 +12,7 @@ import { tanstackConfig } from '@tanstack/eslint-config'
  * the `#/` and `@/` aliases) and matches the RESOLVED project path.
  */
 const UI_FILE =
-  /^(src\/(routes|components|hooks)|src\/features\/[^/]+\/(components|client))\//u
+  /^(src\/routes\/(?!api(\/|$))|src\/(?:components|hooks)\/|src\/features\/[^/]+\/(?:components|client)\/)/u
 const REPO_FILE = /^src\/features\/[^/]+\/server\/repo\.ts$/u
 
 /**
