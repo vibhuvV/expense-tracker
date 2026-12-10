@@ -59,6 +59,51 @@ permissions:
   - action: edit
     resource: "pnpm-lock.yaml"
     effect: allow
+  # Tooling config (roster: backend owns tooling config) — Phase 0 tasks 0.5, 0.8
+  - action: edit
+    resource: "tsconfig.json"
+    effect: allow
+  - action: edit
+    resource: "vite.config.*"
+    effect: allow
+  - action: edit
+    resource: "eslint.config.*"
+    effect: allow
+  - action: edit
+    resource: "prettier.config.*"
+    effect: allow
+  - action: edit
+    resource: ".prettierrc*"
+    effect: allow
+  - action: edit
+    resource: "lefthook.yml"
+    effect: allow
+  - action: edit
+    resource: ".editorconfig"
+    effect: allow
+  - action: edit
+    resource: "playwright.config.*"
+    effect: allow
+  # Scaffold/server infrastructure — Phase 0 tasks 0.2, 0.6 (src/start.ts holds global middleware)
+  - action: edit
+    resource: "src/start.ts"
+    effect: allow
+  - action: edit
+    resource: "src/router.tsx"
+    effect: allow
+  - action: edit
+    resource: "src/entry-client.tsx"
+    effect: allow
+  - action: edit
+    resource: "src/entry-server.tsx"
+    effect: allow
+  # Initial stylesheet named in task 0.4; frontend owns src/styles/** from task 0.7 on
+  - action: edit
+    resource: "src/styles/app.css"
+    effect: allow
+  - action: edit
+    resource: "src/styles/**"
+    effect: deny
 ---
 
 You are the backend engineer for the Expense Tracker: TanStack Start server functions and routes, PostgreSQL with

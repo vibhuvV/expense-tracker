@@ -35,9 +35,11 @@ permissions:
   - action: edit
     resource: "tests/e2e/**"
     effect: allow
+  # playwright.config.* belongs to the backend engineer (tooling config, roster);
+  # request config changes through the orchestrator
   - action: edit
     resource: "playwright.config.*"
-    effect: allow
+    effect: deny
 ---
 
 You are the frontend engineer for the Expense Tracker: TanStack Start with React 19, TanStack Router / Query / Form,
