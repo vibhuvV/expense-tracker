@@ -1,0 +1,21 @@
+# ADR-0012 · Exact toolchain pins
+
+_Status: accepted (2026-12-11)_
+
+## Context
+The ecosystem moved during 2026. TypeScript `latest` is 7.0 (the native compiler), Drizzle v1 is a release candidate, and TanStack Start 1.x minors can include breaking changes.
+
+## Decision
+Pin exactly (pnpm `save-exact`): TypeScript ~6.0.3, typescript-eslint 8.x, drizzle-orm 0.45.x, drizzle-kit 0.31.x, TanStack Start and Router 1.17x, Node 26. Upgrade only as an explicit task.
+
+## Why
+typescript-eslint declares `typescript <6.1.0`, so installing `latest` would break lint. Drizzle v1 is not generally available. Start's 1.x line documents breaking changes in minor releases.
+
+## Alternatives rejected
+- Following `latest` tags: guaranteed breakage at random times.
+- Automated dependency updates now: valuable later, once majors are pinned.
+
+## Consequences
+- Every upgrade is a small, deliberate change with its own verification.
+- Known follow-ups tracked in the backlog: Drizzle v1 when it becomes `latest`; TypeScript 7 when typescript-eslint supports it.
+- The Drizzle website currently documents v1 syntax; the installed package's types are the reference.
