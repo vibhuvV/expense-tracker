@@ -34,8 +34,8 @@ Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typeche
 - **Flow:** route (`src/routes/*`, thin) → server function (`src/features/<f>/server/functions.ts`) → service
   (`service.ts`: business rules, ownership, revisions) → repository (`repo.ts`: the only place that queries
   tables) → PostgreSQL via Drizzle. No business logic in routes or components.
-- **Server functions** are created only with `protectedFn()` / `publicFn()` from `src/server/server-fn.ts`.
-  A `beforeLoad` guard is UX only; the server function is the security boundary.
+- **Server functions** are literal `createServerFn({ method: 'POST' }).middleware([sessionMiddleware])…` chains
+  (see `src/server/server-fn.ts`). A `beforeLoad` guard is UX only; the server function is the security boundary.
 - **`src/start.ts`** holds global middleware: security headers, CSRF (`createCsrfMiddleware`), session loading.
 - **Auth:** Better Auth (Drizzle adapter, DB sessions, httpOnly cookie) mounted at `/api/auth/*`. Server functions are
   literal `createServerFn` chains that attach `sessionMiddleware` from `src/server/server-fn.ts` (ADR-0004).
