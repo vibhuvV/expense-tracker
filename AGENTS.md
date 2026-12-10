@@ -37,7 +37,8 @@ Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typeche
 - **Server functions** are created only with `protectedFn()` / `publicFn()` from `src/server/server-fn.ts`.
   A `beforeLoad` guard is UX only; the server function is the security boundary.
 - **`src/start.ts`** holds global middleware: security headers, CSRF (`createCsrfMiddleware`), session loading.
-- **Auth:** Better Auth (Drizzle adapter, DB sessions, httpOnly cookie) mounted at `/api/auth/*`.
+- **Auth:** Better Auth (Drizzle adapter, DB sessions, httpOnly cookie) mounted at `/api/auth/*`. Server functions are
+  literal `createServerFn` chains that attach `sessionMiddleware` from `src/server/server-fn.ts` (ADR-0004).
 - **Recurring engine:** `src/features/recurring/` — pure date functions plus an idempotent materialiser guarded
   by `users.last_recurring_run_on`; see [Architecture §6](docs/ARCHITECTURE.md#6-recurring-transaction-engine).
 - **Feature folders:** `schema.ts` (Zod contracts, shared), `server/`, `components/`. Shared UI in `src/components/`.
