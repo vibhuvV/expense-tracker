@@ -11,6 +11,8 @@
  */
 import { z } from 'zod'
 
+import { DATE_FORMATS } from '../contracts'
+
 /**
  * The runtime's canonical zone list (server-side; the browser list can
  * differ between ICU builds, so membership is only ever judged HERE).
@@ -49,14 +51,22 @@ const timeZone = z
   .trim()
   .refine(isSupportedTimeZone, 'Choose a supported time zone.')
 
+/** The date display format: a member of the shared DATE_FORMATS tuple. */
+const dateFormat = z.enum(DATE_FORMATS, 'Choose a supported date format.')
+
 /** Profile update (task 4.6): at least one field required; email is fixed. */
 export const updateProfileInput = z
   .strictObject({
     name: name.optional(),
     timeZone: timeZone.optional(),
+    dateFormat: dateFormat.optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.name === undefined && data.timeZone === undefined) {
+    if (
+      data.name === undefined &&
+      data.timeZone === undefined &&
+      data.dateFormat === undefined
+    ) {
       ctx.addIssue({
         code: 'custom',
         message: 'Provide at least one change to make.',
@@ -71,5 +81,6 @@ export const profileDto = z.object({
   name: z.string(),
   email: z.string(),
   timeZone: z.string(),
+  dateFormat: z.enum(DATE_FORMATS),
 })
 export type ProfileDto = z.infer<typeof profileDto>

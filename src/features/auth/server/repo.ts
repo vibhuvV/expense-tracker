@@ -18,17 +18,21 @@ import { db } from '../../../db/client'
 import type { Scope } from '../../../db/owned'
 import { users } from '../../../db/schema'
 
-/** The profile projection the client may see. */
+/** The profile projection the client may see. `dateFormat` is the raw
+ * column text here; the service narrows it to the DATE_FORMATS tuple at
+ * the boundary (the column carries no DB CHECK constraint). */
 export interface ProfileRow {
   id: string
   name: string
   email: string
   timeZone: string
+  dateFormat: string
 }
 
 export interface ProfileChanges {
   name?: string
   timeZone?: string
+  dateFormat?: string
   updatedAt: Date
 }
 
@@ -47,6 +51,9 @@ export async function updateProfileById(
     .set({
       ...(changes.name !== undefined ? { name: changes.name } : {}),
       ...(changes.timeZone !== undefined ? { timeZone: changes.timeZone } : {}),
+      ...(changes.dateFormat !== undefined
+        ? { dateFormat: changes.dateFormat }
+        : {}),
       updatedAt: changes.updatedAt,
     })
     // The scope IS the user row (see above).
@@ -56,6 +63,7 @@ export async function updateProfileById(
       name: users.name,
       email: users.email,
       timeZone: users.timeZone,
+      dateFormat: users.dateFormat,
     })
   return row
 }

@@ -20,6 +20,7 @@ import { eq } from 'drizzle-orm'
 import type { Scope } from '../../src/db/owned'
 import { db } from '../../src/db/client'
 import { users } from '../../src/db/schema'
+import { DATE_FORMATS } from '../../src/features/auth/contracts'
 import { updateProfile } from '../../src/features/auth/server/service'
 import { AppError } from '../../src/lib/errors'
 import { setupTestDb, truncateAll } from '../helpers/db'
@@ -92,6 +93,7 @@ describe('updateProfile (task 4.6)', () => {
       name: 'AKA User', // trimmed
       email: 'profile-a@example.test',
       timeZone: 'America/New_York',
+      dateFormat: 'DD_MMM_YYYY', // untouched, the column default
     })
     const row = await userRow(userA)
     expect(row).toMatchObject({
@@ -160,5 +162,58 @@ describe('updateProfile (task 4.6)', () => {
       name: 'User A',
       timeZone: 'Asia/Kolkata',
     })
+  })
+})
+
+describe('updateProfile dateFormat (owner addition)', () => {
+  test('accepts each of the four DATE_FORMATS values', async () => {
+    for (const format of DATE_FORMATS) {
+      const dto = await updateProfile(scopeA, { dateFormat: format }, NOW)
+      expect(dto.dateFormat).toBe(format)
+      expect(await userRow(userA)).toMatchObject({ dateFormat: format })
+    }
+  })
+
+  test('rejects a value outside the tuple, naming the field', async () => {
+    const error = await appErrorOf(
+      updateProfile(scopeA, { dateFormat: 'DD.MM.YYYY' }, NOW),
+    )
+    expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+    expect(error.fieldErrors?.dateFormat).toBeDefined()
+    // Nothing was written: the stored value stays the column default.
+    expect(await userRow(userA)).toMatchObject({ dateFormat: 'DD_MMM_YYYY' })
+  })
+
+  test('a dateFormat-only update keeps name/timeZone; they keep dateFormat', async () => {
+    await updateProfile(scopeA, { dateFormat: 'YYYY-MM-DD' }, NOW)
+    expect(await userRow(userA)).toMatchObject({
+      name: 'User A',
+      timeZone: 'Asia/Kolkata',
+      dateFormat: 'YYYY-MM-DD',
+    })
+
+    // A later name-only update must not disturb the stored format.
+    await updateProfile(scopeA, { name: 'Renamed' }, NOW)
+    expect(await userRow(userA)).toMatchObject({
+      name: 'Renamed',
+      timeZone: 'Asia/Kolkata',
+      dateFormat: 'YYYY-MM-DD',
+    })
+  })
+
+  test('a fresh user row gets the column default DD_MMM_YYYY', async () => {
+    // insertUser writes no date_format, exactly like a Better Auth sign-up:
+    // the column default is the authoritative initial value.
+    const fresh = await insertUser('profile-fresh@example.test', 'Fresh User')
+    expect(await userRow(fresh)).toMatchObject({ dateFormat: 'DD_MMM_YYYY' })
+  })
+
+  test('rejects an empty input even when dateFormat is the only known field', async () => {
+    // Unknown keys are rejected by strictObject; nothing valid means no update.
+    const unknown = await appErrorOf(
+      updateProfile(scopeA, { dateStyle: 'long' }, NOW),
+    )
+    expect(unknown).toMatchObject({ code: 'VALIDATION', status: 400 })
+    expect(await userRow(userA)).toMatchObject({ dateFormat: 'DD_MMM_YYYY' })
   })
 })

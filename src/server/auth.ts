@@ -25,6 +25,7 @@ import { env } from '../lib/env'
 // Categories seed hook (AC1.9). Only this service-level function — never the
 // repo, schema or db modules — so auth stays decoupled from feature internals.
 import { seedUserDefaults } from '../features/categories/server/service'
+import { DEFAULT_DATE_FORMAT } from '../features/auth/contracts'
 import { sendMail } from './mailer'
 
 const googleConfigured =
@@ -111,6 +112,12 @@ export const auth = betterAuth({
         input: false,
         required: false,
         defaultValue: 'Asia/Kolkata',
+      },
+      dateFormat: {
+        type: 'string',
+        input: false,
+        required: false,
+        defaultValue: DEFAULT_DATE_FORMAT,
       },
       lastRecurringRunOn: { type: 'date', input: false, required: false },
     },

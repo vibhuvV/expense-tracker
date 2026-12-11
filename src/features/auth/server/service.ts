@@ -13,10 +13,28 @@
  */
 import type { Scope } from '../../../db/owned'
 import { AppError } from '../../../lib/errors'
+import {
+  DATE_FORMATS,
+  DEFAULT_DATE_FORMAT,
+  type DateFormat,
+} from '../contracts'
 import type { ProfileDto } from './schema'
 import { updateProfileInput } from './schema'
 import * as repo from './repo'
 import { parseAuthInput } from './validation'
+
+/**
+ * Narrows the stored date_format text to the shared tuple. The column has
+ * no DB CHECK constraint, so the DTO boundary (not the database) enforces
+ * membership: a value outside DATE_FORMATS — only possible through a path
+ * that bypassed the Zod contract — falls back to the authoritative column
+ * default, exactly how the seeded time zone behaves.
+ */
+function toDateFormat(value: string): DateFormat {
+  return (DATE_FORMATS as readonly string[]).includes(value)
+    ? (value as DateFormat)
+    : DEFAULT_DATE_FORMAT
+}
 
 /** Updates the signed-in user's profile (task 4.6) and returns the fresh row. */
 export async function updateProfile(
@@ -28,8 +46,9 @@ export async function updateProfile(
   const row = await repo.updateProfileById(scope, {
     ...(data.name !== undefined ? { name: data.name } : {}),
     ...(data.timeZone !== undefined ? { timeZone: data.timeZone } : {}),
+    ...(data.dateFormat !== undefined ? { dateFormat: data.dateFormat } : {}),
     updatedAt: now,
   })
   if (!row) throw new AppError('NOT_FOUND', 'User not found.')
-  return row
+  return { ...row, dateFormat: toDateFormat(row.dateFormat) }
 }
