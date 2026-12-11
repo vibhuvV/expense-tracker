@@ -99,8 +99,12 @@ test.describe('authentication journey', () => {
     await signIn(page, email, newPassword)
     await expect(page).toHaveURL(`/dashboard`)
 
-    // 9. Sign out again…
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    // 9. Sign out again via the account menu…
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page
+      .getByRole('menu', { name: 'Account' })
+      .getByRole('menuitem', { name: 'Sign out' })
+      .click()
     await expect(page).toHaveURL(/\/login$/)
 
     // 10. …because the old password no longer works — one generic message.
