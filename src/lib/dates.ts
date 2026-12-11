@@ -2,19 +2,49 @@
  * Calendar-day foundations (ADR-0006). Day columns are ISO `YYYY-MM-DD`
  * strings; the ONLY place an instant becomes a calendar day is
  * `todayIn(timeZone, now)` — computed on the SERVER in the user's time zone
- * through native Temporal (Node 26; no date library, no polyfill).
+ * through native Temporal (Node 26). Division of labour (owner decision:
+ * packages over hand-rolled logic):
  *
- * Everything else here is pure STRING/INTEGER arithmetic on ISO day and
- * month strings, with no Temporal and no `Date`: these helpers are imported
- * by client components too, and browsers cannot be assumed to ship Temporal
- * (the Phase 3 error boundary was exactly such a crash). Month-end clamping
- * matches Temporal's `constrain` semantics: 31 Jan + 1 month = 28 Feb, and
- * additions are anchored to the date passed in (+2 → 31 Mar).
+ * - **date-fns owns the calendar arithmetic** (addDays/addMonths, month
+ *   lengths, leap years, day counts). Its month-end clamping matches
+ *   Temporal's `constrain` semantics: 31 Jan + 1M = 28 Feb, and additions
+ *   are anchored to the date passed in (+2 → 31 Mar), so recurrence phases
+ *   do not drift.
+ * - **Temporal owns the zoned conversion** (`todayIn`) — date-fns cannot do
+ *   time-zone-aware instant→day conversion, and this is the app's single
+ *   conversion invariant.
+ * - **The ISO string is the public boundary**: every function here takes
+ *   and returns `YYYY-MM-DD` strings. date-fns `Date` objects NEVER leak
+ *   through the public API, so these helpers stay importable by client
+ *   components (browsers cannot be assumed to ship Temporal — the Phase 3
+ *   error boundary was exactly such a crash).
+ *
+ * The four ADR-0006 hard rules observed below:
+ * 1. No `Date` leaks — string in, string out, everywhere public.
+ * 2. `Date`s are only ever constructed COMPONENT-WISE from parsed parts
+ *    (`new Date(2000, m-1, d)` + `setFullYear`, local midnight) — never
+ *    `parseISO`/`new Date('2026-12-11')`, whose UTC-midnight parsing
+ *    shifts dates by a day west of UTC. The year-2000 template plus
+ *    `setFullYear` also dodges the two-digit-year trap (`new Date(1, 0, 1)`
+ *    is 1901, not year 1).
+ * 3. `todayIn` stays on Temporal exactly as it was.
+ * 4. Never `.toISOString()`/`getTime()` for calendar-day text or ordering —
+ *    strings are formatted with an explicit `yyyy-MM-dd` pattern, and day
+ *    counts use `differenceInCalendarDays` (DST-safe: both endpoints are
+ *    local midnights, and its rounding absorbs historical zone-offset
+ *    deltas like Asia/Calcutta's 1906 LMT→IST change).
  *
  * Pure functions only — services may call these under Vitest's plain node
  * project, and the shared Zod contracts may import `isIsoDate` without
  * dragging anything server-only into the client bundle.
  */
+import {
+  addDays as fnsAddDays,
+  addMonths as fnsAddMonths,
+  differenceInCalendarDays,
+  format,
+  getDaysInMonth as fnsGetDaysInMonth,
+} from 'date-fns'
 
 /** The users.time_zone column default (ADR-0003 appendix): the only zone in
  * use until the Phase 4 settings page lets users change it. */
@@ -25,21 +55,6 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
 /** 'YYYY-MM' for month parameters. */
 const MONTH_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/
-
-const MONTH_LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-
-function pad(value: number, width = 2): string {
-  return String(value).padStart(width, '0')
-}
-
-function isLeapYear(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2 && isLeapYear(year)) return 29
-  return MONTH_LENGTHS[month - 1] as number
-}
 
 interface Civil {
   year: number
@@ -72,7 +87,84 @@ export function todayIn(timeZone: string, now: Date): string {
     now.getTime(),
   ).toZonedDateTimeISO(timeZone)
   const day = zoned.toPlainDate()
-  return `${pad(day.year, 4)}-${pad(day.month)}-${pad(day.day)}`
+  return `${String(day.year).padStart(4, '0')}-${String(day.month).padStart(2, '0')}-${String(day.day).padStart(2, '0')}`
+}
+
+/**
+ * The only internal `Date` construction (rule 2): a LOCAL-midnight date
+ * built component-wise from parsed parts. The year-2000 template plus
+ * `setFullYear` keeps years < 100 literal (the `Date` constructor maps
+ * 0–99 onto 1900–1999).
+ */
+function toLocalDay(date: string): Date {
+  const { year, month, day } = parseIso(date)
+  const local = new Date(2000, month - 1, day)
+  local.setFullYear(year)
+  return local
+}
+
+/** The only internal `Date`→string step (rule 4): an explicit pattern. */
+function fromLocalDay(date: Date): string {
+  return format(date, 'yyyy-MM-dd')
+}
+
+/** Year 1, Jan 1 — the proleptic-Gregorian day-count epoch. */
+const EPOCH_DAY = (() => {
+  const epoch = new Date(2000, 0, 1)
+  epoch.setFullYear(1)
+  return epoch
+})()
+
+/**
+ * Adds `months` to an ISO date (negative supported), clamping the day the
+ * way Temporal's `constrain` does — date-fns `addMonths` is anchored to the
+ * date passed in, so 2026-01-31 +1 → 2026-02-28 and +2 → 2026-03-31.
+ */
+export function addMonths(date: string, months: number): string {
+  return fromLocalDay(fnsAddMonths(toLocalDay(date), months))
+}
+
+/** Adds `days` to an ISO date (negative supported). */
+export function addDays(date: string, days: number): string {
+  return fromLocalDay(fnsAddDays(toLocalDay(date), days))
+}
+
+/**
+ * Type guard for a REAL calendar day: correct shape (zero-padded
+ * `YYYY-MM-DD`, nothing else — no timestamps) and an existing day, so
+ * 2026-02-30 cannot sneak through. Month range is checked before the
+ * length lookup: a component-wise Feb of "month 13" would roll over.
+ */
+export function isIsoDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !ISO_DATE_PATTERN.test(value)) return false
+  const year = Number(value.slice(0, 4))
+  const month = Number(value.slice(5, 7))
+  const day = Number(value.slice(8, 10))
+  return (
+    month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month)
+  )
+}
+
+function daysInMonth(year: number, month: number): number {
+  // Leap-aware inside date-fns (Feb 29 in leap years, 1900/2100 excluded).
+  const probe = new Date(2000, month - 1, 1)
+  probe.setFullYear(year)
+  return fnsGetDaysInMonth(probe)
+}
+
+/**
+ * Days since 0001-01-01 (proleptic Gregorian — a Monday). Both endpoints
+ * are local midnights, so `differenceInCalendarDays`' rounding makes the
+ * count immune to historical zone-offset changes (DST rules cannot shift a
+ * whole-day difference by 12h or more).
+ */
+export function dayNumberOf(date: string): number {
+  return differenceInCalendarDays(toLocalDay(date), EPOCH_DAY)
+}
+
+/** Inverse of `dayNumberOf` — returns a zero-padded ISO string. */
+export function dateFromDayNumber(count: number): string {
+  return fromLocalDay(fnsAddDays(EPOCH_DAY, count))
 }
 
 /**
@@ -89,75 +181,7 @@ export function monthRange(month: string): {
       `month must be "YYYY-MM", got: ${JSON.stringify(month)}`,
     )
   }
-  const year = Number(month.slice(0, 4))
-  const monthIndex = Number(month.slice(5, 7))
-  const end =
-    monthIndex === 12
-      ? `${pad(year + 1, 4)}-01-01`
-      : `${pad(year, 4)}-${pad(monthIndex + 1)}-01`
+  const first = toLocalDay(`${month}-01`)
+  const end = fromLocalDay(fnsAddMonths(first, 1))
   return { start: `${month}-01`, endExclusive: end }
-}
-
-/**
- * Adds `months` to an ISO date (negative supported), clamping the day the
- * way Temporal's `constrain` does: 2026-01-31 +1 → 2026-02-28, and +2 →
- * 2026-03-31 because the addition is anchored to the date passed in.
- */
-export function addMonths(date: string, months: number): string {
-  const { year, month, day } = parseIso(date)
-  const total = year * 12 + (month - 1) + months
-  const nextYear = Math.floor(total / 12)
-  const nextMonth = total - nextYear * 12 + 1
-  const nextDay = Math.min(day, daysInMonth(nextYear, nextMonth))
-  return `${pad(nextYear, 4)}-${pad(nextMonth)}-${pad(nextDay)}`
-}
-
-/** Adds `days` to an ISO date (negative supported). */
-export function addDays(date: string, days: number): string {
-  return dateFromDayNumber(dayNumberOf(date) + days)
-}
-
-/**
- * Type guard for a REAL calendar day: correct shape (zero-padded
- * `YYYY-MM-DD`, nothing else — no timestamps) and an existing day, so
- * 2026-02-30 cannot sneak through.
- */
-export function isIsoDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !ISO_DATE_PATTERN.test(value)) return false
-  const year = Number(value.slice(0, 4))
-  const month = Number(value.slice(5, 7))
-  const day = Number(value.slice(8, 10))
-  return (
-    month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month)
-  )
-}
-
-/**
- * Days since 0001-01-01 (proleptic Gregorian — a Monday). The linear year
- * walk is deliberately simple and obviously correct: years in this app are
- * four digits, so the loops cost microseconds and there is no clever
- * calendar formula to get wrong.
- */
-export function dayNumberOf(date: string): number {
-  const { year, month, day } = parseIso(date)
-  let count = day - 1
-  for (let y = 1; y < year; y++) count += isLeapYear(y) ? 366 : 365
-  for (let m = 1; m < month; m++) count += daysInMonth(year, m)
-  return count
-}
-
-/** Inverse of `dayNumberOf` — returns a zero-padded ISO string. */
-export function dateFromDayNumber(count: number): string {
-  let remaining = count
-  let year = 1
-  while (remaining >= (isLeapYear(year) ? 366 : 365)) {
-    remaining -= isLeapYear(year) ? 366 : 365
-    year++
-  }
-  let month = 1
-  while (remaining >= daysInMonth(year, month)) {
-    remaining -= daysInMonth(year, month)
-    month++
-  }
-  return `${pad(year, 4)}-${pad(month)}-${pad(remaining + 1)}`
 }
