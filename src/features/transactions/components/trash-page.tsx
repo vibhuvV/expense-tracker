@@ -18,6 +18,7 @@ import {
 import { Money } from '../../../components/money'
 import { getCategoryIcon } from '../../categories/client/appearance'
 import { formatMoney } from '../../../lib/money'
+import { useDateFormat } from '../../../hooks/use-date-format'
 import { useFlash } from '../../../hooks/use-flash'
 import {
   invalidateTransactions,
@@ -39,6 +40,7 @@ interface TrashPageProps {
 export function TrashPage({ userId, backSlot }: TrashPageProps) {
   const client = useQueryClient()
   const [flashMessage, flash] = useFlash()
+  const style = useDateFormat()
   const query = useInfiniteQuery(
     transactionsTrashQuery(userId, { pageSize: 50 }),
   )
@@ -138,7 +140,7 @@ export function TrashPage({ userId, backSlot }: TrashPageProps) {
                         {item.notes ? ` · ${item.notes}` : ''}
                       </p>
                       <p className="text-xs text-base-content/60 tabular-nums">
-                        {formatDay(item.date)} · deleted{' '}
+                        {formatDay(item.date, style)} · deleted{' '}
                         {formatTimestamp(
                           item.deletedAt ?? item.updatedAt,
                           USER_TIME_ZONE,

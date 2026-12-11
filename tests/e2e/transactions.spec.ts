@@ -77,9 +77,10 @@ test('quick-add, edit, trash and restore a transaction without a full reload', a
   // double-parse bug is fixed — see BACKLOG #23 for the registry history).
   await signUpVerifyAndOpenTransactions(page)
 
-  // AC3.7: the first-run empty state invites the first expense.
+  // AC3.7: the first-run empty state invites the first transaction (the
+  // copy names the active kind filter; with no filter it is neutral).
   await expect(
-    page.getByRole('button', { name: 'Add your first expense' }),
+    page.getByRole('button', { name: 'Add your first transaction' }),
   ).toBeVisible()
   // AC4.1: a floating button opens quick-add on mobile…
   const fab = page.getByRole('button', {

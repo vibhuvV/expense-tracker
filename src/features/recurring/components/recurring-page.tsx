@@ -12,6 +12,7 @@ import { EmptyState } from '../../../components/empty-state'
 import { PageHeader } from '../../../components/page-header'
 import { SkeletonList } from '../../../components/loading-skeleton'
 import { Money } from '../../../components/money'
+import { useDateFormat } from '../../../hooks/use-date-format'
 import { useFlash } from '../../../hooks/use-flash'
 import { formatDay } from '../../../components/format'
 import { formatMoney } from '../../../lib/money'
@@ -425,6 +426,7 @@ function RuleRow({
   onDelete,
 }: RuleRowProps) {
   const id = `rule-${rule.id}`
+  const style = useDateFormat()
   // AC5.10: delete is only for rules that never posted — the server 409
   // carries exact counts, but the DTO already knows, so the hint is exact.
   const deletable = rule.occurrenceCount === 0
@@ -471,7 +473,7 @@ function RuleRow({
           <div className="space-y-0.5">
             <dt className="text-xs text-base-content/60">Next due</dt>
             <dd className="tabular-nums">
-              {rule.nextDueDate ? formatDay(rule.nextDueDate) : '—'}
+              {rule.nextDueDate ? formatDay(rule.nextDueDate, style) : '—'}
             </dd>
           </div>
           <div className="space-y-0.5">
@@ -585,8 +587,10 @@ function RuleRow({
         {rule.status === 'cancelled' && (
           <p className="text-xs text-base-content/60">
             Cancelled
-            {rule.cancelledOn ? ` on ${formatDay(rule.cancelledOn)}` : ''} —
-            cancelled rules are final and cannot be changed.
+            {rule.cancelledOn
+              ? ` on ${formatDay(rule.cancelledOn, style)}`
+              : ''}{' '}
+            — cancelled rules are final and cannot be changed.
           </p>
         )}
       </article>

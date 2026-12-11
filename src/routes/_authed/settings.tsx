@@ -3,15 +3,20 @@ import { Tag } from 'lucide-react'
 
 import { SettingsPage } from '../../components/settings-page'
 import { authClient } from '../../features/auth/client/auth-client'
+import {
+  DATE_FORMATS,
+  DEFAULT_DATE_FORMAT,
+} from '../../features/auth/contracts'
 import { updateProfile } from '../../features/auth/server/functions'
 
 /**
  * Settings (AC17.1–AC17.2): thin composition — the session supplies the
  * current values, the auth feature's updateProfile persists them, and the
  * session is refetched afterwards so the new name shows up immediately
- * (Better Auth re-reads the user row per request). The time zone lives on
- * the user row but is not part of the default client session type, so it
- * is read defensively with the database default as fallback.
+ * (Better Auth re-reads the user row per request). The time zone and date
+ * format live on the user row but are not part of the default client
+ * session type, so they are read defensively with the database defaults
+ * as fallback.
  */
 export const Route = createFileRoute('/_authed/settings')({
   component: SettingsRoute,
@@ -21,8 +26,18 @@ function SettingsRoute() {
   const { data: session, refetch } = authClient.useSession()
   if (!session) return null // The protected parent handles session loading.
 
-  const timeZone =
-    (session.user as { timeZone?: string }).timeZone || 'Asia/Kolkata'
+  const user = session.user as {
+    timeZone?: string
+    dateFormat?: string
+  }
+  const timeZone = user.timeZone || 'Asia/Kolkata'
+  // Narrow defensively like useDateFormat: a stale session payload with a
+  // value outside the tuple must never reach the typed profile prop.
+  const dateFormat = (DATE_FORMATS as readonly string[]).includes(
+    user.dateFormat ?? '',
+  )
+    ? (user.dateFormat as (typeof DATE_FORMATS)[number])
+    : DEFAULT_DATE_FORMAT
 
   return (
     <SettingsPage
@@ -30,6 +45,7 @@ function SettingsRoute() {
         name: session.user.name,
         email: session.user.email,
         timeZone,
+        dateFormat,
       }}
       onSave={async (input) => {
         const updated = await updateProfile({ data: input })

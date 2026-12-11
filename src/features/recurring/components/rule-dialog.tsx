@@ -10,6 +10,7 @@ import { useForm } from '@tanstack/react-form'
 import { z } from 'zod'
 
 import type { CategoryDto } from '../../categories/schema'
+import { DatePicker } from '../../../components/date-picker'
 import { Modal } from '../../../components/modal'
 import {
   buildCreatePayload,
@@ -634,27 +635,20 @@ export const RuleDialog = forwardRef<RuleDialogHandle, RuleDialogProps>(
                       const error =
                         fields.startDate || fieldError(field.state.meta.errors)
                       return (
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`${id}-start`}
-                            className="block text-sm font-medium"
-                          >
-                            Start date
-                          </label>
-                          <input
+                        <div>
+                          <DatePicker
                             id={`${id}-start`}
-                            type="date"
-                            className="input w-full tabular-nums"
+                            label="Start date"
                             value={field.state.value}
-                            aria-invalid={!!error}
-                            aria-describedby={
+                            onChange={(iso) => {
+                              clearField('startDate')
+                              field.handleChange(iso)
+                            }}
+                            onBlur={field.handleBlur}
+                            today={today}
+                            describedBy={
                               error ? `${id}-start-error` : undefined
                             }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              clearField('startDate')
-                              field.handleChange(event.target.value)
-                            }}
                           />
                           <ErrorText id={`${id}-start-error`} message={error} />
                         </div>
@@ -670,30 +664,31 @@ export const RuleDialog = forwardRef<RuleDialogHandle, RuleDialogProps>(
                       const error =
                         fields.endDate || fieldError(field.state.meta.errors)
                       return (
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`${id}-end`}
-                            className="block text-sm font-medium"
-                          >
-                            End date{' '}
-                            <span className="font-normal text-base-content/60">
-                              (optional)
-                            </span>
-                          </label>
-                          <input
+                        <div>
+                          <DatePicker
                             id={`${id}-end`}
-                            type="date"
-                            className="input w-full tabular-nums"
+                            label={
+                              <>
+                                End date{' '}
+                                <span className="font-normal text-base-content/60">
+                                  (optional)
+                                </span>
+                              </>
+                            }
                             value={field.state.value}
-                            aria-invalid={!!error}
-                            aria-describedby={
+                            onChange={(iso) => {
+                              clearField('endDate')
+                              field.handleChange(iso)
+                            }}
+                            onBlur={field.handleBlur}
+                            today={today}
+                            // The inclusive last due date can never precede
+                            // the start: earlier days are disabled in the
+                            // grid (the schema check stays as the backstop).
+                            min={form.getFieldValue('startDate')}
+                            describedBy={
                               error ? `${id}-end-error` : `${id}-end-hint`
                             }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              clearField('endDate')
-                              field.handleChange(event.target.value)
-                            }}
                           />
                           {error ? (
                             <ErrorText id={`${id}-end-error`} message={error} />

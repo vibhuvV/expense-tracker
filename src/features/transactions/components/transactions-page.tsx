@@ -12,8 +12,9 @@ import { MonthNav } from '../../../components/month-nav'
 import { PageHeader } from '../../../components/page-header'
 import { SkeletonList } from '../../../components/loading-skeleton'
 import { useFlash } from '../../../hooks/use-flash'
+import { useDateFormat } from '../../../hooks/use-date-format'
 import { useHotkey } from '../../../hooks/use-hotkey'
-import { monthOf } from '../../../components/format'
+import { formatDay, monthOf } from '../../../components/format'
 import { formatMoney } from '../../../lib/money'
 import { categoriesQuery } from '../../categories/client/queries'
 import {
@@ -76,6 +77,7 @@ export function TransactionsPage({
   onMakeRecurring,
 }: TransactionsPageProps) {
   const client = useQueryClient()
+  const style = useDateFormat()
   const dialog = useRef<TransactionDialogHandle>(null)
   // Mirrors the dialog's open state (the dialog reports transitions) so the
   // `n` hotkey stands down while it is up and the pickers load on demand.
@@ -131,7 +133,7 @@ export function TransactionsPage({
     onSuccess: async (created) => {
       await refresh()
       flash(
-        `Added ${formatMoney(created.amountMinor, created.currency)} on ${created.date}.`,
+        `Added ${formatMoney(created.amountMinor, created.currency)} on ${formatDay(created.date, style)}.`,
       )
     },
   })

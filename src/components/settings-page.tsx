@@ -4,13 +4,28 @@ import { z } from 'zod'
 import type { ReactNode } from 'react'
 
 import { PageHeader } from './page-header'
+import { formatDay } from './format'
 import { useFlash } from '../hooks/use-flash'
 import { useTheme } from '../hooks/use-theme'
 import type { ThemePreference } from '../hooks/use-theme'
+import { DATE_FORMATS } from '../features/auth/contracts'
+import type { DateFormat } from '../features/auth/contracts'
 import type {
   ProfileDto,
   UpdateProfileInput,
 } from '../features/auth/server/functions'
+
+/** A fixed sample day for the live date-format preview — deterministic on
+ * both sides, and never a browser-derived "today" (ADR-0006). */
+const PREVIEW_DATE = '2026-12-11'
+
+/** Labels the Settings select shows for each DATE_FORMATS member. */
+const DATE_FORMAT_LABELS: Record<DateFormat, string> = {
+  DD_MMM_YYYY: '11 Dec 2026',
+  'DD/MM/YYYY': '11/12/2026',
+  'MM/DD/YYYY': '12/11/2026',
+  'YYYY-MM-DD': '2026-12-11',
+}
 
 const THEME_OPTIONS: ReadonlyArray<{
   value: ThemePreference
@@ -36,6 +51,7 @@ const profileSchema = z.object({
     .min(1, 'Enter a name.')
     .max(80, 'Use 80 characters or fewer.'),
   timeZone: z.string().min(1, 'Choose a time zone.'),
+  dateFormat: z.enum(DATE_FORMATS, 'Choose a supported date format.'),
 })
 
 const publicError = z.object({
@@ -108,7 +124,12 @@ function FieldError({ id, message }: { id: string; message?: string }) {
 
 interface SettingsPageProps {
   /** Current values (the session's user row), supplied by the route. */
-  profile: { name: string; email: string; timeZone: string }
+  profile: {
+    name: string
+    email: string
+    timeZone: string
+    dateFormat: DateFormat
+  }
   /** Persists via the auth feature's updateProfile, then refreshes the session. */
   onSave: (input: UpdateProfileInput) => Promise<ProfileDto | void>
   /** Extra settings entries (e.g. the Categories management link). */
@@ -142,7 +163,11 @@ export function SettingsPage({
   )
 
   const form = useForm({
-    defaultValues: { name: profile.name, timeZone: profile.timeZone },
+    defaultValues: {
+      name: profile.name,
+      timeZone: profile.timeZone,
+      dateFormat: profile.dateFormat,
+    },
     validators: { onSubmit: profileSchema },
     onSubmit: async ({ value }) => {
       setMessage(undefined)
@@ -150,7 +175,13 @@ export function SettingsPage({
       const changes: UpdateProfileInput = {}
       if (value.name !== profile.name) changes.name = value.name
       if (value.timeZone !== profile.timeZone) changes.timeZone = value.timeZone
-      if (changes.name === undefined && changes.timeZone === undefined) {
+      if (value.dateFormat !== profile.dateFormat)
+        changes.dateFormat = value.dateFormat
+      if (
+        changes.name === undefined &&
+        changes.timeZone === undefined &&
+        changes.dateFormat === undefined
+      ) {
         return // A no-op save just confirms.
       }
       try {
@@ -169,8 +200,12 @@ export function SettingsPage({
 
   // The route re-reads the session after a save; keep the draft in sync.
   useEffect(() => {
-    form.reset({ name: profile.name, timeZone: profile.timeZone })
-  }, [form, profile.name, profile.timeZone])
+    form.reset({
+      name: profile.name,
+      timeZone: profile.timeZone,
+      dateFormat: profile.dateFormat,
+    })
+  }, [form, profile.name, profile.timeZone, profile.dateFormat])
 
   return (
     <>
@@ -321,6 +356,71 @@ export function SettingsPage({
                           </p>
                           <FieldError
                             id={`${id}-time-zone-error`}
+                            message={error}
+                          />
+                        </div>
+                      )
+                    }}
+                  </form.Field>
+
+                  <form.Field
+                    name="dateFormat"
+                    validators={{ onBlur: profileSchema.shape.dateFormat }}
+                  >
+                    {(field) => {
+                      const error =
+                        fields.dateFormat ||
+                        fieldErrorText(field.state.meta.errors)
+                      return (
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={`${id}-date-format`}
+                            className="block text-sm font-medium"
+                          >
+                            Date format
+                          </label>
+                          <select
+                            id={`${id}-date-format`}
+                            className="select w-full min-w-0"
+                            value={field.state.value}
+                            aria-invalid={!!error}
+                            aria-describedby={
+                              error
+                                ? `${id}-date-format-error ${id}-date-format-hint`
+                                : `${id}-date-format-hint`
+                            }
+                            onBlur={field.handleBlur}
+                            onChange={(event) => {
+                              if (fields.dateFormat)
+                                setFields((previous) => ({
+                                  ...previous,
+                                  dateFormat: '',
+                                }))
+                              if (message) setMessage(undefined)
+                              field.handleChange(
+                                event.target.value as DateFormat,
+                              )
+                            }}
+                          >
+                            {DATE_FORMATS.map((format) => (
+                              <option key={format} value={format}>
+                                {format} — {DATE_FORMAT_LABELS[format]}
+                              </option>
+                            ))}
+                          </select>
+                          <p
+                            id={`${id}-date-format-hint`}
+                            className="text-sm text-base-content/60"
+                          >
+                            How calendar days read everywhere — lists, the
+                            transactions history, the recurring rules.
+                          </p>
+                          <p className="text-sm text-base-content/60 tabular-nums">
+                            Preview:{' '}
+                            {formatDay(PREVIEW_DATE, field.state.value)}
+                          </p>
+                          <FieldError
+                            id={`${id}-date-format-error`}
                             message={error}
                           />
                         </div>

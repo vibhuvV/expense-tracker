@@ -138,7 +138,7 @@ function renderDialog(
   return { onCreate, onUpdate }
 }
 
-/** Fills everything but the field under test so its error is isolated. */
+/** Fills everything but the dates so the field under test is isolated. */
 async function fillValidDraft(dialog: Locator) {
   await dialog.getByRole('textbox', { name: 'Title' }).fill('Gym')
   await dialog.getByRole('textbox', { name: 'Amount' }).fill('1,250.50')
@@ -185,28 +185,34 @@ test('create validates the raw amount: empty, negative, zero and 3 decimals', as
   expect(onCreate).not.toHaveBeenCalled()
 })
 
-test('end date must be on or after start date; a valid draft submits paise', async () => {
+test('end date ≥ start: earlier days are disabled, a valid draft submits paise', async () => {
   const { onCreate } = renderDialog()
 
   await page.getByRole('button', { name: 'Open' }).click()
   const dialog = page.getByRole('dialog', { name: 'New recurring rule' })
   await fillValidDraft(dialog)
 
+  // The start date defaults to the server-provided today (2026-06-15).
   const start = dialog.getByRole('textbox', { name: /Start date/ })
+  await expect.element(start).toHaveValue('2026-06-15')
+  await start.click()
+  const startPanel = dialog.getByRole('dialog', { name: /Choose a date/ })
+  await expect.element(startPanel).toBeVisible()
+  await startPanel.getByRole('button', { name: '2026-06-10' }).click()
+  await expect.element(start).toHaveValue('2026-06-10')
+  await expect.element(startPanel).not.toBeInTheDocument()
+
+  // The end picker disables every day before the start (end ≥ start).
   const end = dialog.getByRole('textbox', { name: /End date/ })
-  await start.fill('2026-06-15')
-  await end.fill('2026-06-01')
-  await dialog.getByRole('button', { name: 'Create rule' }).click()
-
+  await end.click()
+  const endPanel = dialog.getByRole('dialog', { name: /Choose a date/ })
+  await expect.element(endPanel).toBeVisible()
   await expect
-    .element(
-      dialog.getByText('The end date must be on or after the start date.'),
-    )
-    .toBeVisible()
-  await expect.element(dialog).toBeVisible()
-  expect(onCreate).not.toHaveBeenCalled()
+    .element(endPanel.getByRole('button', { name: '2026-06-05' }))
+    .toBeDisabled()
+  await endPanel.getByRole('button', { name: '2026-06-30' }).click()
+  await expect.element(end).toHaveValue('2026-06-30')
 
-  await end.fill('2026-06-30')
   await dialog.getByRole('button', { name: 'Create rule' }).click()
 
   await expect.element(dialog).not.toBeInTheDocument()
@@ -217,7 +223,7 @@ test('end date must be on or after start date; a valid draft submits paise', asy
     currency: 'INR',
     categoryId: EXPENSE_ID,
     frequency: 'monthly',
-    startDate: '2026-06-15',
+    startDate: '2026-06-10',
     endDate: '2026-06-30',
   })
 })

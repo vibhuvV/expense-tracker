@@ -9,6 +9,7 @@ import {
   formatTimestamp,
   USER_TIME_ZONE,
 } from '../../../components/format'
+import { useDateFormat } from '../../../hooks/use-date-format'
 import { Modal } from '../../../components/modal'
 import { Money } from '../../../components/money'
 import { getCategoryIcon } from '../../categories/client/appearance'
@@ -143,6 +144,7 @@ export function TransactionDetailDialog({
 }: TransactionDetailDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const close = () => onOpenChange(false)
+  const style = useDateFormat()
   // Open/close on prop transitions (never during render: this component
   // also renders on the server, where showModal cannot exist).
   const wasOpen = useRef(false)
@@ -229,7 +231,7 @@ export function TransactionDetailDialog({
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4">
         <Field label="Date">
           <dd className="text-sm tabular-nums">
-            {formatDay(transaction.date)}
+            {formatDay(transaction.date, style)}
           </dd>
         </Field>
         <Field label="Category">

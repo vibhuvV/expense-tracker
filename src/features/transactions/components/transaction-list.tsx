@@ -1,6 +1,7 @@
 import { Repeat } from 'lucide-react'
 
 import { formatDayHeading } from '../../../components/format'
+import { useDateFormat } from '../../../hooks/use-date-format'
 import { Money } from '../../../components/money'
 import { formatMoney, sumMinor } from '../../../lib/money'
 import type { TransactionDto } from '../schema'
@@ -60,6 +61,7 @@ export function TransactionList({
   disabled,
 }: TransactionListProps) {
   const id = useId()
+  const style = useDateFormat()
   return (
     <div className="space-y-5">
       {groupByDay(items).map((group) => (
@@ -69,7 +71,7 @@ export function TransactionList({
               id={`${id}-day-${group.date}`}
               className="text-sm font-semibold text-base-content/70"
             >
-              {formatDayHeading(group.date, today)}
+              {formatDayHeading(group.date, today, style)}
             </h3>
             <Money
               value={formatMoney(group.totalMinor, group.currency)}

@@ -11,6 +11,7 @@ import { z } from 'zod'
 
 import { getCategoryIcon } from '../../categories/client/appearance'
 import type { CategoryDto } from '../../categories/schema'
+import { DatePicker } from '../../../components/date-picker'
 import { Money } from '../../../components/money'
 import { Modal } from '../../../components/modal'
 import { formatMoney, parseAmount } from '../../../lib/money'
@@ -465,27 +466,18 @@ export const TransactionDialog = forwardRef<
                   const error =
                     fields.date || fieldError(field.state.meta.errors)
                   return (
-                    <div className="space-y-1">
-                      <label
-                        htmlFor={`${id}-date`}
-                        className="block text-sm font-medium"
-                      >
-                        Date
-                      </label>
-                      <input
+                    <div>
+                      <DatePicker
                         id={`${id}-date`}
-                        type="date"
-                        className="input w-full tabular-nums"
+                        label="Date"
                         value={field.state.value}
-                        aria-invalid={!!error}
-                        aria-describedby={
-                          error ? `${id}-date-error` : undefined
-                        }
-                        onBlur={field.handleBlur}
-                        onChange={(event) => {
+                        onChange={(iso) => {
                           clearField('date')
-                          field.handleChange(event.target.value)
+                          field.handleChange(iso)
                         }}
+                        onBlur={field.handleBlur}
+                        today={today}
+                        describedBy={error ? `${id}-date-error` : undefined}
                       />
                       <ErrorText id={`${id}-date-error`} message={error} />
                     </div>

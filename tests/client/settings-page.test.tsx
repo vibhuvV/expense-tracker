@@ -77,3 +77,20 @@ test('the time zone select keeps the current value selectable and offers groups'
   expect(groups.length).toBeGreaterThan(3)
   expect(groups).toContain('Asia')
 })
+
+test('changing the date format saves only it and previews live', async () => {
+  const { onSave } = renderSettings({ dateFormat: 'DD_MMM_YYYY' })
+
+  const select = page.getByRole('combobox', { name: 'Date format' })
+  await expect.element(select).toHaveValue('DD_MMM_YYYY')
+  // Live preview of the CURRENT style on the fixed sample day.
+  await expect.element(page.getByText('Preview: 11 Dec 2026')).toBeVisible()
+
+  await select.selectOptions('MM/DD/YYYY')
+  await expect.element(page.getByText('Preview: 12/11/2026')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Save profile' }).click()
+  await expect.element(page.getByText('Profile saved.').first()).toBeVisible()
+  expect(onSave).toHaveBeenCalledTimes(1)
+  expect(onSave).toHaveBeenCalledWith({ dateFormat: 'MM/DD/YYYY' })
+})
