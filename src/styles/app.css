@@ -14,28 +14,32 @@
 }
 
 /*
- * Palette rationale: a money app should feel quiet and trustworthy. Slate base for
- * surfaces, a muted teal-blue primary (clear but not loud), emerald reserved for
- * positive/success states. Text-on-colour pairs below hold WCAG AA contrast (≥ 4.5:1
- * for body-size text) within their own theme.
+ * Palette rationale: the owner's brand palette from vaibhavverma.dev — a quiet
+ * violet-and-cream theme. `primary` is the brand accent (#573989 in light,
+ * #d6bafa in dark) with `primary-content` = the portfolio's accent-ink pair;
+ * base-100/200/300 and base-content mirror the portfolio's paper/tint/line/ink
+ * scale so the app reads as one product with the site. Status colours
+ * (info/success/warning/error) stay semantically distinct from the brand
+ * accent, and every content-on-colour pair holds WCAG AA (≥ 4.5:1) within its
+ * own theme.
  */
 @plugin "daisyui/theme" {
   name: 'expense-light';
   default: true;
   prefersdark: false;
   color-scheme: 'light';
-  --color-base-100: oklch(98.4% 0.003 247.9);
-  --color-base-200: oklch(96.8% 0.007 247.9);
-  --color-base-300: oklch(92.9% 0.013 255.5);
-  --color-base-content: oklch(27.9% 0.041 260);
-  --color-primary: oklch(48.8% 0.099 224.2);
-  --color-primary-content: oklch(98.4% 0.003 247.9);
-  --color-secondary: oklch(44.4% 0.043 257.3);
-  --color-secondary-content: oklch(98.4% 0.003 247.9);
-  --color-accent: oklch(50.8% 0.118 165.6);
-  --color-accent-content: oklch(98.4% 0.003 247.9);
-  --color-neutral: oklch(27.9% 0.041 260);
-  --color-neutral-content: oklch(92.9% 0.013 255.5);
+  --color-base-100: #f9f6ee;
+  --color-base-200: #f0ebf7;
+  --color-base-300: #d5cbd9;
+  --color-base-content: #211a2b;
+  --color-primary: #573989;
+  --color-primary-content: #fffcf7;
+  --color-secondary: #63576b;
+  --color-secondary-content: #fffcf7;
+  --color-accent: #4c7c6a;
+  --color-accent-content: #f9f6ee;
+  --color-neutral: #302642;
+  --color-neutral-content: #f4edf4;
   --color-info: oklch(54.6% 0.215 262.9);
   --color-info-content: oklch(98.4% 0.003 247.9);
   --color-success: oklch(50.8% 0.118 165.6);
@@ -59,18 +63,18 @@
   default: false;
   prefersdark: true;
   color-scheme: 'dark';
-  --color-base-100: oklch(21% 0.03 259);
-  --color-base-200: oklch(18.5% 0.026 259);
-  --color-base-300: oklch(28% 0.035 260);
-  --color-base-content: oklch(88% 0.015 253);
-  --color-primary: oklch(70% 0.1 224.2);
-  --color-primary-content: oklch(19% 0.045 224.2);
-  --color-secondary: oklch(70.4% 0.04 256.8);
-  --color-secondary-content: oklch(21% 0.03 259);
-  --color-accent: oklch(74% 0.1 165.6);
-  --color-accent-content: oklch(20% 0.05 165.6);
-  --color-neutral: oklch(32% 0.038 258);
-  --color-neutral-content: oklch(88% 0.015 253);
+  --color-base-100: #1c1925;
+  --color-base-200: #242031;
+  --color-base-300: #51465c;
+  --color-base-content: #f4edf4;
+  --color-primary: #d6bafa;
+  --color-primary-content: #271b38;
+  --color-secondary: #bdb0c6;
+  --color-secondary-content: #271b38;
+  --color-accent: #7fb9a3;
+  --color-accent-content: #1c1925;
+  --color-neutral: #bdb0c6;
+  --color-neutral-content: #1c1925;
   --color-info: oklch(70.7% 0.135 254.6);
   --color-info-content: oklch(19% 0.06 254.6);
   --color-success: oklch(74% 0.1 165.6);

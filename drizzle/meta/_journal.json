@@ -15,6 +15,13 @@
       "when": 1796939253250,
       "tag": "0001_shiny_dorian_gray",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796975856368,
+      "tag": "0002_fuzzy_hannibal_king",
+      "breakpoints": true
     }
   ]
 }

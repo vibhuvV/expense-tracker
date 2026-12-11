@@ -13,7 +13,7 @@ import type { PgTransaction } from 'drizzle-orm/pg-core'
 
 import { db } from '../../../db/client'
 import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
-import { categories } from '../../../db/schema'
+import { categories, entityRevisions, transactions } from '../../../db/schema'
 import type * as schema from '../../../db/schema'
 
 export type CategoryRow = typeof categories.$inferSelect
@@ -117,11 +117,11 @@ export async function updateById(
   return row
 }
 
-/** Count trashed transactions too once the dependent tables exist. */
+/** Count trashed transactions too (real count since Phase 3, task 3.3). */
 export async function countReferences(
-  _scope: Scope,
-  _id: string,
-  _tx: CategoryTransaction,
+  scope: Scope,
+  id: string,
+  tx: CategoryTransaction,
 ): Promise<{
   transactions: number
   recurringRules: number
@@ -129,14 +129,68 @@ export async function countReferences(
   activeRecurringRules: number
   activeBudgets: number
 }> {
-  // Phases 3/4/6 replace these zeros with counts scoped to the owner and ID.
+  // Transactions (including trash) are counted for real; recurring rules
+  // (Phase 4) and budgets (Phase 6) stay at zero until those tables exist.
+  const [row] = await tx
+    .select({ count: sql<number>`count(*)::integer` })
+    .from(transactions)
+    .where(ownedFilter(transactions, scope, eq(transactions.categoryId, id)))
   return {
-    transactions: 0,
+    transactions: row?.count ?? 0,
     recurringRules: 0,
     budgets: 0,
     activeRecurringRules: 0,
     activeBudgets: 0,
   }
+}
+
+/**
+ * AC2.5: point every transaction of `fromCategoryId` (trash included) at
+ * `toCategoryId` and return the number moved. The caller has already proven
+ * both categories are owned, of the same kind, and that the target is
+ * visible; the composite foreign key makes a cross-user move impossible.
+ *
+ * ADR-0015: a reassignment is an update of every moved row, so one revision
+ * per row is written HERE in the same transaction, mirroring the
+ * transactions feature's field-diff shape (entityType 'transaction', per
+ * TRANSACTION_ENTITY there — imported cross-feature would break the repo
+ * layering). The moved row's history therefore explains the category change.
+ */
+export async function reassignTransactions(
+  scope: Scope,
+  fromCategoryId: string,
+  toCategoryId: string,
+  now: Date,
+  tx: CategoryTransaction,
+): Promise<number> {
+  const rows = await tx
+    .update(transactions)
+    .set({ categoryId: toCategoryId, updatedAt: now })
+    .where(
+      ownedFilter(
+        transactions,
+        scope,
+        eq(transactions.categoryId, fromCategoryId),
+      ),
+    )
+    .returning({ id: transactions.id })
+  if (rows.length > 0) {
+    await tx.insert(entityRevisions).values(
+      rows.map((row) =>
+        ownedValues(scope, {
+          id: crypto.randomUUID(),
+          entityType: 'transaction',
+          entityId: row.id,
+          action: 'update' as const,
+          diff: {
+            categoryId: { before: fromCategoryId, after: toCategoryId },
+          },
+          createdAt: now,
+        }),
+      ),
+    )
+  }
+  return rows.length
 }
 
 export async function deleteById(

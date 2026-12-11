@@ -6,7 +6,9 @@
  *
  * Ownership per ADR-0004: user_id not null → users(id) on delete cascade and
  * unique (id, user_id) so child tables can later reference
- * (category_id, user_id) composites.
+ * (category_id, user_id) composites. The (id, user_id) uniqueness is a
+ * TABLE CONSTRAINT (not a bare unique index): PostgreSQL can only target a
+ * unique constraint with a composite foreign key (Phase 3 transactions).
  *
  * Uniqueness (AC2.2) is case-insensitive per (user, kind): a unique index on
  * lower(name) with user_id and kind. The service pre-checks for a friendly
@@ -21,6 +23,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
 
@@ -55,7 +58,7 @@ export const categories = pgTable(
       .defaultNow(),
   },
   (t) => [
-    uniqueIndex('categories_id_user_id_unique').on(t.id, t.userId),
+    unique('categories_id_user_id_unique').on(t.id, t.userId),
     uniqueIndex('categories_user_kind_lower_name_unique').on(
       t.userId,
       t.kind,

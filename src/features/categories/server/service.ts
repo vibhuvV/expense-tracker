@@ -13,11 +13,13 @@ import {
   categoryIdInput,
   createCategoryInput,
   listQuery,
+  reassignAndDeleteInput,
   reorderCategoriesInput,
   updateCategoryInput,
   type CategoryDto,
   type CategoryIdInput,
   type CategoryKind,
+  type ReassignResult,
 } from '../schema'
 import * as repo from './repo'
 import type { CategoryRow, CategoryTransaction, NewCategory } from './repo'
@@ -78,6 +80,19 @@ async function withUniqueName<TResult>(
 function requireCategory(row: CategoryRow | undefined): CategoryRow {
   if (!row) throw new AppError('NOT_FOUND', 'Category not found.')
   return row
+}
+
+/**
+ * Read one owned category, or null when missing/foreign — the cross-feature
+ * read path for other services (transactions, Architecture §3). The
+ * transactions service translates null into its own NOT_FOUND.
+ */
+export async function getCategory(
+  scope: Scope,
+  id: string,
+): Promise<CategoryDto | null> {
+  const row = await repo.findById(scope, id)
+  return row ? toDto(row) : null
 }
 
 /** The user's categories; archived hidden unless includeArchived. */
@@ -207,13 +222,61 @@ export async function deleteCategory(
     if (transactions > 0 || recurringRules > 0 || budgets > 0) {
       throw new AppError(
         'CONFLICT',
-        `This category is used by ${transactions} transaction(s) (including trash), ${recurringRules} recurring rule(s), and ${budgets} budget(s). Remove those references before deleting.`,
+        `This category is used by ${transactions} transaction(s) (including trash), ${recurringRules} recurring rule(s), and ${budgets} budget(s). Move those transactions or remove those references before deleting.`,
       )
     }
     if (!(await repo.deleteById(scope, id, tx))) {
       throw new AppError('NOT_FOUND', 'Category not found.')
     }
     return { id }
+  })
+}
+
+/**
+ * AC2.5 end to end: move every transaction (trash included) from `from` to
+ * `to`, then delete `from` — ONE transaction, so a move without a delete or
+ * the reverse can never happen. The target must be owned (404 otherwise),
+ * of the SAME KIND as the source (a kind-consistent ledger), and visible
+ * (not archived — moved rows would vanish from every picker-driven flow).
+ */
+export async function reassignAndDelete(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<ReassignResult> {
+  const { from, to } = parseCategoryInput(reassignAndDeleteInput, input)
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const source = requireCategory(await repo.lockById(scope, from, tx))
+    const target = requireCategory(await repo.lockById(scope, to, tx))
+    if (source.kind !== target.kind) {
+      throw new AppError(
+        'VALIDATION',
+        `Choose another ${source.kind} category to move these transactions to.`,
+        {
+          fieldErrors: {
+            to: `This is a ${target.kind} category — pick a ${source.kind} one.`,
+          },
+        },
+      )
+    }
+    if (target.isArchived) {
+      throw new AppError(
+        'VALIDATION',
+        'Choose a category that is not archived.',
+        { fieldErrors: { to: 'This category is archived.' } },
+      )
+    }
+    const moved = await repo.reassignTransactions(
+      scope,
+      source.id,
+      target.id,
+      now,
+      tx,
+    )
+    if (!(await repo.deleteById(scope, source.id, tx))) {
+      throw new AppError('NOT_FOUND', 'Category not found.')
+    }
+    return { moved, fromId: source.id, toId: target.id }
   })
 }
 

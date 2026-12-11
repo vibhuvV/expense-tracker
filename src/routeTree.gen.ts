@@ -22,10 +22,11 @@ import { Route as AuthedGoalsRouteImport } from './routes/_authed/goals'
 import { Route as AuthedNetWorthRouteImport } from './routes/_authed/net-worth'
 import { Route as AuthedRecurringRouteImport } from './routes/_authed/recurring'
 import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
-import { Route as AuthedTransactionsRouteImport } from './routes/_authed/transactions'
 import { Route as ApiConfigRouteImport } from './routes/api/config'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as AuthedSettingsCategoriesRouteImport } from './routes/_authed/settings_.categories'
+import { Route as AuthedTransactionsIndexRouteImport } from './routes/_authed/transactions/index'
+import { Route as AuthedTransactionsTrashRouteImport } from './routes/_authed/transactions/trash'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -92,11 +93,6 @@ const AuthedSettingsRoute = AuthedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthedRoute,
 } as any)
-const AuthedTransactionsRoute = AuthedTransactionsRouteImport.update({
-  id: '/transactions',
-  path: '/transactions',
-  getParentRoute: () => AuthedRoute,
-} as any)
 const ApiConfigRoute = ApiConfigRouteImport.update({
   id: '/api/config',
   path: '/api/config',
@@ -113,6 +109,16 @@ const AuthedSettingsCategoriesRoute =
     path: '/settings/categories',
     getParentRoute: () => AuthedRoute,
   } as any)
+const AuthedTransactionsIndexRoute = AuthedTransactionsIndexRouteImport.update({
+  id: '/transactions/',
+  path: '/transactions/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedTransactionsTrashRoute = AuthedTransactionsTrashRouteImport.update({
+  id: '/transactions/trash',
+  path: '/transactions/trash',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -132,11 +138,12 @@ export interface FileRoutesByFullPath {
   '/net-worth': typeof AuthedNetWorthRoute
   '/recurring': typeof AuthedRecurringRoute
   '/settings': typeof AuthedSettingsRoute
-  '/transactions': typeof AuthedTransactionsRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
+  '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/transactions/': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -151,11 +158,12 @@ export interface FileRoutesByTo {
   '/net-worth': typeof AuthedNetWorthRoute
   '/recurring': typeof AuthedRecurringRoute
   '/settings': typeof AuthedSettingsRoute
-  '/transactions': typeof AuthedTransactionsRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
+  '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/transactions': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -172,11 +180,12 @@ export interface FileRoutesById {
   '/_authed/net-worth': typeof AuthedNetWorthRoute
   '/_authed/recurring': typeof AuthedRecurringRoute
   '/_authed/settings': typeof AuthedSettingsRoute
-  '/_authed/transactions': typeof AuthedTransactionsRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
   '/_authed/settings_/categories': typeof AuthedSettingsCategoriesRoute
+  '/_authed/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/_authed/transactions/': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -193,11 +202,12 @@ export interface FileRouteTypes {
     | '/net-worth'
     | '/recurring'
     | '/settings'
-    | '/transactions'
     | '/api/config'
     | '/api/health'
     | '/settings/categories'
+    | '/transactions/trash'
     | '/api/auth/$'
+    | '/transactions/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -212,11 +222,12 @@ export interface FileRouteTypes {
     | '/net-worth'
     | '/recurring'
     | '/settings'
-    | '/transactions'
     | '/api/config'
     | '/api/health'
     | '/settings/categories'
+    | '/transactions/trash'
     | '/api/auth/$'
+    | '/transactions'
   id:
     | '__root__'
     | '/'
@@ -232,11 +243,12 @@ export interface FileRouteTypes {
     | '/_authed/net-worth'
     | '/_authed/recurring'
     | '/_authed/settings'
-    | '/_authed/transactions'
     | '/api/config'
     | '/api/health'
     | '/_authed/settings_/categories'
+    | '/_authed/transactions/trash'
     | '/api/auth/$'
+    | '/_authed/transactions/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -345,13 +357,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsRouteImport
       parentRoute: typeof AuthedRoute
     }
-    '/_authed/transactions': {
-      id: '/_authed/transactions'
-      path: '/transactions'
-      fullPath: '/transactions'
-      preLoaderRoute: typeof AuthedTransactionsRouteImport
-      parentRoute: typeof AuthedRoute
-    }
     '/api/config': {
       id: '/api/config'
       path: '/api/config'
@@ -373,6 +378,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsCategoriesRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/transactions/': {
+      id: '/_authed/transactions/'
+      path: '/transactions'
+      fullPath: '/transactions/'
+      preLoaderRoute: typeof AuthedTransactionsIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/transactions/trash': {
+      id: '/_authed/transactions/trash'
+      path: '/transactions/trash'
+      fullPath: '/transactions/trash'
+      preLoaderRoute: typeof AuthedTransactionsTrashRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -390,8 +409,9 @@ interface AuthedRouteChildren {
   AuthedNetWorthRoute: typeof AuthedNetWorthRoute
   AuthedRecurringRoute: typeof AuthedRecurringRoute
   AuthedSettingsRoute: typeof AuthedSettingsRoute
-  AuthedTransactionsRoute: typeof AuthedTransactionsRoute
   AuthedSettingsCategoriesRoute: typeof AuthedSettingsCategoriesRoute
+  AuthedTransactionsTrashRoute: typeof AuthedTransactionsTrashRoute
+  AuthedTransactionsIndexRoute: typeof AuthedTransactionsIndexRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
@@ -401,8 +421,9 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedNetWorthRoute: AuthedNetWorthRoute,
   AuthedRecurringRoute: AuthedRecurringRoute,
   AuthedSettingsRoute: AuthedSettingsRoute,
-  AuthedTransactionsRoute: AuthedTransactionsRoute,
   AuthedSettingsCategoriesRoute: AuthedSettingsCategoriesRoute,
+  AuthedTransactionsTrashRoute: AuthedTransactionsTrashRoute,
+  AuthedTransactionsIndexRoute: AuthedTransactionsIndexRoute,
 }
 
 const AuthedRouteWithChildren =

@@ -81,8 +81,9 @@ function Sidebar() {
         </ul>
       </nav>
       <div className="border-t border-base-300 p-4">
-        <div className="space-y-3">
+        <div className="space-y-2">
           <UserMenu />
+          <p className="text-xs font-medium text-base-content/60">Theme</p>
           <ThemeToggle />
         </div>
       </div>

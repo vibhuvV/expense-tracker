@@ -5,3 +5,5 @@
  */
 export * from './auth'
 export * from './categories'
+export * from './revisions'
+export * from './transactions'

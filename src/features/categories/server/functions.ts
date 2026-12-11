@@ -15,6 +15,7 @@ import {
   categoryIdInput,
   createCategoryInput,
   listQuery,
+  reassignAndDeleteInput,
   reorderCategoriesInput,
   updateCategoryInput,
 } from '../schema'
@@ -23,6 +24,7 @@ import {
   createCategory as createCategoryService,
   deleteCategory as deleteCategoryService,
   listCategories as listCategoriesService,
+  reassignAndDelete as reassignAndDeleteService,
   reorderCategories as reorderCategoriesService,
   unarchiveCategory as unarchiveCategoryService,
   updateCategory as updateCategoryService,
@@ -107,6 +109,20 @@ export const reorderCategories = createServerFn({ method: 'POST' })
   .handler(({ data, context }) =>
     runProtected(context.requestId, () =>
       reorderCategoriesService(
+        context.scope,
+        unwrapCategoryInput(data),
+        new Date(),
+      ),
+    ),
+  )
+
+/** AC2.5: move N transactions to another category, then delete this one. */
+export const reassignAndDeleteCategory = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(categoryValidator(reassignAndDeleteInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      reassignAndDeleteService(
         context.scope,
         unwrapCategoryInput(data),
         new Date(),

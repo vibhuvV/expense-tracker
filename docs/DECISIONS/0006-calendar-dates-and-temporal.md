@@ -14,7 +14,7 @@ No time-zone conversion can corrupt a day that is stored as a day, and months be
 ## Alternatives rejected
 - `timestamp` plus conversion in every query: the classic source of off-by-one-day bugs.
 - `date-fns-tz` or Luxon: an extra dependency for what Node 26 now provides natively and TypeScript 6 types.
-- A Temporal polyfill in the browser: unnecessary, because the client never computes "today".
+- A Temporal polyfill in the browser: unnecessary, because the client never computes "today". (Phase 3 note: `src/lib/dates.ts` arithmetic helpers such as `addMonths`/`monthRange` ARE used client-side for calendar UI — that is instant-independent day arithmetic, not an instant→day conversion. The RULE is: the client must never convert an instant to a calendar day; "today" always arrives from the server. When `time_zone` becomes user-settable in Phase 4, route loaders must supply "today" in the user's zone instead of re-deriving it client-side.)
 
 ## Consequences
 - All day arithmetic lives in `src/lib/dates.ts` (server-only); the browser receives "today" from the server.
