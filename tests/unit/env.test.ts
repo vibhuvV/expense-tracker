@@ -49,6 +49,8 @@ describe('env validation', () => {
   it('accepts a valid .env-shaped environment', async () => {
     process.env.DATABASE_URL =
       'postgres://postgres:postgres@localhost:5432/expense_tracker'
+    // Required since task 1.2 (Phase 1): auth refuses to start without it.
+    process.env.BETTER_AUTH_SECRET = 'a'.repeat(32)
     process.env.APP_ORIGIN = 'https://app.example.com'
     process.env.SIGNUPS_ENABLED = 'false'
     process.env.EMAIL_PROVIDER = 'file'
@@ -57,12 +59,29 @@ describe('env validation', () => {
     expect(env.databaseUrl).toBe(
       'postgres://postgres:postgres@localhost:5432/expense_tracker',
     )
+    expect(env.betterAuthSecret).toBe('a'.repeat(32))
+    // BETTER_AUTH_URL unset falls back to APP_ORIGIN (task 1.2).
+    expect(env.betterAuthUrl).toBe('https://app.example.com')
+    // MAIL_OUTBOX_FILE unset falls back to the .mail-outbox.jsonl default.
+    expect(env.mailOutboxFile).toBe('.mail-outbox.jsonl')
     expect(env.appOrigin).toBe('https://app.example.com')
     expect(env.signupsEnabled).toBe(false)
     expect(env.emailProvider).toBe('file')
     // Defaults hold for unset optionals.
-    expect(env.betterAuthSecret).toBeUndefined()
     expect(env.cronSecret).toBeUndefined()
+  })
+
+  it('rejects a missing BETTER_AUTH_SECRET, naming the variable', async () => {
+    process.env.DATABASE_URL =
+      'postgres://postgres:postgres@localhost:5432/expense_tracker'
+    await expect(importEnv()).rejects.toThrow(/BETTER_AUTH_SECRET/)
+  })
+
+  it('rejects a short BETTER_AUTH_SECRET', async () => {
+    process.env.DATABASE_URL =
+      'postgres://postgres:postgres@localhost:5432/expense_tracker'
+    process.env.BETTER_AUTH_SECRET = 'too-short'
+    await expect(importEnv()).rejects.toThrow(/BETTER_AUTH_SECRET/)
   })
 
   it('rejects a missing DATABASE_URL, naming the variable', async () => {

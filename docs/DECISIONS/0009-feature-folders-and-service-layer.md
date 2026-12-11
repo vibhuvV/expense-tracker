@@ -47,3 +47,9 @@ application code; `Scope` is built only in `sessionMiddleware` and `requireSessi
 - `categoryDto`: `id`, `name`, `kind`, `colour`, `icon`, `isFixed`, `isArchived`, `isSeed`, `sortOrder`.
 - Uniqueness enforced in the service and by the DB: `unique (user_id, kind, lower(name))` — case-insensitive,
   per kind (AC2.2). `listCategories` / `createCategory` take `Scope` first, per `owned()` above.
+
+**Testing seam (amended 2026-12-11, task 1.7).** Service signatures do not change for tests: `Scope` first,
+`now` injected where time matters, and an optional `DbExecutor` parameter only for transactional callers
+(e.g. `seedUserDefaults(userId, tx?)` from the auth hook). Server tests bind repositories to the harness
+pool through the connection-substitution idiom of ADR-0013 (`vi.mock` of `src/db/client`); production call
+sites in `functions.ts` are unchanged.

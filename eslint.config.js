@@ -133,11 +133,19 @@ export default [
   },
 
   {
-    // `createServerFn` may be called only in src/server/server-fn.ts (and the
-    // Phase 0 HTTP test fixture, which the Start compiler requires to be a
-    // literal chain — see src/routes/api/selftest.ts).
+    // `createServerFn` may be called only in the literal chains of
+    // features/*/server/functions.ts and in src/server/** (which owns the
+    // shared sessionMiddleware) — Architecture §7 / ADR-0004. The Start
+    // compiler transforms only literal chains, so no factory may wrap them.
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/server/server-fn.ts', 'src/routes/api/selftest.ts'],
+    ignores: [
+      'src/server/**',
+      'src/features/*/server/functions.ts',
+      // The CSRF probe fixture (tests/server/http.test.ts target): a literal
+      // chain with a pinned endpoint id, recommended for removal in 1.7
+      // (BACKLOG #23 note) — exempted here until then.
+      'src/routes/api/selftest.ts',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -151,7 +159,7 @@ export default [
               ],
               importNames: ['createServerFn'],
               message:
-                'Create server functions only through src/server/server-fn.ts (Architecture §7).',
+                'Write server functions as literal createServerFn chains in features/*/server/functions.ts (Architecture §7).',
             },
           ],
         },

@@ -12,6 +12,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
 
 import { env } from '../lib/env'
+import * as schema from './schema/index'
 
 // Money is integer paise carried as bigint in PostgreSQL but `number` in
 // TypeScript (ADR-0005): never a JS bigint. Parse int8 at the driver boundary
@@ -39,6 +40,6 @@ if (process.env.NODE_ENV !== 'production') {
   globalForDb.__expenseTrackerPool = pool
 }
 
-// The Drizzle schema (src/db/schema) is attached in Phase 1 when the first
-// tables exist; until then this instance is only used for simple queries.
-export const db = drizzle(pool)
+// The schema object lets `db.query.<table>` work and is how Better Auth's
+// Drizzle adapter resolves its tables (src/server/auth.ts).
+export const db = drizzle(pool, { schema })

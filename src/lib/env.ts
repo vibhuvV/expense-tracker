@@ -57,18 +57,34 @@ const envSchema = z.object({
     emptyAsUndefined,
     z.url().default('http://localhost:3000'),
   ),
-  /** Required from Phase 1 (task 1.2); optional until then. */
-  BETTER_AUTH_SECRET: optionalString,
+  /**
+   * Signs auth cookies and tokens. Required since task 1.2; anything shorter
+   * than 32 characters is refused outright (generate with
+   * `openssl rand -base64 32`). The error names the variable.
+   */
+  BETTER_AUTH_SECRET: z.preprocess(
+    emptyAsUndefined,
+    z
+      .string()
+      .min(
+        32,
+        'must be at least 32 characters (generate one with `openssl rand -base64 32`)',
+      ),
+  ),
+  /** Base URL Better Auth builds verification links from; defaults to APP_ORIGIN. */
   BETTER_AUTH_URL: optionalUrl,
   /** Boolean-ish string on purpose: env files only hold strings. */
   SIGNUPS_ENABLED: z.preprocess(
     emptyAsUndefined,
     z.enum(['true', 'false']).default('true'),
   ),
+  /** Mailer provider (ADR-0014). `resend`/`smtp` arrive with deployment. */
   EMAIL_PROVIDER: z.preprocess(
     emptyAsUndefined,
     z.enum(['console', 'file']).default('console'),
   ),
+  /** Outbox file for the `file` mail provider (tests, end-to-end). */
+  MAIL_OUTBOX_FILE: optionalString,
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
   /** Recurring-materialiser cron (Phase 4). The cron route is 404 while unset. */
@@ -104,9 +120,10 @@ export const env = {
   testDatabaseUrl: data.TEST_DATABASE_URL,
   appOrigin: data.APP_ORIGIN,
   betterAuthSecret: data.BETTER_AUTH_SECRET,
-  betterAuthUrl: data.BETTER_AUTH_URL,
+  betterAuthUrl: data.BETTER_AUTH_URL ?? data.APP_ORIGIN,
   signupsEnabled: data.SIGNUPS_ENABLED === 'true',
   emailProvider: data.EMAIL_PROVIDER,
+  mailOutboxFile: data.MAIL_OUTBOX_FILE ?? '.mail-outbox.jsonl',
   googleClientId: data.GOOGLE_CLIENT_ID,
   googleClientSecret: data.GOOGLE_CLIENT_SECRET,
   cronSecret: data.CRON_SECRET,

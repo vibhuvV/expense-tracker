@@ -11,6 +11,13 @@ on:
   push:
   pull_request:
 
+# src/lib/env.ts validates BETTER_AUTH_SECRET at boot; the build and the
+# unit/server test steps import it (vite.config.ts side-effect import), so
+# every step that boots the app needs it. The secret must exist in the repo
+# settings before CI runs green.
+env:
+  BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+
 jobs:
   ci:
     runs-on: ubuntu-latest
@@ -77,6 +84,16 @@ jobs:
 
       - name: End-to-end tests
         run: pnpm test:e2e
+        env:
+          # The e2e web server refuses to boot without this (playwright.config.ts
+          # guard; src/lib/env.ts requires it). The secret must exist in the
+          # GitHub repo settings (Settings → Secrets and variables → Actions,
+          # 32+ chars) before CI runs green.
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          # `file` mail provider + outbox path: the e2e verification-email
+          # test asserts on this outbox (inside the gitignored test-results/).
+          EMAIL_PROVIDER: file
+          MAIL_OUTBOX_FILE: test-results/e2e-mail-outbox.jsonl
 
       # Blocking on purpose (plan task 0.9): no known high/critical advisories.
       - name: Audit dependencies
