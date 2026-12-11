@@ -1,0 +1,1 @@
+CREATE INDEX "recurring_rules_user_active_idx" ON "recurring_rules" USING btree ("user_id") WHERE "recurring_rules"."status" = 'active' and "recurring_rules"."deleted_at" is null;

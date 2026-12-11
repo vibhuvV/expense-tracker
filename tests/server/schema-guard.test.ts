@@ -135,6 +135,186 @@ describe('schema guard: ownership columns (ADR-0004), table by table', () => {
   )
 })
 
+describe('schema guard: recurring engine invariants (Phase 4, task 4.2)', () => {
+  /** True when `table` has an FK (`childCols` → `parentCols` on parent) with the given delete action. */
+  async function hasCompositeFk(
+    table: string,
+    childCols: [string, string],
+    parent: string,
+    parentCols: [string, string],
+    expectedDelete: 'c' | 'r',
+  ): Promise<boolean> {
+    const rows = await pool.query<{ confdeltype: string }>(
+      `SELECT c.confdeltype
+       FROM pg_constraint c
+       JOIN pg_attribute c1 ON c1.attrelid = c.conrelid
+            AND c1.attname = $2 AND c1.attnum = ANY (c.conkey)
+       JOIN pg_attribute c2 ON c2.attrelid = c.conrelid
+            AND c2.attname = $3 AND c2.attnum = ANY (c.conkey)
+       JOIN pg_attribute p1 ON p1.attrelid = c.confrelid
+            AND p1.attname = $5 AND p1.attnum = ANY (c.confkey)
+       JOIN pg_attribute p2 ON p2.attrelid = c.confrelid
+            AND p2.attname = $6 AND p2.attnum = ANY (c.confkey)
+       WHERE c.contype = 'f'
+         AND c.conrelid = $1::regclass
+         AND c.confrelid = $4::regclass`,
+      [
+        `"${schemaName}"."${table}"`,
+        ...childCols,
+        `"${schemaName}"."${parent}"`,
+        ...parentCols,
+      ],
+    )
+    return (
+      rows.rows.length === 1 && rows.rows[0]?.confdeltype === expectedDelete
+    )
+  }
+
+  /** True when `table` has an index over EXACTLY the given columns in order. */
+  async function hasIndexOn(
+    table: string,
+    columns: [string, ...string[]],
+    unique: boolean,
+  ): Promise<boolean> {
+    const qualified = `"${schemaName}"."${table}"`
+    const columnsRows = await pool.query<{
+      attname: string
+      attnum: number
+    }>(
+      `SELECT attname, attnum FROM pg_attribute
+       WHERE attrelid = $1::regclass AND attnum > 0`,
+      [qualified],
+    )
+    const attnumOf = new Map(
+      columnsRows.rows.map((row) => [row.attname, String(row.attnum)]),
+    )
+    // indkey::text is the index's key attnums, space-separated, in order.
+    const wanted = columns.map((name) => attnumOf.get(name)).join(' ')
+    const indexes = await pool.query<{
+      indkey: string
+      indisunique: boolean
+    }>(
+      `SELECT indkey::text AS indkey, indisunique
+       FROM pg_index
+       WHERE indrelid = $1::regclass AND NOT indisprimary`,
+      [qualified],
+    )
+    return indexes.rows.some(
+      (row) => row.indkey === wanted && row.indisunique === unique,
+    )
+  }
+
+  test('recurring_rules: category FK, end_date >= start_date check', async () => {
+    expect(
+      await hasCompositeFk(
+        'recurring_rules',
+        ['category_id', 'user_id'],
+        'categories',
+        ['id', 'user_id'],
+        'r',
+      ),
+    ).toBe(true)
+    const check = await pool.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+       WHERE contype = 'c'
+         AND conrelid = '"${schemaName}"."recurring_rules"'::regclass
+         AND pg_get_constraintdef(oid) LIKE '%end_date%start_date%'`,
+    )
+    expect(check.rows, 'end_date >= start_date check').toHaveLength(1)
+  })
+
+  test('recurring_rules: PARTIAL (user_id) index over active, non-deleted rules (finding 2)', async () => {
+    const qualified = `"${schemaName}"."recurring_rules"`
+    const attnum = await pool.query<{ attnum: string }>(
+      `SELECT attnum::text FROM pg_attribute
+       WHERE attrelid = $1::regclass AND attname = 'user_id'`,
+      [qualified],
+    )
+    const indexes = await pool.query<{
+      indkey: string
+      pred: string | null
+    }>(
+      `SELECT indkey::text AS indkey,
+              pg_get_expr(indpred, indrelid) AS pred
+       FROM pg_index
+       WHERE indrelid = $1::regclass AND NOT indisprimary`,
+      [qualified],
+    )
+    // The materialiser's hot path: user_id leading, predicate on status and
+    // deleted_at, so trashed/paused rows stay out of the index.
+    const partial = indexes.rows.find(
+      (row) =>
+        row.indkey === attnum.rows[0]?.attnum &&
+        row.pred !== null &&
+        row.pred.includes("'active'") &&
+        /deleted_at/i.test(row.pred) &&
+        /null/i.test(row.pred),
+    )
+    expect(partial, 'partial active-rules index exists').toBeTruthy()
+  })
+
+  test('recurring_occurrences: unique (rule_id, due_date) idempotency key', async () => {
+    expect(
+      await hasIndexOn('recurring_occurrences', ['rule_id', 'due_date'], true),
+    ).toBe(true)
+  })
+
+  test('recurring_occurrences: composite FKs to rules and transactions, RESTRICT', async () => {
+    expect(
+      await hasCompositeFk(
+        'recurring_occurrences',
+        ['rule_id', 'user_id'],
+        'recurring_rules',
+        ['id', 'user_id'],
+        'r',
+      ),
+    ).toBe(true)
+    expect(
+      await hasCompositeFk(
+        'recurring_occurrences',
+        ['transaction_id', 'user_id'],
+        'transactions',
+        ['id', 'user_id'],
+        'r',
+      ),
+    ).toBe(true)
+  })
+
+  test('recurring_occurrences: (user_id, due_date) index for the projection', async () => {
+    expect(
+      await hasIndexOn('recurring_occurrences', ['user_id', 'due_date'], false),
+    ).toBe(true)
+  })
+
+  test('transactions: recurring FKs RESTRICT + unique occurrence + rule index', async () => {
+    expect(
+      await hasCompositeFk(
+        'transactions',
+        ['recurring_rule_id', 'user_id'],
+        'recurring_rules',
+        ['id', 'user_id'],
+        'r',
+      ),
+    ).toBe(true)
+    expect(
+      await hasCompositeFk(
+        'transactions',
+        ['recurring_occurrence_id', 'user_id'],
+        'recurring_occurrences',
+        ['id', 'user_id'],
+        'r',
+      ),
+    ).toBe(true)
+    // At most one transaction per ledger row; multiple NULLs (manual rows) allowed.
+    expect(
+      await hasIndexOn('transactions', ['recurring_occurrence_id'], true),
+    ).toBe(true)
+    expect(
+      await hasIndexOn('transactions', ['user_id', 'recurring_rule_id'], false),
+    ).toBe(true)
+  })
+})
+
 describe('schema guard: sessionMiddleware source check (Architecture §7)', () => {
   /** function modules found under src/features/<name>/server/functions.ts. */
   const functionFiles = readdirSync('src/features', { withFileTypes: true })

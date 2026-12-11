@@ -10,10 +10,12 @@
  * database itself makes a cross-user link or an orphaned transaction
  * impossible (AC2.5).
  *
- * Recurring columns (`recurring_rule_id`, `recurring_occurrence_id`) are
- * plain nullable text until Phase 4 creates the recurring tables — real
- * foreign keys, `unique (recurring_occurrence_id)` and the
- * (user_id, recurring_rule_id) index arrive with that migration.
+ * Recurring columns (`recurring_rule_id`, `recurring_occurrence_id`) carry
+ * the Phase 4 composite foreign keys to recurring_rules / recurring_occurrences,
+ * `unique (recurring_occurrence_id)` (at most one transaction per ledger row)
+ * and the (user_id, recurring_rule_id) index for per-rule queries (§6). Both
+ * nullable: null = manual entry. The FKs are ON DELETE RESTRICT — the ledger
+ * row outlives its transaction (see recurring.ts).
  *
  * Money per ADR-0005: amount_minor bigint (> 0) beside currency char(3),
  * parsed only via parseAmount() and never summed across currencies.
@@ -35,10 +37,14 @@ import {
   timestamp,
   unique,
   uniqueIndex,
+  type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core'
 
 import { users } from './auth'
 import { categories } from './categories'
+// Circular with recurring.ts is safe: drizzle stores each table's
+// constraint/index callback and only runs it after both modules evaluate.
+import { recurringOccurrences, recurringRules } from './recurring'
 
 export const transactionKindEnum = pgEnum('transaction_kind', [
   'expense',
@@ -61,9 +67,9 @@ export const transactions = pgTable(
     /** Composite FK below keeps (category_id, user_id) pairs valid. */
     categoryId: text('category_id').notNull(),
     notes: text('notes'),
-    /** Phase 4: real FK to recurring_rules(id, user_id). Null = manual entry. */
+    /** Phase 4 FK (recurring_rule_id, user_id) → recurring_rules below. Null = manual entry. */
     recurringRuleId: text('recurring_rule_id'),
-    /** Phase 4: real FK + unique (recurring_occurrence_id) — the ledger link. */
+    /** Phase 4 FK + unique index below — at most one transaction per ledger row. */
     recurringOccurrenceId: text('recurring_occurrence_id'),
     /** ADR-0015 soft delete: set by softDelete, cleared by restore. */
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -74,13 +80,23 @@ export const transactions = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (t) => [
+  // Explicit return type: the callbacks reference the recurring tables,
+  // whose own callbacks reference this table — without the annotation,
+  // TypeScript's return-type inference walks the mutual reference and
+  // reports TS7022 on both tables (see recurring.ts for the mirror side).
+  (t): PgTableExtraConfigValue[] => [
     // Unique CONSTRAINT (not a bare index): transaction_tags references
     // (id, user_id) with a composite foreign key, and PostgreSQL can only
     // target a unique constraint. Same for tags.id below.
     unique('transactions_id_user_id_unique').on(t.id, t.userId),
     index('transactions_user_date_idx').on(t.userId, t.date),
     index('transactions_user_category_idx').on(t.userId, t.categoryId),
+    index('transactions_user_rule_idx').on(t.userId, t.recurringRuleId),
+    // At most one transaction per ledger occurrence (nullable → multiple
+    // NULLs allowed, so manual entries are unaffected).
+    uniqueIndex('transactions_recurring_occurrence_id_unique').on(
+      t.recurringOccurrenceId,
+    ),
     check(
       'transactions_amount_minor_positive_check',
       sql`${t.amountMinor} > 0`,
@@ -93,6 +109,16 @@ export const transactions = pgTable(
       name: 'transactions_category_id_user_id_categories_id_user_id_fk',
       columns: [t.categoryId, t.userId],
       foreignColumns: [categories.id, categories.userId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'transactions_recurring_rule_id_user_id_recurring_rules_id_user_id_fk',
+      columns: [t.recurringRuleId, t.userId],
+      foreignColumns: [recurringRules.id, recurringRules.userId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'transactions_recurring_occurrence_id_user_id_recurring_occurrences_id_user_id_fk',
+      columns: [t.recurringOccurrenceId, t.userId],
+      foreignColumns: [recurringOccurrences.id, recurringOccurrences.userId],
     }).onDelete('restrict'),
   ],
 )
