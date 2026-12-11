@@ -102,7 +102,7 @@ export async function createCategory(
     name: data.name,
     kind: data.kind,
     icon: data.icon,
-    color: data.color.toLowerCase(),
+    color: data.color,
     isFixed: data.isFixed,
     isArchived: false,
     isSeed: false,
@@ -136,7 +136,7 @@ export async function updateCategory(
         {
           name,
           icon,
-          color: color?.toLowerCase(),
+          color,
           isFixed,
           updatedAt: now,
         },
@@ -222,13 +222,20 @@ export async function reorderCategories(
   input: unknown,
   now: Date,
 ): Promise<CategoryDto[]> {
-  const { kind, ids } = parseCategoryInput(reorderCategoriesInput, input)
+  const { kind, ids, expectedIds } = parseCategoryInput(
+    reorderCategoriesInput,
+    input,
+  )
   return repo.inWriteTransaction(scope, async (tx) => {
     const filters = { kind, includeArchived: true }
     const rows = await repo.listByUser(scope, filters, tx)
     const existing = new Map(rows.map((row) => [row.id, row]))
     for (const id of ids) requireCategory(existing.get(id))
-    if (ids.length !== rows.length) {
+    if (
+      ids.length !== rows.length ||
+      expectedIds.length !== rows.length ||
+      rows.some((row, index) => row.id !== expectedIds[index])
+    ) {
       throw new AppError(
         'CONFLICT',
         'The category list has changed. Refresh it and try again.',

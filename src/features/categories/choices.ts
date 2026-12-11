@@ -1,0 +1,37 @@
+/** Shared write allowlists and picker labels; no UI or server dependencies. */
+export const categoryColors = [
+  { value: '#ef4444', label: 'Red' },
+  { value: '#f97316', label: 'Orange' },
+  { value: '#eab308', label: 'Yellow' },
+  { value: '#22c55e', label: 'Green' },
+  { value: '#14b8a6', label: 'Teal' },
+  { value: '#06b6d4', label: 'Cyan' },
+  { value: '#3b82f6', label: 'Blue' },
+  { value: '#6366f1', label: 'Indigo' },
+  { value: '#8b5cf6', label: 'Violet' },
+  { value: '#ec4899', label: 'Pink' },
+  { value: '#f43f5e', label: 'Rose' },
+  { value: '#64748b', label: 'Slate' },
+] as const
+
+export const categoryIconLabels = {
+  tag: 'Tag',
+  utensils: 'Utensils',
+  'shopping-cart': 'Shopping cart',
+  house: 'House',
+  bus: 'Bus',
+  zap: 'Lightning',
+  'shopping-bag': 'Shopping bag',
+  heart: 'Heart',
+  clapperboard: 'Clapperboard',
+  repeat: 'Repeat',
+  'trending-up': 'Trending up',
+  'graduation-cap': 'Graduation cap',
+  plane: 'Plane',
+  'circle-ellipsis': 'Circle with dots',
+  banknote: 'Banknote',
+  laptop: 'Laptop',
+  percent: 'Percent',
+  gift: 'Gift',
+  'circle-plus': 'Circle with plus',
+} as const

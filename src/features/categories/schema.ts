@@ -6,6 +6,8 @@
  */
 import { z } from 'zod'
 
+import { categoryColors, categoryIconLabels } from './choices'
+
 export const categoryKindSchema = z.enum(['expense', 'income'])
 export type CategoryKind = z.infer<typeof categoryKindSchema>
 
@@ -32,16 +34,21 @@ const name = z
   .min(1, 'Enter a name.')
   .max(40, 'Use 40 characters or fewer.')
   .regex(/^[^\0]*$/u, 'Enter a valid name.')
+const allowedColors = new Set<string>(categoryColors.map(({ value }) => value))
 const icon = z
   .string()
   .trim()
-  .min(1, 'Choose an icon.')
-  .max(64, 'Use 64 characters or fewer for the icon.')
-  .regex(/^[^\0]*$/u, 'Choose a valid icon.')
+  .refine(
+    (value) => Object.hasOwn(categoryIconLabels, value),
+    'Choose an icon from the picker.',
+  )
 const color = z
   .string()
-  .length(7, 'Choose a 6-digit hex color.')
-  .regex(/^#[0-9a-fA-F]{6}$/, 'Choose a 6-digit hex color.')
+  .toLowerCase()
+  .refine(
+    (value) => allowedColors.has(value),
+    'Choose a color from the palette.',
+  )
 const categoryId = z
   .string()
   .min(1)
@@ -50,7 +57,7 @@ const categoryId = z
 /**
  * Add-category input (AC2.2): name 1–40 characters after trimming, unique per
  * user and kind case-insensitively (the service translates DB conflicts);
- * colour is a 6-digit hex; icon is a non-empty lucide name string.
+ * New colors and icons must be from the shared picker.
  */
 export const createCategoryInput = z.object({
   name,
@@ -61,7 +68,29 @@ export const createCategoryInput = z.object({
 })
 export type CreateCategoryInput = z.infer<typeof createCategoryInput>
 
-/** Partial edit; kind, order and archive state are not editable here. */
+/**
+ * The dialog's draft shape WITHOUT picker membership: an edit keeps whatever
+ * legacy appearance the user did not change, and the server enforces the
+ * allowlist on the submitted diff (the picker makes off-palette input
+ * impossible in the UI anyway). One schema for both add and edit keeps
+ * TanStack Form's validator typing simple.
+ */
+export const categoryDraftInput = z.object({
+  name,
+  kind: categoryKindSchema,
+  icon: z
+    .string()
+    .trim()
+    .min(1, 'Choose an icon.')
+    .max(64, 'Use 64 characters or fewer.'),
+  color: z
+    .string()
+    .toLowerCase()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Choose a 6-digit hex color.'),
+  isFixed: z.boolean(),
+})
+
+/** Omit unchanged values, including any saved appearance outside the picker. */
 export const updateCategoryInput = z
   .strictObject({
     id: categoryId,
@@ -84,15 +113,18 @@ export type UpdateCategoryInput = z.infer<typeof updateCategoryInput>
 export const categoryIdInput = z.strictObject({ id: categoryId })
 export type CategoryIdInput = z.infer<typeof categoryIdInput>
 
-/** Complete order for one kind, including archived categories. */
+const categoryOrder = z
+  .array(categoryId)
+  .refine(
+    (ids) => new Set(ids).size === ids.length,
+    'Use each category ID only once.',
+  )
+
+/** Complete original and desired orders for one kind, including archived rows. */
 export const reorderCategoriesInput = z.strictObject({
   kind: categoryKindSchema,
-  ids: z
-    .array(categoryId)
-    .refine(
-      (ids) => new Set(ids).size === ids.length,
-      'Use each category ID only once.',
-    ),
+  expectedIds: categoryOrder,
+  ids: categoryOrder,
 })
 export type ReorderCategoriesInput = z.infer<typeof reorderCategoriesInput>
 

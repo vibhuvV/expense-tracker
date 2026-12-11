@@ -96,7 +96,7 @@ function addCategory(
   name: string,
   kind: CategoryKind = 'expense',
 ) {
-  return create(scope, { name, kind, color: '#112233', icon: 'tag' })
+  return create(scope, { name, kind, color: '#3b82f6', icon: 'tag' })
 }
 
 function allCategories(scope: Scope) {
@@ -238,16 +238,16 @@ describe('createCategory (AC2.2)', () => {
     const created = await create(scopeA, {
       name: '  Coffee Fund  ',
       kind: 'expense',
-      icon: 'coffee',
-      color: '#AABBCC',
+      icon: 'utensils',
+      color: '#3B82F6',
       isFixed: true,
     })
 
     expect(created.id).toEqual(expect.any(String))
     expect(created.name).toBe('Coffee Fund')
     expect(created.kind).toBe('expense')
-    expect(created.icon).toBe('coffee')
-    expect(created.color).toBe('#aabbcc')
+    expect(created.icon).toBe('utensils')
+    expect(created.color).toBe('#3b82f6')
     expect(created.isFixed).toBe(true)
     expect(created.isSeed).toBe(false)
     expect(created.isArchived).toBe(false)
@@ -261,7 +261,7 @@ describe('createCategory (AC2.2)', () => {
       name: 'Variable thing',
       kind: 'expense',
       icon: 'tag',
-      color: '#112233',
+      color: '#3b82f6',
     })
     expect(created.isFixed).toBe(false)
   })
@@ -313,11 +313,21 @@ describe('createCategory (AC2.2)', () => {
       field: 'color',
     },
     {
+      label: 'valid hex outside the palette is rejected',
+      input: { color: '#112233' },
+      field: 'color',
+    },
+    {
       label: 'unknown kind is rejected',
       input: { kind: 'other' },
       field: 'kind',
     },
     { label: 'empty icon is rejected', input: { icon: '' }, field: 'icon' },
+    {
+      label: 'unknown picker icon is rejected',
+      input: { icon: 'coffee' },
+      field: 'icon',
+    },
     {
       label: 'oversized icon is rejected',
       input: { icon: 'x'.repeat(65) },
@@ -329,7 +339,7 @@ describe('createCategory (AC2.2)', () => {
     const base = {
       kind: 'expense',
       icon: 'tag',
-      color: '#112233',
+      color: '#3b82f6',
       name: 'Boundary',
     }
     if (testCase.creates) {
@@ -356,16 +366,16 @@ describe('createCategory (AC2.2)', () => {
     await create(scopeA, {
       name: 'Coffee',
       kind: 'expense',
-      icon: 'coffee',
-      color: '#101010',
+      icon: 'utensils',
+      color: '#3b82f6',
     })
 
     const error = await appErrorOf(
       create(scopeA, {
         name: 'COFFEE',
         kind: 'expense',
-        icon: 'coffee',
-        color: '#101010',
+        icon: 'utensils',
+        color: '#3b82f6',
       }),
     )
     expect(error.code).toBe('CONFLICT')
@@ -378,8 +388,8 @@ describe('createCategory (AC2.2)', () => {
     const original = await create(scopeA, {
       name: 'Tea',
       kind: 'expense',
-      icon: 'coffee',
-      color: '#101010',
+      icon: 'utensils',
+      color: '#3b82f6',
     })
     await db
       .update(categories)
@@ -390,8 +400,8 @@ describe('createCategory (AC2.2)', () => {
       create(scopeA, {
         name: 'tea',
         kind: 'expense',
-        icon: 'coffee',
-        color: '#101010',
+        icon: 'utensils',
+        color: '#3b82f6',
       }),
     )
     expect(error.code).toBe('CONFLICT')
@@ -401,14 +411,14 @@ describe('createCategory (AC2.2)', () => {
     const expense = await create(scopeA, {
       name: 'Coffee',
       kind: 'expense',
-      icon: 'coffee',
-      color: '#101010',
+      icon: 'utensils',
+      color: '#3b82f6',
     })
     const income = await create(scopeA, {
       name: 'Coffee',
       kind: 'income',
-      icon: 'coffee',
-      color: '#101010',
+      icon: 'utensils',
+      color: '#3b82f6',
     })
     expect(expense.id).not.toBe(income.id)
 
@@ -423,14 +433,14 @@ describe('createCategory (AC2.2)', () => {
     await create(scopeA, {
       name: 'Coffee',
       kind: 'expense',
-      icon: 'coffee',
-      color: '#101010',
+      icon: 'utensils',
+      color: '#3b82f6',
     })
     const forB = await create(scopeB, {
       name: 'Coffee',
       kind: 'expense',
-      icon: 'coffee',
-      color: '#101010',
+      icon: 'utensils',
+      color: '#3b82f6',
     })
     expect(forB.name).toBe('Coffee')
   })
@@ -442,13 +452,13 @@ describe('two-user isolation (AC1.10, ADR-0004)', () => {
       name: 'Marker A',
       kind: 'expense',
       icon: 'tag',
-      color: '#111111',
+      color: '#3b82f6',
     })
     const markerB = await create(scopeB, {
       name: 'Marker B',
       kind: 'expense',
       icon: 'tag',
-      color: '#222222',
+      color: '#ef4444',
     })
 
     const forA = await listCategories(scopeA, { includeArchived: true })
@@ -467,13 +477,13 @@ describe('two-user isolation (AC1.10, ADR-0004)', () => {
       name: 'Marker A',
       kind: 'expense',
       icon: 'tag',
-      color: '#111111',
+      color: '#3b82f6',
     })
     const markerB = await create(scopeB, {
       name: 'Marker B',
       kind: 'expense',
       icon: 'tag',
-      color: '#222222',
+      color: '#ef4444',
     })
 
     const { findById } =
@@ -495,7 +505,7 @@ describe('two-user isolation (AC1.10, ADR-0004)', () => {
       name: 'Marker A',
       kind: 'expense',
       icon: 'tag',
-      color: '#112233',
+      color: '#3b82f6',
       userId: scopeB.userId,
     })
     expect(await allCategories(scopeA)).toEqual([own])
@@ -534,7 +544,11 @@ describe('two-user isolation (AC1.10, ADR-0004)', () => {
       const error = await appErrorOf(
         reorderCategories(
           scopeA,
-          { kind: 'expense', ids: [second.id, id] },
+          {
+            kind: 'expense',
+            expectedIds: [first.id, second.id],
+            ids: [second.id, id],
+          },
           EDITED_AT,
         ),
       )
@@ -549,7 +563,7 @@ describe('two-user isolation (AC1.10, ADR-0004)', () => {
       name: 'Marker A',
       kind: 'expense',
       icon: 'tag',
-      color: '#111111',
+      color: '#3b82f6',
     })
     await db.delete(users).where(eq(users.id, userA))
 
@@ -574,8 +588,8 @@ describe('updateCategory (AC2.3, AC2.6, AC2.7)', () => {
       {
         id: seed.id,
         name: '  Eating out  ',
-        color: '#AABBCC',
-        icon: 'coffee',
+        color: '#3B82F6',
+        icon: 'heart',
         isFixed: true,
       },
       EDITED_AT,
@@ -583,8 +597,8 @@ describe('updateCategory (AC2.3, AC2.6, AC2.7)', () => {
     expect(updated).toEqual({
       ...seed,
       name: 'Eating out',
-      color: '#aabbcc',
-      icon: 'coffee',
+      color: '#3b82f6',
+      icon: 'heart',
       isFixed: true,
       updatedAt: EDITED_AT.toISOString(),
     })
@@ -622,6 +636,41 @@ describe('updateCategory (AC2.3, AC2.6, AC2.7)', () => {
     expect(await allCategories(scopeB)).toEqual([foreign])
   })
 
+  test('unrelated edits preserve readable off-picker legacy colors and icons', async () => {
+    const { id } = await addCategory(scopeA, 'Legacy')
+    const appearance = { color: '#AABBCC', icon: 'coffee' }
+    await db.update(categories).set(appearance).where(eq(categories.id, id))
+    const [before] = await allCategories(scopeA)
+    expect(before).toMatchObject(appearance)
+
+    await expect(
+      updateCategory(scopeA, { id, name: 'Renamed legacy' }, EDITED_AT),
+    ).resolves.toEqual({
+      ...before,
+      name: 'Renamed legacy',
+      updatedAt: EDITED_AT.toISOString(),
+    })
+    expect(await allCategories(scopeA)).toEqual([
+      expect.objectContaining({ ...appearance, name: 'Renamed legacy' }),
+    ])
+  })
+
+  test('concurrent partial edits to disjoint fields both survive', async () => {
+    const { id } = await addCategory(scopeA, 'Original')
+    await Promise.all([
+      updateCategory(scopeA, { id, name: 'Renamed' }, EDITED_AT),
+      updateCategory(scopeA, { id, color: '#EF4444' }, EDITED_AT),
+    ])
+    expect(await allCategories(scopeA)).toEqual([
+      expect.objectContaining({
+        id,
+        name: 'Renamed',
+        color: '#ef4444',
+        icon: 'tag',
+      }),
+    ])
+  })
+
   test.each([false, true])(
     'rejects a duplicate rename atomically (target archived: %s)',
     async (archived) => {
@@ -633,7 +682,7 @@ describe('updateCategory (AC2.3, AC2.6, AC2.7)', () => {
       const error = await appErrorOf(
         updateCategory(
           scopeA,
-          { id: second.id, name: 'COFFEE', icon: 'coffee' },
+          { id: second.id, name: 'COFFEE', icon: 'heart' },
           EDITED_AT,
         ),
       )
@@ -648,7 +697,7 @@ describe('updateCategory (AC2.3, AC2.6, AC2.7)', () => {
       name: 'Fixed cost',
       kind: 'expense',
       icon: 'tag',
-      color: '#112233',
+      color: '#3b82f6',
       isFixed: true,
     })
     const name = 'x'.repeat(40)
@@ -680,7 +729,13 @@ describe('updateCategory (AC2.3, AC2.6, AC2.7)', () => {
       field: 'name',
     },
     { label: 'invalid colour', patch: { color: '#12345g' }, field: 'color' },
+    {
+      label: 'off-palette colour',
+      patch: { color: '#112233' },
+      field: 'color',
+    },
     { label: 'blank icon', patch: { icon: '' }, field: 'icon' },
+    { label: 'unknown picker icon', patch: { icon: 'coffee' }, field: 'icon' },
     {
       label: 'non-boolean fixed flag',
       patch: { isFixed: 'false' },
@@ -758,7 +813,7 @@ describe('listCategories: filters and stable ordering', () => {
       name: 'Alpha',
       kind: 'expense',
       icon: 'tag',
-      color: '#111111',
+      color: '#3b82f6',
     })
     await db
       .update(categories)
@@ -780,7 +835,7 @@ describe('listCategories: filters and stable ordering', () => {
       name: 'Zulu',
       kind: 'income',
       icon: 'tag',
-      color: '#111111',
+      color: '#3b82f6',
     })
 
     const income = await listCategories(scopeA, {
@@ -804,19 +859,19 @@ describe('listCategories: filters and stable ordering', () => {
       name: 'Alpha',
       kind: 'expense',
       icon: 'tag',
-      color: '#111111',
+      color: '#3b82f6',
     })
     await create(scopeA, {
       name: 'Beta',
       kind: 'expense',
       icon: 'tag',
-      color: '#111111',
+      color: '#3b82f6',
     })
     await create(scopeA, {
       name: 'Zulu',
       kind: 'income',
       icon: 'tag',
-      color: '#111111',
+      color: '#3b82f6',
     })
 
     const rows = await listCategories(scopeA, { includeArchived: true })
@@ -1014,7 +1069,11 @@ describe('reorderCategories', () => {
     const desired = [third, archived, first]
     const reordered = await reorderCategories(
       scopeA,
-      { kind: 'expense', ids: desired.map((row) => row.id) },
+      {
+        kind: 'expense',
+        expectedIds: [first.id, archived.id, third.id],
+        ids: desired.map((row) => row.id),
+      },
       EDITED_AT,
     )
     const expected = desired.map((row, index) => ({
@@ -1033,10 +1092,31 @@ describe('reorderCategories', () => {
   test('accepts an empty complete order for a kind with no rows', async () => {
     const income = await addCategory(scopeA, 'Salary', 'income')
     expect(
-      await reorderCategories(scopeA, { kind: 'expense', ids: [] }, EDITED_AT),
+      await reorderCategories(
+        scopeA,
+        { kind: 'expense', expectedIds: [], ids: [] },
+        EDITED_AT,
+      ),
     ).toEqual([])
     expect(await allCategories(scopeA)).toEqual([income])
   })
+
+  test.each([
+    { ids: [] },
+    { expectedIds: ['duplicate', 'duplicate'], ids: [] },
+  ])(
+    'requires a complete snapshot without duplicates ($expectedIds)',
+    async (input) => {
+      const error = await appErrorOf(
+        reorderCategories(scopeA, { kind: 'expense', ...input }, EDITED_AT),
+      )
+      expect(error).toMatchObject({
+        code: 'VALIDATION',
+        status: 400,
+        fieldErrors: { expectedIds: expect.any(String) },
+      })
+    },
+  )
 
   test.each([
     {
@@ -1081,7 +1161,11 @@ describe('reorderCategories', () => {
       const error = await appErrorOf(
         reorderCategories(
           scopeA,
-          { kind: 'expense', ids: ids.map((label) => byLabel[label]) },
+          {
+            kind: 'expense',
+            expectedIds: [first.id, second.id],
+            ids: ids.map((label) => byLabel[label]),
+          },
           EDITED_AT,
         ),
       )
@@ -1099,7 +1183,11 @@ describe('reorderCategories', () => {
     const [reorder, creation] = await Promise.allSettled([
       reorderCategories(
         scopeA,
-        { kind: 'expense', ids: [second.id, first.id] },
+        {
+          kind: 'expense',
+          expectedIds: [first.id, second.id],
+          ids: [second.id, first.id],
+        },
         EDITED_AT,
       ),
       addCategory(scopeA, 'Third'),
@@ -1119,5 +1207,37 @@ describe('reorderCategories', () => {
       expect(reorder.reason).toMatchObject({ code: 'CONFLICT', status: 409 })
       expect(stored).toEqual([first, second, creation.value])
     }
+  })
+
+  test('only one of two concurrent reorders against the same original order commits', async () => {
+    const first = await addCategory(scopeA, 'First')
+    const second = await addCategory(scopeA, 'Second')
+    const third = await addCategory(scopeA, 'Third')
+    const expectedIds = [first.id, second.id, third.id]
+    const orders = [
+      [second.id, first.id, third.id],
+      [third.id, second.id, first.id],
+    ]
+    const results = await Promise.allSettled(
+      orders.map((ids) =>
+        reorderCategories(
+          scopeA,
+          { kind: 'expense', expectedIds, ids },
+          EDITED_AT,
+        ),
+      ),
+    )
+    const winner = results.findIndex((result) => result.status === 'fulfilled')
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1)
+    expect(
+      results.find((result) => result.status === 'rejected'),
+    ).toMatchObject({
+      reason: { code: 'CONFLICT', status: 409 },
+    })
+    expect((await allCategories(scopeA)).map((row) => row.id)).toEqual(
+      orders[winner],
+    )
   })
 })

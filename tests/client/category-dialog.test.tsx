@@ -25,7 +25,8 @@ const savedCategory: CategoryDto = {
 }
 
 test('creates an expense with the entered name, color, icon and fixed flag', async () => {
-  const onSave = vi.fn<(value: CreateCategoryInput) => void>()
+  const onSave =
+    vi.fn<(value: CreateCategoryInput | Partial<CreateCategoryInput>) => void>()
   render(<CategoryDialog kind="expense" onSave={onSave} />)
 
   const trigger = page.getByRole('button', { name: 'Add category' })
@@ -54,8 +55,9 @@ test('creates an expense with the entered name, color, icon and fixed flag', asy
   await expect.element(trigger).toHaveFocus()
 })
 
-test('prepopulates a seeded category and saves edits without replacing its saved icon', async () => {
-  const onSave = vi.fn<(value: CreateCategoryInput) => void>()
+test('prepopulates a seeded category and submits only the changed fields', async () => {
+  const onSave =
+    vi.fn<(value: CreateCategoryInput | Partial<CreateCategoryInput>) => void>()
   render(
     <CategoryDialog kind="expense" category={savedCategory} onSave={onSave} />,
   )
@@ -83,14 +85,28 @@ test('prepopulates a seeded category and saves edits without replacing its saved
 
   await expect.element(dialog).not.toBeInTheDocument()
   expect(onSave).toHaveBeenCalledTimes(1)
+  // Unchanged fields (including the saved legacy icon) are omitted, so a
+  // concurrent edit elsewhere can never be silently reverted by this dialog.
   expect(onSave).toHaveBeenCalledWith({
-    kind: 'expense',
     name: 'Housing',
     color: '#8b5cf6',
-    icon: 'legacy-rent',
     isFixed: false,
   })
   await expect.element(trigger).toHaveFocus()
+})
+
+test('a no-op edit closes without submitting', async () => {
+  const onSave = vi.fn()
+  render(
+    <CategoryDialog kind="expense" category={savedCategory} onSave={onSave} />,
+  )
+
+  await page.getByRole('button', { name: 'Edit Rent' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit category' })
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(onSave).not.toHaveBeenCalled()
 })
 
 test.each([
@@ -121,7 +137,11 @@ test.each([
 test('shows a mapped server error on Name, keeps the draft, and allows correction', async () => {
   const fieldMessage = 'You already have an expense category named “Kids”.'
   const onSave = vi
-    .fn<(value: CreateCategoryInput) => Promise<void>>()
+    .fn<
+      (
+        value: CreateCategoryInput | Partial<CreateCategoryInput>,
+      ) => Promise<void>
+    >()
     .mockRejectedValueOnce(
       Response.json(
         {

@@ -4,12 +4,13 @@ import { useId, useRef, useState } from 'react'
 import type { z } from 'zod'
 
 import {
-  categoryColors,
-  categoryIcons,
   getCategoryIcon,
+  categoryColors,
+  categoryIconOptions,
 } from '../client/appearance'
 import { readCategoryError } from '../client/request-error'
 import {
+  categoryDraftInput,
   createCategoryInput,
   type CategoryDto,
   type CategoryKind,
@@ -20,7 +21,10 @@ interface CategoryDialogProps {
   kind: CategoryKind
   category?: CategoryDto
   disabled?: boolean
-  onSave: (value: CreateCategoryInput) => void | Promise<void>
+  /** Create receives the full draft; edit receives only the changed fields. */
+  onSave: (
+    value: CreateCategoryInput | Partial<CreateCategoryInput>,
+  ) => void | Promise<void>
 }
 
 const editableFields = ['name', 'color', 'icon', 'isFixed']
@@ -83,13 +87,32 @@ export function CategoryDialog({
   }
   const form = useForm({
     defaultValues,
-    validators: { onSubmit: createCategoryInput },
+    validators: {
+      // Edits validate the changed-fields PATCH (updateCategoryInput), not the
+      // create draft: a saved appearance outside the picker (or a recolor
+      // saved in another tab) is never rewritten by this dialog. The shared
+      // shape keeps TanStack Form's Standard Schema typing happy.
+      onSubmit: categoryDraftInput,
+    },
     onSubmit: async ({ value }) => {
       setMessage(undefined)
       setFields({})
       try {
-        // Standard Schema validates the draft; parsing applies the transforms.
-        await onSave(createCategoryInput.parse(value))
+        if (editing) {
+          const changes: Partial<
+            Pick<CreateCategoryInput, 'name' | 'color' | 'icon' | 'isFixed'>
+          > = {}
+          if (value.name !== category.name) changes.name = value.name
+          if (value.color !== currentColor) changes.color = value.color
+          if (value.icon !== savedIcon) changes.icon = value.icon
+          if (value.isFixed !== category.isFixed)
+            changes.isFixed = value.isFixed
+          // A no-op save just closes; otherwise close only after success.
+          if (Object.keys(changes).length > 0) await onSave(changes)
+        } else {
+          // Standard Schema validates the draft; parsing applies the transforms.
+          await onSave(createCategoryInput.parse(value))
+        }
         dialog.current?.close()
       } catch (error) {
         const details = await readCategoryError(
@@ -287,13 +310,11 @@ export function CategoryDialog({
                                   Saved icon ({savedIcon})
                                 </option>
                               )}
-                              {Object.entries(categoryIcons).map(
-                                ([name, option]) => (
-                                  <option key={name} value={name}>
-                                    {option.label}
-                                  </option>
-                                ),
-                              )}
+                              {categoryIconOptions.map(({ name, label }) => (
+                                <option key={name} value={name}>
+                                  {label}
+                                </option>
+                              ))}
                             </select>
                           </div>
                           <ErrorText id={`${id}-icon-error`} message={error} />

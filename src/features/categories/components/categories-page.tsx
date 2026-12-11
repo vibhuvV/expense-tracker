@@ -109,7 +109,12 @@ export function CategoriesPage({
 
 type ListAction =
   | { type: 'archive' | 'restore'; id: string; trigger: HTMLButtonElement }
-  | { type: 'reorder'; ids: string[]; name: string }
+  | {
+      type: 'reorder'
+      ids: string[]
+      expectedIds: string[]
+      name: string
+    }
 
 function CategoryLists({
   userId,
@@ -127,7 +132,7 @@ function CategoryLists({
       value,
       categoryId,
     }: {
-      value: CreateCategoryInput
+      value: CreateCategoryInput | Partial<CreateCategoryInput>
       categoryId?: string
     }) => {
       if (categoryId) {
@@ -135,8 +140,8 @@ function CategoryLists({
         await updateCategory({
           data: { id: categoryId, name, icon, color, isFixed },
         })
-      } else {
-        await createCategory({ data: value })
+      } else if ('name' in value && value.name !== undefined) {
+        await createCategory({ data: value as CreateCategoryInput })
       }
     },
     onSuccess: refresh,
@@ -161,7 +166,10 @@ function CategoryLists({
     mutationFn: async (action: ListAction) => {
       try {
         if (action.type === 'reorder') {
-          await reorderCategories({ data: { kind, ids: action.ids } })
+          const { ids, expectedIds } = action
+          await reorderCategories({
+            data: { kind, ids, expectedIds },
+          })
           return `Moved ${action.name}.`
         }
         const fn =
@@ -195,7 +203,8 @@ function CategoryLists({
   function move(category: CategoryDto, neighbor: CategoryDto) {
     if (busy || !categories) return
     // Swap neighbors within their visible group, keeping all other positions.
-    // The backend requires the entire kind's order, including archived IDs.
+    // The backend requires the entire kind's order, including archived IDs,
+    // plus the order it expects (concurrency guard against another tab).
     const ids = categories.map((row) =>
       row.id === category.id
         ? neighbor.id
@@ -203,7 +212,12 @@ function CategoryLists({
           ? category.id
           : row.id,
     )
-    changeList.mutate({ type: 'reorder', ids, name: category.name })
+    changeList.mutate({
+      type: 'reorder',
+      ids,
+      expectedIds: categories.map((row) => row.id),
+      name: category.name,
+    })
   }
 
   return (
@@ -280,7 +294,10 @@ function CategoryLists({
                       category={category}
                       busy={busy}
                       onSave={(value) =>
-                        save.mutateAsync({ value, categoryId: category.id })
+                        save.mutateAsync({
+                          value,
+                          categoryId: category.id,
+                        })
                       }
                       onToggleArchive={(trigger) =>
                         changeList.mutate({
@@ -326,7 +343,9 @@ function CategoryLists({
 interface CategoryCardProps {
   category: CategoryDto
   busy: boolean
-  onSave: (value: CreateCategoryInput) => Promise<void>
+  onSave: (
+    value: CreateCategoryInput | Partial<CreateCategoryInput>,
+  ) => Promise<void>
   onToggleArchive: (trigger: HTMLButtonElement) => void
   onDelete: () => Promise<void | string>
   onDeleted: (dialogWasOpen: boolean) => void

@@ -30,27 +30,29 @@ const UNAUTHORIZED_MESSAGE = 'Please sign in to continue.'
  */
 export const sessionMiddleware = createMiddleware({ type: 'function' }).server(
   async ({ context, next }) => {
-    const [{ auth }, { getRequest, setResponseHeader }] = await Promise.all([
-      import('./auth'),
-      import('@tanstack/react-start/server'),
-    ])
-    const session = await auth.api.getSession({ headers: getRequest().headers })
-    if (!session?.user) {
-      // Start types standalone middleware independently of the global request
-      // middleware, although it passes the request context through at runtime.
-      const requestContext = context as { requestId?: string } | undefined
-      throw serverFunctionError(
-        new AppError('UNAUTHORIZED', UNAUTHORIZED_MESSAGE),
-        requestContext?.requestId ?? crypto.randomUUID(),
-      )
-    }
+    // Start types standalone middleware independently of the global request
+    // middleware, although it passes the request context through at runtime.
+    const requestContext = context as { requestId?: string } | undefined
+    return runProtected(
+      requestContext?.requestId ?? crypto.randomUUID(),
+      async () => {
+        const [{ auth }, { getRequest, setResponseHeader }] = await Promise.all(
+          [import('./auth'), import('@tanstack/react-start/server')],
+        )
+        const session = await auth.api.getSession({
+          headers: getRequest().headers,
+        })
+        if (!session?.user) {
+          throw new AppError('UNAUTHORIZED', UNAUTHORIZED_MESSAGE)
+        }
 
-    // FRESHNESS HOOK (Phase 4, Architecture §6): this is where the recurring
-    // materialiser runs when users.last_recurring_run_on is older than today
-    // in the user's time zone — once per user per day, before any handler.
-    const scope: Scope = { userId: session.user.id }
-    setResponseHeader('Cache-Control', 'no-store')
-    return next({ context: { scope } })
+        // FRESHNESS HOOK (Phase 4, Architecture §6): run the materialiser before
+        // the handler when the user's last run is older than today.
+        const scope: Scope = { userId: session.user.id }
+        setResponseHeader('Cache-Control', 'no-store')
+        return next({ context: { scope } })
+      },
+    )
   },
 )
 
@@ -84,6 +86,7 @@ export async function runProtected<TResult>(
   try {
     return await fn()
   } catch (error) {
+    if (error instanceof Response) throw error
     throw serverFunctionError(error, requestId)
   }
 }
