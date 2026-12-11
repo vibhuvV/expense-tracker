@@ -412,7 +412,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 | --- | --- | --- | --- |
 | 0 Foundations | ☑ | ☑ | ☑ |
 | 1 Auth and authorization | ☑ | ☑ | ☑ |
-| 2 Categories | ☐ | ☐ | ☐ |
+| 2 Categories | ☑ | ☑ | ☑ |
 | 3 Transactions and quick-add | ☐ | ☐ | ☐ |
 | 4 Recurring engine and upcoming bills | ☐ | ☐ | ☐ |
 | 5 Dashboard and insights | ☐ | ☐ | ☐ |
@@ -447,4 +447,11 @@ Append after each phase, in this format:
 - Verify manually: Run the [README quick start](../README.md), sign up, open the verification link printed by the dev server, and sign in. `pnpm check`, `pnpm test` (64 tests), and `pnpm test:e2e` (3 tests) passed.
 - What to learn: Database-backed cookie sessions, enumeration-safe responses, and two-user database isolation tests.
 - Open risks / follow-ups: The Nitro resolver issue (#23) still blocks verifying the protected-function 401 over HTTP in production previews; auth routes work. The security audit found no high issues; trusted client-IP configuration and the production mail provider remain release gates (#26). Google OAuth was not exercised with live credentials.
+
+### Phase 2 — Categories (2026-12-11)
+- Built: Full category management — create, edit, archive, restore, delete, and reorder — at Settings → Categories, with per-user scoping enforced in the service, adapter, and database.
+- Key decisions: Server validates appearance choices against a shared allowlist, and edits submit only changed fields so stale tabs can't overwrite each other. Reorder sends both the desired and expected orders, and a 409 asks the user to refresh on conflict. Server functions and middleware now throw mapped JSON Responses so HTTP statuses survive Start's error pipeline; the production-preview fixture became the real browser-used create function.
+- Verify manually: `pnpm check`, `pnpm test` (123 tests), and `pnpm test:e2e` (4 journeys) passed. Add "Kids" as an expense, then "kids" again — the duplicate is rejected; rename a default category and confirm it appears in the picker; archive and restore a category.
+- What to learn: Case-insensitive uniqueness via database indexes, per-user advisory locks for ordered writes, and optimistic concurrency with expected-state checks.
+- Open risks / follow-ups: Reference-count guards for delete and archive stay at zero until transactions (Phase 3), recurring rules (Phase 4), and budgets (Phase 6) land. Reorder conflict messages rely on the client refreshing; sessions that never refresh keep failing until they do.
 
