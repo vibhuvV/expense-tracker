@@ -34,7 +34,7 @@ flowchart TB
   end
   subgraph server["Server (server bundle)"]
     MW["Global middleware (src/start.ts): security headers · CSRF · session"]
-    FN["Server function wrapper: protectedFn() → Zod validator"]
+    FN["Server function: sessionMiddleware → Zod validator"]
     FR["Freshness guard: recurring materialiser (once per user per day)"]
     SVC["Service: business rules · ownership · revisions"]
     REPO["Repository: scoped by user_id"]
@@ -45,7 +45,7 @@ flowchart TB
 
 Example — quick-add an expense:
 
-1. The dialog calls the mutation, which calls `createTransaction` (a server function built with `protectedFn()`).
+1. The dialog calls the mutation, which calls `createTransaction` — a protected server function (a literal chain attaching `sessionMiddleware`).
 2. Global request middleware sets security headers and rejects cross-site requests; the session middleware loads the user.
 3. The freshness guard runs the recurring materialiser if this is the user's first request of the day (§6).
 4. Zod validates the input against `features/transactions/schema.ts`.
@@ -92,7 +92,7 @@ docs/  .opencode/agents/  .github/workflows/
 | Code in | May import | Must never import |
 | --- | --- | --- |
 | UI (`routes`, `components`, feature `components/`) | components, feature `schema.ts`, feature `functions.ts`, `lib/money.ts` | any `server/` file other than `functions.ts`, `src/db`, `src/server` |
-| `features/*/server/functions.ts` | own `service.ts`, `schema.ts`, `src/server/server-fn.ts` | any `repo.ts`, `createServerFn` directly |
+| `features/*/server/functions.ts` | own `service.ts`, `schema.ts`, `src/server/server-fn.ts`, `createServerFn` (literal chains only; protected ones MUST attach `sessionMiddleware`) | any `repo.ts` |
 | `features/*/server/service.ts` | own `repo.ts`, other features' `service.ts`, `src/lib` | React, TanStack Start, HTTP |
 | `features/*/server/repo.ts` | `src/db/schema`, `src/db/owned.ts`, `drizzle-orm` | services, UI, framework |
 | `src/db` | `drizzle-orm`, own schema | application code |
@@ -228,7 +228,7 @@ erDiagram
 | Table | Columns beyond the common ones | Constraints and indexes |
 | --- | --- | --- |
 | `users` | Better Auth core (`name`, `email`, `email_verified`, `image`) + `default_currency char(3) not null default 'INR'`, `time_zone text not null default 'Asia/Kolkata'`, `last_recurring_run_on date null` | `unique (email)` |
-| `sessions`, `accounts`, `verifications` | Better Auth core columns (session token, provider identities and password hash, one-time tokens) | managed by Better Auth |
+| `sessions`, `accounts`, `verifications`, `rate_limits` | Better Auth core columns (session token, provider identities and password hash, one-time tokens, rate-limit counters) — exact column list in the ADR-0003 appendix | managed by Better Auth |
 | `categories` | `name`, `kind category_kind (expense \| income)`, `icon`, `color`, `is_fixed boolean`, `is_archived boolean`, `is_seed boolean`, `sort_order int` | `unique (user_id, kind, lower(name))` |
 | `transactions` | `kind transaction_kind (expense \| income)`, `amount_minor`, `currency`, `date`, `category_id`, `notes`, `recurring_rule_id` (null), `recurring_occurrence_id` (null), `deleted_at` (null) | `unique (recurring_occurrence_id)`; indexes `(user_id, date)`, `(user_id, category_id)`, `(user_id, recurring_rule_id)` |
 | `tags` | `name` | `unique (user_id, lower(name))` |
@@ -306,7 +306,7 @@ sequenceDiagram
 - **Idempotency.** `recurring_occurrences (rule_id, due_date)` is unique. The ledger row is inserted first with `on conflict do nothing`; only a returned row triggers the transaction insert, in the same database transaction. Re-running, or two requests racing at midnight, can only ever produce one row per due date.
 - **History stays accurate.** A generated transaction is a snapshot (amount, category, date). Editing or deleting it later never causes regeneration because the ledger row remains.
 - **Isolation.** Each rule is materialised in its own transaction. A rule that throws is logged (rule id and error only) and skipped, so one bad rule cannot lock a user out of the app; it is retried the next day.
-- **Freshness guard.** `users.last_recurring_run_on` makes the check free after the first request of a user's day (the value arrives with the session). It runs inside `protectedFn()` so no read can forget it.
+- **Freshness guard.** `users.last_recurring_run_on` makes the check free after the first request of a user's day (the value arrives with the session). It runs inside `sessionMiddleware` (§7), so no protected read can forget it.
 - **Optional cron.** `POST /api/cron/recurring` with `Authorization: Bearer <CRON_SECRET>` runs the materialiser for every user with active rules, still one user scope at a time. It is disabled (404) when the secret is unset. `pnpm recurring:run` does the same in development.
 
 **Upcoming bills** are a projection, never stored: `occurrencesBetween` over active rules for `[today, today + 30 days]`.
@@ -322,12 +322,39 @@ sequenceDiagram
 - Rate limiting is built in but must be configured: the library default is 100 requests / 10 s in production and disabled in development. We enable it explicitly, store counters in the database in production, and add stricter `customRules` (3 requests / 10 s) for `/sign-in/email` and `/sign-up/email`. Behind a proxy, the client-IP header must be set to the proxy's header so it cannot be spoofed.
 - `databaseHooks.user.create.after` seeds the default categories and settings for a new user.
 
-**The security boundary.** TanStack Start's docs are explicit: a route guard is UX, not authorization. Therefore:
+**The security boundary.** TanStack Start's docs are explicit: a route guard is UX, not authorization. The Start
+compiler transforms a server function only when `createServerFn(...)` begins a **literal chain assigned to a
+simple identifier** — a factory wrapping the chain cannot work (the compiler throws "createServerFn must be
+assigned to a variable!"; verified in `@tanstack/start-plugin-core/dist/esm/start-compiler/handleCreateServerFn.js:115-120`).
+The Phase 0 `publicFn()`/`protectedFn()` factories are therefore retired (BACKLOG #24):
 
-- Server functions are created only through `src/server/server-fn.ts`:
-  - `publicFn()` — no session required. Used only for `getSession` (which feeds the login/redirect decision). Nothing else.
-  - `protectedFn()` — runs the session middleware, throws `401` without a session, runs the freshness guard, then passes `context.scope` (`{ userId }`) to the handler. Zod validation runs before the handler.
-- ESLint bans importing `createServerFn` anywhere else, and bans UI imports of `server/` code except `functions.ts`.
+- `features/*/server/functions.ts` write the literal chains directly. The required shape for every protected
+  function:
+
+  ```ts
+  export const listX = createServerFn({ method: 'POST' })
+    .middleware([sessionMiddleware])
+    .validator(zodValidator(listXSchema))
+    .handler(({ data, context }) =>
+      runProtected(context.requestId, () => listXService(context.scope, data)),
+    )
+  ```
+
+- `src/server/server-fn.ts` owns the shared pieces:
+  - `sessionMiddleware` — `createMiddleware().server(...)` that loads the session, throws
+    `AppError('UNAUTHORIZED', …)` (→ 401) without one, is the freshness-hook point (§6), then calls
+    `next({ context: { scope: { userId } } })` and sets `Cache-Control: no-store` on the response.
+  - `runProtected(requestId, fn)` — funnels errors inside the handler body: `AppError` passes through with the
+    request id attached; anything unexpected is logged (class only) and reduced to the generic 500.
+  - Zod validation runs in the chain via `.validator(zodValidator(...))`, before the handler.
+- `.middleware([sessionMiddleware])` survives the compiler on both sides, and a middleware's `.server()`
+  callback is stripped from the client bundle (verified in `handleCreateMiddleware.js:17` and
+  `@tanstack/start-client-core/dist/esm/createServerFn.js`), so no handler code leaks to the browser. The one
+  no-session function (`getSession`) simply omits the middleware.
+- ESLint: importing `createServerFn` is allowed **only** in `features/*/server/functions.ts` and `src/server/**`,
+  banned everywhere else (routes, components, services, repositories); UI imports of `server/` code other than
+  `functions.ts` stay banned. That every protected chain attaches `sessionMiddleware` is enforced by a source
+  check in the schema-guard test — statically checkable, no new dependency.
 - Server routes (`/api/export/*`, `/api/cron/*`) call `requireSession(request.headers)` or check the cron secret themselves; `/api/health` is the only anonymous route.
 
 **Authorization** (ADR-0004) — three layers, in order of strength:

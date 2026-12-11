@@ -2,10 +2,13 @@ import { FileQuestionMark, RefreshCw, TriangleAlert } from 'lucide-react'
 import {
   HeadContent,
   Link,
+  Outlet,
   Scripts,
   createRootRoute,
   useRouter,
 } from '@tanstack/react-router'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useState } from 'react'
 
 import { AppShell } from '../components/app-shell'
 import { LoadingSkeleton, SkeletonList } from '../components/loading-skeleton'
@@ -48,11 +51,39 @@ export const Route = createRootRoute({
     ],
     links: [{ rel: 'stylesheet', href: appCss }],
   }),
+  component: RootComponent,
   errorComponent: RootError,
   notFoundComponent: RootNotFound,
   pendingComponent: RootPending,
   shellComponent: RootDocument,
 })
+
+/**
+ * Server state lives in TanStack Query (Architecture §7). One client per
+ * request on the server — useState runs the factory once per document render
+ * — so cached data is never shared between visitors; on the client it is the
+ * stable singleton for the session.
+ */
+function RootComponent() {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: 1,
+            refetchOnWindowFocus: false,
+            staleTime: 30_000,
+          },
+        },
+      }),
+  )
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <Outlet />
+    </QueryClientProvider>
+  )
+}
 
 /** Unexpected errors never show details or stack traces — just a way forward. */
 function RootError() {

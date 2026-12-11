@@ -9,6 +9,10 @@ import { defineConfig, devices } from '@playwright/test'
  * DATABASE_URL points at expense_tracker_test: E2E owns its database and may
  * write data. Node's `.env` loader does not override already-set variables,
  * so this value wins over the developer's .env inside the web server.
+ *
+ * MAIL_OUTBOX_FILE lives inside the already-gitignored test-results/ dir:
+ * the `file` mail provider (src/server/mailer.ts) appends every verification
+ * mail there and the e2e verification-email flow asserts on its contents.
  */
 const TEST_DB_URL = (() => {
   const raw =
@@ -18,6 +22,26 @@ const TEST_DB_URL = (() => {
   url.pathname = '/expense_tracker_test'
   return url.toString()
 })()
+
+// Same loading rule as src/lib/env.ts: a missing .env is fine (values then
+// come from the real environment), and already-set variables are not
+// overridden. Needed here because this config process is the one that
+// exports BETTER_AUTH_SECRET into the web server below.
+try {
+  process.loadEnvFile()
+} catch {
+  // No .env in this environment — real environment variables are the source.
+}
+
+const BETTER_AUTH_SECRET = process.env.BETTER_AUTH_SECRET
+
+if (!BETTER_AUTH_SECRET) {
+  // Fail at config load, before the web server boots into the real
+  // validator's less obvious refusal (src/lib/env.ts).
+  throw new Error(
+    'BETTER_AUTH_SECRET is not set. The e2e web server refuses to boot without it: export it locally (it may live in .env, generate with `openssl rand -base64 32`) or set the repository secret in CI.',
+  )
+}
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -44,6 +68,19 @@ export default defineConfig({
     env: {
       DATABASE_URL: TEST_DB_URL,
       APP_ORIGIN: 'http://localhost:3100',
+      // Pin the auth URL so a developer's .env BETTER_AUTH_URL cannot leak
+      // into the reset email's redirect target during E2E runs.
+      BETTER_AUTH_URL: 'http://localhost:3100',
+      // The `file` mail provider (src/server/mailer.ts) so the
+      // verification-email test can assert on the outbox below; path is
+      // inside the gitignored test-results/ dir.
+      EMAIL_PROVIDER: 'file',
+      MAIL_OUTBOX_FILE: 'test-results/e2e-mail-outbox.jsonl',
+      // src/lib/env.ts requires this since task 1.2 — without it the
+      // preview fails its own boot validation. Never a real secret in this
+      // file: read from the environment (CI supplies it via the repository
+      // secret in .github/workflows/ci.yml).
+      BETTER_AUTH_SECRET,
     },
   },
 })

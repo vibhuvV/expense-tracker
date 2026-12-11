@@ -4,7 +4,7 @@ import { ArrowLeftRight } from 'lucide-react'
 import { EmptyState } from '../../components/empty-state'
 import { PageHeader } from '../../components/page-header'
 
-export const Route = createFileRoute('/_app/transactions')({
+export const Route = createFileRoute('/_authed/transactions')({
   component: TransactionsPage,
 })
 

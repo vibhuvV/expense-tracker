@@ -3,16 +3,18 @@ import {
   ChartLine,
   Ellipsis,
   LayoutDashboard,
+  LogOut,
   Repeat,
   Settings,
   Target,
   Wallet,
 } from 'lucide-react'
-import { Link } from '@tanstack/react-router'
-import { useRef } from 'react'
+import { Link, useRouter } from '@tanstack/react-router'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 
+import { authClient } from '../features/auth/client/auth-client'
 import { ThemeToggle } from './theme-toggle'
 
 type NavDestination =
@@ -79,7 +81,10 @@ function Sidebar() {
         </ul>
       </nav>
       <div className="border-t border-base-300 p-4">
-        <ThemeToggle />
+        <div className="space-y-3">
+          <UserMenu />
+          <ThemeToggle />
+        </div>
       </div>
     </aside>
   )
@@ -92,6 +97,73 @@ function MobileTopBar() {
         Expense Tracker
       </span>
     </header>
+  )
+}
+
+/** Name, email and sign-out (AC1.5). The signed-in layout only renders once
+ * the session is known, so `undefined` here is just the root pending state —
+ * show skeletons, never an empty "signed in as nobody". */
+function UserMenu() {
+  const router = useRouter()
+  const { data: session, isPending } = authClient.useSession()
+  const [signingOut, setSigningOut] = useState(false)
+
+  const signOut = () => {
+    void (async () => {
+      setSigningOut(true)
+      try {
+        await authClient.signOut()
+        await router.navigate({ to: '/login' })
+      } finally {
+        setSigningOut(false)
+      }
+    })()
+  }
+
+  if (isPending || !session) {
+    return (
+      <div className="space-y-2" aria-hidden="true">
+        <div className="skeleton h-9 w-full" />
+        <div className="skeleton h-8 w-24" />
+      </div>
+    )
+  }
+
+  const initials =
+    session.user.name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]!.toUpperCase())
+      .join('') || 'U'
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-medium text-primary-content">
+          {initials}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{session.user.name}</p>
+          <p className="truncate text-xs text-base-content/60">
+            {session.user.email}
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm w-full justify-start"
+        onClick={signOut}
+        disabled={signingOut}
+      >
+        {signingOut ? (
+          <span className="loading loading-spinner" aria-hidden="true" />
+        ) : (
+          <LogOut aria-hidden="true" className="size-4" />
+        )}
+        Sign out
+      </button>
+    </div>
   )
 }
 
@@ -132,7 +204,8 @@ function MobileMoreSheet() {
             ))}
           </ul>
           <div className="mt-4 border-t border-base-300 pt-4">
-            <p className="mb-2 text-sm font-medium text-base-content/70">
+            <UserMenu />
+            <p className="mb-2 mt-4 text-sm font-medium text-base-content/70">
               Theme
             </p>
             <ThemeToggle />

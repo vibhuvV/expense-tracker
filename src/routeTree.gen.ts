@@ -10,60 +10,97 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AppRouteImport } from './routes/_app'
-import { Route as AppBudgetsRouteImport } from './routes/_app/budgets'
-import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
-import { Route as AppGoalsRouteImport } from './routes/_app/goals'
-import { Route as AppNetWorthRouteImport } from './routes/_app/net-worth'
-import { Route as AppRecurringRouteImport } from './routes/_app/recurring'
-import { Route as AppSettingsRouteImport } from './routes/_app/settings'
-import { Route as AppTransactionsRouteImport } from './routes/_app/transactions'
+import { Route as AuthedRouteImport } from './routes/_authed'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SignupRouteImport } from './routes/signup'
+import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as AuthedBudgetsRouteImport } from './routes/_authed/budgets'
+import { Route as AuthedDashboardRouteImport } from './routes/_authed/dashboard'
+import { Route as AuthedGoalsRouteImport } from './routes/_authed/goals'
+import { Route as AuthedNetWorthRouteImport } from './routes/_authed/net-worth'
+import { Route as AuthedRecurringRouteImport } from './routes/_authed/recurring'
+import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
+import { Route as AuthedTransactionsRouteImport } from './routes/_authed/transactions'
+import { Route as ApiConfigRouteImport } from './routes/api/config'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiSelftestRouteImport } from './routes/api/selftest'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppRoute = AppRouteImport.update({
-  id: '/_app',
+const AuthedRoute = AuthedRouteImport.update({
+  id: '/_authed',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppBudgetsRoute = AppBudgetsRouteImport.update({
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignupRoute = SignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyEmailRoute = VerifyEmailRouteImport.update({
+  id: '/verify-email',
+  path: '/verify-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthedBudgetsRoute = AuthedBudgetsRouteImport.update({
   id: '/budgets',
   path: '/budgets',
-  getParentRoute: () => AppRoute,
+  getParentRoute: () => AuthedRoute,
 } as any)
-const AppDashboardRoute = AppDashboardRouteImport.update({
+const AuthedDashboardRoute = AuthedDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
-  getParentRoute: () => AppRoute,
+  getParentRoute: () => AuthedRoute,
 } as any)
-const AppGoalsRoute = AppGoalsRouteImport.update({
+const AuthedGoalsRoute = AuthedGoalsRouteImport.update({
   id: '/goals',
   path: '/goals',
-  getParentRoute: () => AppRoute,
+  getParentRoute: () => AuthedRoute,
 } as any)
-const AppNetWorthRoute = AppNetWorthRouteImport.update({
+const AuthedNetWorthRoute = AuthedNetWorthRouteImport.update({
   id: '/net-worth',
   path: '/net-worth',
-  getParentRoute: () => AppRoute,
+  getParentRoute: () => AuthedRoute,
 } as any)
-const AppRecurringRoute = AppRecurringRouteImport.update({
+const AuthedRecurringRoute = AuthedRecurringRouteImport.update({
   id: '/recurring',
   path: '/recurring',
-  getParentRoute: () => AppRoute,
+  getParentRoute: () => AuthedRoute,
 } as any)
-const AppSettingsRoute = AppSettingsRouteImport.update({
+const AuthedSettingsRoute = AuthedSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => AppRoute,
+  getParentRoute: () => AuthedRoute,
 } as any)
-const AppTransactionsRoute = AppTransactionsRouteImport.update({
+const AuthedTransactionsRoute = AuthedTransactionsRouteImport.update({
   id: '/transactions',
   path: '/transactions',
-  getParentRoute: () => AppRoute,
+  getParentRoute: () => AuthedRoute,
+} as any)
+const ApiConfigRoute = ApiConfigRouteImport.update({
+  id: '/api/config',
+  path: '/api/config',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
@@ -75,49 +112,80 @@ const ApiSelftestRoute = ApiSelftestRouteImport.update({
   path: '/api/selftest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/budgets': typeof AppBudgetsRoute
-  '/dashboard': typeof AppDashboardRoute
-  '/goals': typeof AppGoalsRoute
-  '/net-worth': typeof AppNetWorthRoute
-  '/recurring': typeof AppRecurringRoute
-  '/settings': typeof AppSettingsRoute
-  '/transactions': typeof AppTransactionsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/login': typeof LoginRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/signup': typeof SignupRoute
+  '/verify-email': typeof VerifyEmailRoute
+  '/budgets': typeof AuthedBudgetsRoute
+  '/dashboard': typeof AuthedDashboardRoute
+  '/goals': typeof AuthedGoalsRoute
+  '/net-worth': typeof AuthedNetWorthRoute
+  '/recurring': typeof AuthedRecurringRoute
+  '/settings': typeof AuthedSettingsRoute
+  '/transactions': typeof AuthedTransactionsRoute
+  '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
   '/api/selftest': typeof ApiSelftestRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/budgets': typeof AppBudgetsRoute
-  '/dashboard': typeof AppDashboardRoute
-  '/goals': typeof AppGoalsRoute
-  '/net-worth': typeof AppNetWorthRoute
-  '/recurring': typeof AppRecurringRoute
-  '/settings': typeof AppSettingsRoute
-  '/transactions': typeof AppTransactionsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/login': typeof LoginRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/signup': typeof SignupRoute
+  '/verify-email': typeof VerifyEmailRoute
+  '/budgets': typeof AuthedBudgetsRoute
+  '/dashboard': typeof AuthedDashboardRoute
+  '/goals': typeof AuthedGoalsRoute
+  '/net-worth': typeof AuthedNetWorthRoute
+  '/recurring': typeof AuthedRecurringRoute
+  '/settings': typeof AuthedSettingsRoute
+  '/transactions': typeof AuthedTransactionsRoute
+  '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
   '/api/selftest': typeof ApiSelftestRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/_app': typeof AppRouteWithChildren
-  '/_app/budgets': typeof AppBudgetsRoute
-  '/_app/dashboard': typeof AppDashboardRoute
-  '/_app/goals': typeof AppGoalsRoute
-  '/_app/net-worth': typeof AppNetWorthRoute
-  '/_app/recurring': typeof AppRecurringRoute
-  '/_app/settings': typeof AppSettingsRoute
-  '/_app/transactions': typeof AppTransactionsRoute
+  '/_authed': typeof AuthedRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/login': typeof LoginRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/signup': typeof SignupRoute
+  '/verify-email': typeof VerifyEmailRoute
+  '/_authed/budgets': typeof AuthedBudgetsRoute
+  '/_authed/dashboard': typeof AuthedDashboardRoute
+  '/_authed/goals': typeof AuthedGoalsRoute
+  '/_authed/net-worth': typeof AuthedNetWorthRoute
+  '/_authed/recurring': typeof AuthedRecurringRoute
+  '/_authed/settings': typeof AuthedSettingsRoute
+  '/_authed/transactions': typeof AuthedTransactionsRoute
+  '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
   '/api/selftest': typeof ApiSelftestRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/forgot-password'
+    | '/login'
+    | '/reset-password'
+    | '/signup'
+    | '/verify-email'
     | '/budgets'
     | '/dashboard'
     | '/goals'
@@ -125,11 +193,18 @@ export interface FileRouteTypes {
     | '/recurring'
     | '/settings'
     | '/transactions'
+    | '/api/config'
     | '/api/health'
     | '/api/selftest'
+    | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/forgot-password'
+    | '/login'
+    | '/reset-password'
+    | '/signup'
+    | '/verify-email'
     | '/budgets'
     | '/dashboard'
     | '/goals'
@@ -137,28 +212,44 @@ export interface FileRouteTypes {
     | '/recurring'
     | '/settings'
     | '/transactions'
+    | '/api/config'
     | '/api/health'
     | '/api/selftest'
+    | '/api/auth/$'
   id:
     | '__root__'
     | '/'
-    | '/_app'
-    | '/_app/budgets'
-    | '/_app/dashboard'
-    | '/_app/goals'
-    | '/_app/net-worth'
-    | '/_app/recurring'
-    | '/_app/settings'
-    | '/_app/transactions'
+    | '/_authed'
+    | '/forgot-password'
+    | '/login'
+    | '/reset-password'
+    | '/signup'
+    | '/verify-email'
+    | '/_authed/budgets'
+    | '/_authed/dashboard'
+    | '/_authed/goals'
+    | '/_authed/net-worth'
+    | '/_authed/recurring'
+    | '/_authed/settings'
+    | '/_authed/transactions'
+    | '/api/config'
     | '/api/health'
     | '/api/selftest'
+    | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AppRoute: typeof AppRouteWithChildren
+  AuthedRoute: typeof AuthedRouteWithChildren
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
+  LoginRoute: typeof LoginRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
+  SignupRoute: typeof SignupRoute
+  VerifyEmailRoute: typeof VerifyEmailRoute
+  ApiConfigRoute: typeof ApiConfigRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiSelftestRoute: typeof ApiSelftestRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -170,61 +261,103 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app': {
-      id: '/_app'
+    '/_authed': {
+      id: '/_authed'
       path: ''
       fullPath: '/'
-      preLoaderRoute: typeof AppRouteImport
+      preLoaderRoute: typeof AuthedRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/budgets': {
-      id: '/_app/budgets'
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/signup': {
+      id: '/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-email': {
+      id: '/verify-email'
+      path: '/verify-email'
+      fullPath: '/verify-email'
+      preLoaderRoute: typeof VerifyEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authed/budgets': {
+      id: '/_authed/budgets'
       path: '/budgets'
       fullPath: '/budgets'
-      preLoaderRoute: typeof AppBudgetsRouteImport
-      parentRoute: typeof AppRoute
+      preLoaderRoute: typeof AuthedBudgetsRouteImport
+      parentRoute: typeof AuthedRoute
     }
-    '/_app/dashboard': {
-      id: '/_app/dashboard'
+    '/_authed/dashboard': {
+      id: '/_authed/dashboard'
       path: '/dashboard'
       fullPath: '/dashboard'
-      preLoaderRoute: typeof AppDashboardRouteImport
-      parentRoute: typeof AppRoute
+      preLoaderRoute: typeof AuthedDashboardRouteImport
+      parentRoute: typeof AuthedRoute
     }
-    '/_app/goals': {
-      id: '/_app/goals'
+    '/_authed/goals': {
+      id: '/_authed/goals'
       path: '/goals'
       fullPath: '/goals'
-      preLoaderRoute: typeof AppGoalsRouteImport
-      parentRoute: typeof AppRoute
+      preLoaderRoute: typeof AuthedGoalsRouteImport
+      parentRoute: typeof AuthedRoute
     }
-    '/_app/net-worth': {
-      id: '/_app/net-worth'
+    '/_authed/net-worth': {
+      id: '/_authed/net-worth'
       path: '/net-worth'
       fullPath: '/net-worth'
-      preLoaderRoute: typeof AppNetWorthRouteImport
-      parentRoute: typeof AppRoute
+      preLoaderRoute: typeof AuthedNetWorthRouteImport
+      parentRoute: typeof AuthedRoute
     }
-    '/_app/recurring': {
-      id: '/_app/recurring'
+    '/_authed/recurring': {
+      id: '/_authed/recurring'
       path: '/recurring'
       fullPath: '/recurring'
-      preLoaderRoute: typeof AppRecurringRouteImport
-      parentRoute: typeof AppRoute
+      preLoaderRoute: typeof AuthedRecurringRouteImport
+      parentRoute: typeof AuthedRoute
     }
-    '/_app/settings': {
-      id: '/_app/settings'
+    '/_authed/settings': {
+      id: '/_authed/settings'
       path: '/settings'
       fullPath: '/settings'
-      preLoaderRoute: typeof AppSettingsRouteImport
-      parentRoute: typeof AppRoute
+      preLoaderRoute: typeof AuthedSettingsRouteImport
+      parentRoute: typeof AuthedRoute
     }
-    '/_app/transactions': {
-      id: '/_app/transactions'
+    '/_authed/transactions': {
+      id: '/_authed/transactions'
       path: '/transactions'
       fullPath: '/transactions'
-      preLoaderRoute: typeof AppTransactionsRouteImport
-      parentRoute: typeof AppRoute
+      preLoaderRoute: typeof AuthedTransactionsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/api/config': {
+      id: '/api/config'
+      path: '/api/config'
+      fullPath: '/api/config'
+      preLoaderRoute: typeof ApiConfigRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/health': {
       id: '/api/health'
@@ -240,36 +373,51 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSelftestRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
-interface AppRouteChildren {
-  AppBudgetsRoute: typeof AppBudgetsRoute
-  AppDashboardRoute: typeof AppDashboardRoute
-  AppGoalsRoute: typeof AppGoalsRoute
-  AppNetWorthRoute: typeof AppNetWorthRoute
-  AppRecurringRoute: typeof AppRecurringRoute
-  AppSettingsRoute: typeof AppSettingsRoute
-  AppTransactionsRoute: typeof AppTransactionsRoute
+interface AuthedRouteChildren {
+  AuthedBudgetsRoute: typeof AuthedBudgetsRoute
+  AuthedDashboardRoute: typeof AuthedDashboardRoute
+  AuthedGoalsRoute: typeof AuthedGoalsRoute
+  AuthedNetWorthRoute: typeof AuthedNetWorthRoute
+  AuthedRecurringRoute: typeof AuthedRecurringRoute
+  AuthedSettingsRoute: typeof AuthedSettingsRoute
+  AuthedTransactionsRoute: typeof AuthedTransactionsRoute
 }
 
-const AppRouteChildren: AppRouteChildren = {
-  AppBudgetsRoute: AppBudgetsRoute,
-  AppDashboardRoute: AppDashboardRoute,
-  AppGoalsRoute: AppGoalsRoute,
-  AppNetWorthRoute: AppNetWorthRoute,
-  AppRecurringRoute: AppRecurringRoute,
-  AppSettingsRoute: AppSettingsRoute,
-  AppTransactionsRoute: AppTransactionsRoute,
+const AuthedRouteChildren: AuthedRouteChildren = {
+  AuthedBudgetsRoute: AuthedBudgetsRoute,
+  AuthedDashboardRoute: AuthedDashboardRoute,
+  AuthedGoalsRoute: AuthedGoalsRoute,
+  AuthedNetWorthRoute: AuthedNetWorthRoute,
+  AuthedRecurringRoute: AuthedRecurringRoute,
+  AuthedSettingsRoute: AuthedSettingsRoute,
+  AuthedTransactionsRoute: AuthedTransactionsRoute,
 }
 
-const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
+const AuthedRouteWithChildren =
+  AuthedRoute._addFileChildren(AuthedRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AppRoute: AppRouteWithChildren,
+  AuthedRoute: AuthedRouteWithChildren,
+  ForgotPasswordRoute: ForgotPasswordRoute,
+  LoginRoute: LoginRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
+  SignupRoute: SignupRoute,
+  VerifyEmailRoute: VerifyEmailRoute,
+  ApiConfigRoute: ApiConfigRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiSelftestRoute: ApiSelftestRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

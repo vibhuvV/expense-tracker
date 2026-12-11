@@ -1,30 +1,27 @@
 import { expect, test } from '@playwright/test'
 
-// Runs against the dev server started by the Playwright `webServer` (baseURL in the
-// config). All routes are public placeholders in Phase 0 — no login involved.
-test.describe('app shell smoke', () => {
-  test('desktop shows the app name, sidebar nav and no bottom tab bar', async ({
-    page,
-  }) => {
+// Phase 1: every page except the auth ones sits behind the session guard, so
+// the Phase 0 shell smoke now asserts the signed-out redirect instead of the
+// shell itself; the auth.spec.ts journey covers the signed-in shell.
+test.describe('auth guard smoke', () => {
+  test('a logged-out visit to /dashboard lands on /login', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/dashboard')
 
-    await expect(
-      page.getByRole('link', { name: 'Expense Tracker' }),
-    ).toBeVisible()
-    await expect(
-      page.getByRole('navigation', { name: 'Primary' }),
-    ).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Mobile' })).toBeHidden()
+    await expect(page).toHaveURL(/\/login\?redirect=/)
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   })
 
-  test('mobile shows the bottom tab bar instead of the sidebar', async ({
+  test('the login page fits at 375 px without horizontal scroll', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 667 })
-    await page.goto('/dashboard')
+    await page.goto('/login')
 
-    await expect(page.getByRole('navigation', { name: 'Mobile' })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Primary' })).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    const scrollWidth = await page.evaluate(
+      () => document.documentElement.scrollWidth,
+    )
+    expect(scrollWidth).toBeLessThanOrEqual(375)
   })
 })

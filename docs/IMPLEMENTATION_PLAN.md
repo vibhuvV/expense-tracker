@@ -87,7 +87,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 | 1.2 | Better Auth in `src/server/auth.ts`: email + password (`requireEmailVerification`), verification and reset mails, Google when configured, rate limit (enabled explicitly; database storage in production; 3-per-10 s custom rules for sign-in and sign-up), `trustedOrigins`, telemetry off, `databaseHooks.user.create.after` seeds defaults; Drizzle adapter; `tanstackStartCookies()` last; `src/db/schema/auth.ts`; first migration; server route `src/routes/api/auth/$.ts` | BE | after 1.1 |
 | 1.3 | Mailer `src/server/mailer.ts` with `console` and `file` providers (ADR-0014) | BE | ⏩ 1.2 |
 | 1.4 | Categories data layer: `src/db/schema/categories.ts`, `src/features/categories/defaults.ts` (13 expense + 5 income seeds with colour, icon and fixed flag), `repo.ts`, `service.ts` (`listCategories`, `createCategory`), `functions.ts` | BE | after 1.2 |
-| 1.5 | Security boundary: `src/db/owned.ts`; `protectedFn()` in `src/server/server-fn.ts` (session → 401 → handler with `context.scope`); `requireSession(headers)` for server routes; `Cache-Control: no-store` on authenticated responses | BE | after 1.4 |
+| 1.5 | Security boundary: `src/db/owned.ts`; `sessionMiddleware` + `runProtected()` in `src/server/server-fn.ts` and the first literal-chain server functions (session → 401 → handler with `context.scope`, per Architecture §7); `requireSession(headers)` for server routes; `Cache-Control: no-store` on authenticated responses | BE | after 1.4 |
 | 1.6 | Auth UI: Better Auth client; `/login`, `/signup`, `/verify-email`, `/forgot-password`, `/reset-password`; `_authed` layout with `beforeLoad` redirect to `/login?redirect=`; user menu with sign-out; conditional Google button; `SIGNUPS_ENABLED=false` state; friendly error messages; `/dashboard` placeholder | FE | after 1.5 |
 | 1.7 | Tests: auth flows over HTTP, unauthenticated protected function → 401, two-user isolation harness for categories, schema-guard test, cross-site rejection | TE | ⏩ 1.6 |
 | 1.8 | End-to-end #1: sign-up → verify (link read from the mail outbox) → log out → log in → reset password | FE | after 1.6 |
@@ -97,7 +97,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 - AC1.1–AC1.10 of the PRD hold (each covered by a test or a listed manual check).
 - A new account has the 18 seeded categories and INR / Asia-Kolkata defaults.
 - Logged-out access to a protected page redirects to `/login` and returns to the original page after login.
-- Without a session every protected server function returns 401. User B cannot list, read or modify user A's categories (automated test).
+- Without a session every protected server function returns 401. The middleware and its attachment are verified by source review; the built-preview wire test is blocked by [backlog #23](BACKLOG.md), which prevents the function from resolving. User B cannot list, read or modify user A's categories (automated test).
 - The verification link is visible in the dev console and in the E2E outbox file.
 
 **Tests required**
@@ -193,7 +193,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 | --- | --- | --- | --- |
 | 4.1 | Pure engine `src/features/recurring/engine/schedule.ts`: `occurrencesBetween`, `nextOccurrence`, `dueDatesForRule` — written test-first | BE, TE | first |
 | 4.2 | Schema `recurring_rules`, `recurring_occurrences`; migration | BE | ⏩ 4.1 |
-| 4.3 | Materialiser `server/materialize.ts` (ledger-first insert, one transaction per rule, failure isolation, day stamp); freshness hook in `protectedFn()`; `POST /api/cron/recurring` (secret, 404 when unset); `pnpm recurring:run` | BE | after 4.1, 4.2 |
+| 4.3 | Materialiser `server/materialize.ts` (ledger-first insert, one transaction per rule, failure isolation, day stamp); freshness hook in `sessionMiddleware`; `POST /api/cron/recurring` (secret, 404 when unset); `pnpm recurring:run` | BE | after 4.1, 4.2 |
 | 4.4 | Rules service: `create` (`generate_from_date = max(start_date, today)`), `update` (schedule edits never backfill), `pause`, `resume`, `cancel`, `list` (next due, yearly cost), `createFromTransaction`; revisions; contracts; server functions | BE | after 4.3 |
 | 4.5 | Upcoming projection `server/upcoming.ts` (next 30 days and month grid) with its server function | BE | after 4.4 |
 | 4.6 | Recurring page (list by status, next due, yearly cost, create / edit dialog, pause / resume / cancel, "Make recurring" on a transaction); Calendar page (next 30 days and month grid); recurring badge and link on transactions; Settings page (name, time zone, theme); category archive guard for active rules | FE | after 4.5 |
@@ -390,7 +390,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 | 2 | Duplicate generation when two requests race | Wrong totals | Unique `(rule_id, due_date)`; ledger-first insert in one transaction; concurrency test | 4.3, 4.7 |
 | 3 | Time-zone off-by-one (UTC versus Asia/Kolkata) | Transactions on the wrong day | Dates stored as ISO strings; `now` injected in tests; boundary tests | 3.2 |
 | 4 | Float rounding of money | Wrong totals | Integer paise; string parsing; one formatter; `Number.isSafeInteger` checks | 3.2 |
-| 5 | An unprotected server function or an IDOR | Data leak | `protectedFn()` factory, lint ban, composite foreign keys, two-user tests, security audits | 1.5, 1.9, 9.1 |
+| 5 | An unprotected server function or an IDOR | Data leak | mandatory `sessionMiddleware` on protected chains (schema-guard check), lint allowlist, composite foreign keys, two-user tests, security audits | 1.5, 1.9, 9.1 |
 | 6 | CSRF on mutations | Unwanted writes | `createCsrfMiddleware`, Better Auth origin checks, SameSite cookies | 0.6, 1.2 |
 | 7 | User enumeration or brute force | Account attack | Enumeration-safe sign-up and reset; rate limiting configured explicitly (the library's stricter rules are examples, not defaults) | 1.2, 1.7 |
 | 8 | Experimental test-runner support in Start | Flaky or broken tests | Services free of framework imports; plain Vitest projects; end-to-end over HTTP | 0.5, ADR-0013 |
@@ -411,7 +411,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 | Phase | Status | Branch merged | Summary added |
 | --- | --- | --- | --- |
 | 0 Foundations | ☑ | ☑ | ☑ |
-| 1 Auth and authorization | ☐ | ☐ | ☐ |
+| 1 Auth and authorization | ☑ | ☑ | ☑ |
 | 2 Categories | ☐ | ☐ | ☐ |
 | 3 Transactions and quick-add | ☐ | ☐ | ☐ |
 | 4 Recurring engine and upcoming bills | ☐ | ☐ | ☐ |
@@ -425,7 +425,6 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 
 Append after each phase, in this format:
 
-```text
 ```text
 ### Phase N — <title> (<date>)
 - Built: …
@@ -441,7 +440,11 @@ Append after each phase, in this format:
 - Verify manually: fresh clone → pnpm install → docker compose up -d → cp .env.example .env → pnpm dev serves the themed shell (timed, target < 10 min); theme reload without flash; 375 px bottom tabs; curl security headers and {"status":"ok"} health; DATABASE_URL removal fails fast naming the variable.
 - What to learn: Vite environments (client vs server bundles), ESLint flat config with specifier-resolving boundary rules, Docker Compose healthchecks, pnpm save-exact pinning.
 - Open risks / follow-ups: BACKLOG #23 — serverFn registry empty in the nitro production build (Phase 1.1 blocker); #24 — publicFn/protectedFn must become literal createServerFn chains (Phase 1.1 redesign, ADR check); #25 — test-helper pool lacks INT8 parser (first money column); CI unexercised until the first GitHub push; nitro/vite upgrades deliberate.
-```
 
-<!-- Placeholder for future phase summaries -->
+### Phase 1 — Auth and authorization (2026-12-11)
+- Built: Database-backed sessions, email sign-up and verification, login/logout, password reset, Google and sign-up flags, scoped category access with 18 default categories per account, and the auth UI.
+- Key decisions: Use literal Start chains with shared session middleware; service tests substitute the database connection while running real queries and constraints.
+- Verify manually: Run the [README quick start](../README.md), sign up, open the verification link printed by the dev server, and sign in. `pnpm check`, `pnpm test` (64 tests), and `pnpm test:e2e` (3 tests) passed.
+- What to learn: Database-backed cookie sessions, enumeration-safe responses, and two-user database isolation tests.
+- Open risks / follow-ups: The Nitro resolver issue (#23) still blocks verifying the protected-function 401 over HTTP in production previews; auth routes work. The security audit found no high issues; trusted client-IP configuration and the production mail provider remain release gates (#26). Google OAuth was not exercised with live credentials.
 

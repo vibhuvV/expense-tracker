@@ -4,7 +4,7 @@ Personal finance web app for tracking income, expenses, recurring outflows, budg
 net worth, with rule-based insights. Iteration 1 is manual data entry only (no bank integrations).
 One full-stack TypeScript codebase: TanStack Start + PostgreSQL (Drizzle ORM) + daisyUI on Tailwind CSS.
 
-**Status:** Phase 0 (foundations) is merged to `main`; Phase 1 (auth) is next. Commands below all exist
+**Status:** Phases 0 (foundations) and 1 (auth) are merged to `main`. Commands below all exist
 except the last row (`pnpm db:seed` · `pnpm recurring:run`, Phases 3–4).
 Order of work: [Implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
@@ -34,10 +34,11 @@ Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typeche
 - **Flow:** route (`src/routes/*`, thin) → server function (`src/features/<f>/server/functions.ts`) → service
   (`service.ts`: business rules, ownership, revisions) → repository (`repo.ts`: the only place that queries
   tables) → PostgreSQL via Drizzle. No business logic in routes or components.
-- **Server functions** are created only with `protectedFn()` / `publicFn()` from `src/server/server-fn.ts`.
-  A `beforeLoad` guard is UX only; the server function is the security boundary.
+- **Server functions** are literal `createServerFn({ method: 'POST' }).middleware([sessionMiddleware])…` chains
+  (see `src/server/server-fn.ts`). A `beforeLoad` guard is UX only; the server function is the security boundary.
 - **`src/start.ts`** holds global middleware: security headers, CSRF (`createCsrfMiddleware`), session loading.
-- **Auth:** Better Auth (Drizzle adapter, DB sessions, httpOnly cookie) mounted at `/api/auth/*`.
+- **Auth:** Better Auth (Drizzle adapter, DB sessions, httpOnly cookie) mounted at `/api/auth/*`. Server functions are
+  literal `createServerFn` chains that attach `sessionMiddleware` from `src/server/server-fn.ts` (ADR-0004).
 - **Recurring engine:** `src/features/recurring/` — pure date functions plus an idempotent materialiser guarded
   by `users.last_recurring_run_on`; see [Architecture §6](docs/ARCHITECTURE.md#6-recurring-transaction-engine).
 - **Feature folders:** `schema.ts` (Zod contracts, shared), `server/`, `components/`. Shared UI in `src/components/`.
@@ -46,7 +47,7 @@ Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typeche
 
 - TypeScript strict. Zod schemas in each feature's `schema.ts` are the single source of truth for data that
   crosses a boundary (`z.infer` for types). Drizzle types stay inside repositories and services.
-- TanStack Form + `@tanstack/zod-adapter` for forms; TanStack Query for server state (keys per feature, one
+- TanStack Form with Zod schemas for forms; TanStack Query for server state (keys per feature, one
   invalidation helper per aggregate).
 - Small functions, clear names, comment the *why* of non-obvious logic, no dead code, no speculative features
   (put ideas in `docs/BACKLOG.md`).

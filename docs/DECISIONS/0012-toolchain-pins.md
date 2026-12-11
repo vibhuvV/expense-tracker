@@ -17,6 +17,7 @@ typescript-eslint declares `typescript <6.1.0`, so installing `latest` would bre
 
 ## Consequences
 - Every upgrade is a small, deliberate change with its own verification.
+- 2026-12-11 (Phase 1, owner-approved experiment): nitro 3.0.260610-beta → 3.0.261103-rc was tried to fix BACKLOG #23 and reverted — the RC did not fix the serverFn registry. Pin unchanged.
 - Known follow-ups tracked in the backlog: Drizzle v1 when it becomes `latest`; TypeScript 7 when typescript-eslint supports it.
 - The Drizzle website currently documents v1 syntax; the installed package's types are the reference.
 - Pins resolved at Phase 0 scaffold time: @tanstack/react-start 1.170.1, @tanstack/react-router 1.171.0, nitro 3.0.260610-beta (the official template pin), vite 8.4.2, tailwindcss 4.3.5 and daisyui 5.8.3.
