@@ -57,6 +57,8 @@ interface TransactionsPageProps {
   onKindChange: (kind: TransactionKind | undefined) => void
   /** Router links supplied by the route (features stay router-free). */
   trashSlot?: ReactNode
+  /** AC5.9 "Make recurring" — the route navigates to /recurring?draft=. */
+  onMakeRecurring?: (transaction: TransactionDto) => void
 }
 
 /**
@@ -71,6 +73,7 @@ export function TransactionsPage({
   onMonthChange,
   onKindChange,
   trashSlot,
+  onMakeRecurring,
 }: TransactionsPageProps) {
   const client = useQueryClient()
   const dialog = useRef<TransactionDialogHandle>(null)
@@ -340,6 +343,7 @@ export function TransactionsPage({
             if (!open) setDetailTransaction(null)
           }}
           onEdit={(target) => dialog.current?.openEdit(target)}
+          onMakeRecurring={onMakeRecurring}
           onDelete={async () => {
             try {
               await softDelete.mutateAsync(detailTransaction.id)

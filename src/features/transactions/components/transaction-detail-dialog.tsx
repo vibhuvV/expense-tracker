@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Repeat } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 
@@ -20,6 +21,8 @@ interface TransactionDetailDialogProps {
   onOpenChange: (open: boolean) => void
   transaction: TransactionDto
   onEdit: (transaction: TransactionDto) => void
+  /** AC5.9: routes to /recurring?draft=… (wired by the route, not here). */
+  onMakeRecurring?: (transaction: TransactionDto) => void
   /** Soft delete (AC3.4); return a user-facing error to keep the dialog open. */
   onDelete: () => Promise<void | string>
   onDeleted: () => void
@@ -133,6 +136,7 @@ export function TransactionDetailDialog({
   onOpenChange,
   transaction,
   onEdit,
+  onMakeRecurring,
   onDelete,
   onDeleted,
 }: TransactionDetailDialogProps) {
@@ -293,6 +297,16 @@ export function TransactionDetailDialog({
         </section>
 
         <div className="modal-action mt-6 flex-wrap">
+          {onMakeRecurring && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onMakeRecurring(transaction)}
+            >
+              <Repeat aria-hidden="true" className="size-4" />
+              Make recurring
+            </button>
+          )}
           <ConfirmDialog
             trigger={
               <button

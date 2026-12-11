@@ -62,6 +62,10 @@ function TransactionsRoute() {
           resetScroll: false,
         })
       }}
+      // AC5.9: the recurring page fetches the prefill draft for this id.
+      onMakeRecurring={(transaction) => {
+        void navigate({ to: '/recurring', search: { draft: transaction.id } })
+      }}
       trashSlot={
         <Link to="/transactions/trash" className="btn btn-ghost btn-sm">
           Trash

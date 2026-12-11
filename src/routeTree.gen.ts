@@ -17,6 +17,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AuthedBudgetsRouteImport } from './routes/_authed/budgets'
+import { Route as AuthedCalendarRouteImport } from './routes/_authed/calendar'
 import { Route as AuthedDashboardRouteImport } from './routes/_authed/dashboard'
 import { Route as AuthedGoalsRouteImport } from './routes/_authed/goals'
 import { Route as AuthedNetWorthRouteImport } from './routes/_authed/net-worth'
@@ -67,6 +68,11 @@ const VerifyEmailRoute = VerifyEmailRouteImport.update({
 const AuthedBudgetsRoute = AuthedBudgetsRouteImport.update({
   id: '/budgets',
   path: '/budgets',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedCalendarRoute = AuthedCalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedDashboardRoute = AuthedDashboardRouteImport.update({
@@ -139,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
   '/budgets': typeof AuthedBudgetsRoute
+  '/calendar': typeof AuthedCalendarRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/goals': typeof AuthedGoalsRoute
   '/net-worth': typeof AuthedNetWorthRoute
@@ -160,6 +167,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
   '/budgets': typeof AuthedBudgetsRoute
+  '/calendar': typeof AuthedCalendarRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/goals': typeof AuthedGoalsRoute
   '/net-worth': typeof AuthedNetWorthRoute
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
   '/_authed/budgets': typeof AuthedBudgetsRoute
+  '/_authed/calendar': typeof AuthedCalendarRoute
   '/_authed/dashboard': typeof AuthedDashboardRoute
   '/_authed/goals': typeof AuthedGoalsRoute
   '/_authed/net-worth': typeof AuthedNetWorthRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/verify-email'
     | '/budgets'
+    | '/calendar'
     | '/dashboard'
     | '/goals'
     | '/net-worth'
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/verify-email'
     | '/budgets'
+    | '/calendar'
     | '/dashboard'
     | '/goals'
     | '/net-worth'
@@ -249,6 +260,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/verify-email'
     | '/_authed/budgets'
+    | '/_authed/calendar'
     | '/_authed/dashboard'
     | '/_authed/goals'
     | '/_authed/net-worth'
@@ -333,6 +345,13 @@ declare module '@tanstack/react-router' {
       path: '/budgets'
       fullPath: '/budgets'
       preLoaderRoute: typeof AuthedBudgetsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/calendar': {
+      id: '/_authed/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof AuthedCalendarRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/dashboard': {
@@ -424,6 +443,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthedRouteChildren {
   AuthedBudgetsRoute: typeof AuthedBudgetsRoute
+  AuthedCalendarRoute: typeof AuthedCalendarRoute
   AuthedDashboardRoute: typeof AuthedDashboardRoute
   AuthedGoalsRoute: typeof AuthedGoalsRoute
   AuthedNetWorthRoute: typeof AuthedNetWorthRoute
@@ -436,6 +456,7 @@ interface AuthedRouteChildren {
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedBudgetsRoute: AuthedBudgetsRoute,
+  AuthedCalendarRoute: AuthedCalendarRoute,
   AuthedDashboardRoute: AuthedDashboardRoute,
   AuthedGoalsRoute: AuthedGoalsRoute,
   AuthedNetWorthRoute: AuthedNetWorthRoute,

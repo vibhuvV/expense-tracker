@@ -223,11 +223,6 @@ function CategoryLists({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-xl text-sm text-base-content/70">
-          All categories currently have 0 references. Reference checks will be
-          connected as transactions, recurring rules and budgets become
-          available.
-        </p>
         <CategoryDialog
           kind={kind}
           disabled={busy}
@@ -397,7 +392,6 @@ function CategoryCard({
                   {category.isFixed ? 'Fixed' : 'Variable'}
                 </span>
               )}
-              <span>0 references</span>
             </div>
           </div>
         </div>

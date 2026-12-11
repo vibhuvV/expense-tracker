@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  CalendarDays,
   ChartLine,
   Ellipsis,
   LayoutDashboard,
@@ -20,6 +21,7 @@ type NavDestination =
   | '/dashboard'
   | '/transactions'
   | '/recurring'
+  | '/calendar'
   | '/budgets'
   | '/goals'
   | '/net-worth'
@@ -35,6 +37,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { to: '/recurring', label: 'Recurring', icon: Repeat },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays },
   { to: '/budgets', label: 'Budgets', icon: Wallet },
   { to: '/goals', label: 'Goals', icon: Target },
   { to: '/net-worth', label: 'Net worth', icon: ChartLine },
@@ -46,12 +49,13 @@ const NAV_ITEMS: readonly NavItem[] = [
 const MOBILE_TABS: readonly NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-  { to: '/budgets', label: 'Budgets', icon: Wallet },
-  { to: '/goals', label: 'Goals', icon: Target },
+  { to: '/recurring', label: 'Recurring', icon: Repeat },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays },
 ]
 
 const MOBILE_OVERFLOW: readonly NavItem[] = [
-  { to: '/recurring', label: 'Recurring', icon: Repeat },
+  { to: '/budgets', label: 'Budgets', icon: Wallet },
+  { to: '/goals', label: 'Goals', icon: Target },
   { to: '/net-worth', label: 'Net worth', icon: ChartLine },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
