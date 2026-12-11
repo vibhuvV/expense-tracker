@@ -134,3 +134,22 @@ export const listQuery = z.object({
   includeArchived: z.boolean().default(false),
 })
 export type ListQuery = z.infer<typeof listQuery>
+
+/**
+ * AC2.5 "Move N transactions to…" then delete: reassign every transaction
+ * (including trash) from `from` to `to`, then delete `from`, in ONE
+ * transaction. Both must exist and be owned (else 404); the service rejects
+ * `from === to`, kind mismatches and archived targets.
+ */
+export const reassignAndDeleteInput = z
+  .strictObject({ from: categoryId, to: categoryId })
+  .refine((data) => data.from !== data.to, 'Choose two different categories.')
+export type ReassignAndDeleteInput = z.infer<typeof reassignAndDeleteInput>
+
+export const reassignResultDto = z.object({
+  /** Transactions moved to the target category (trash rows included). */
+  moved: z.number().int(),
+  fromId: z.string(),
+  toId: z.string(),
+})
+export type ReassignResult = z.infer<typeof reassignResultDto>

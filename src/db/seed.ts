@@ -1,0 +1,783 @@
+/**
+ * Demo-data seeder (task 3.4) — a DEV-ONLY tool, run as `pnpm db:seed`.
+ *
+ * Generates ~400 convincing transactions (six calendar months ending with
+ * the current month) plus tags for ONE existing dev user, identified by
+ * `--email=<address>`. The user must already exist — sign up once through
+ * the app first: the seed never INSERTs into `users`, so Better Auth's
+ * adapter stays the only writer of auth rows and a hand-made row cannot
+ * bypass it. The user's default categories (18 seeds from sign-up) are
+ * reused; missing ones abort the run with a clear message.
+ *
+ * Money (ADR-0005): the generator produces integer paise directly (integer
+ * arithmetic only, no floats, no JS bigint); summaries format through
+ * formatMoney(). Dates (ADR-0006): ISO strings only, built with the dates
+ * lib; "today" comes from todayIn('Asia/Kolkata'); weekday/lookups use
+ * Temporal on those strings — never JS Date. The current month is capped at
+ * today so no demo row is future-dated.
+ *
+ * Writes go through the transactions REPOSITORY inside ONE transaction per
+ * month (the brief's batching escape hatch): 400 separate service calls
+ * would mean 400 transactions + advisory locks + per-row reloads, and a
+ * failure would leave half a month behind. Ownership scoping (ownedFilter /
+ * ownedValues), tag find-or-create and the revision-log mechanics stay in
+ * the repo; the create-revision diff replicates the service's snapshot
+ * shape (AC3.5 / ADR-0015) so history reads uniformly.
+ *
+ * Guards: refuses under NODE_ENV=production; refuses to overwrite a user
+ * with >20 transactions unless --force is passed. --force deletes ONLY this
+ * user's transaction and transaction_tags rows (ownership-scoped); tags,
+ * categories and the append-only revision history are kept.
+ *
+ * Deterministic: a fixed PRNG seed means re-running a month window produces
+ * the same data, so --force re-seeds are comparable.
+ *
+ * Usage: pnpm db:seed --email=dev@example.com [--force]
+ */
+import { count, eq } from 'drizzle-orm'
+
+import { listCategories } from '../features/categories/server/service.ts'
+import { TRANSACTION_ENTITY } from '../features/transactions/server/service.ts'
+import * as txnRepo from '../features/transactions/server/repo.ts'
+import type {
+  NewTransaction,
+  TagRow,
+} from '../features/transactions/server/repo.ts'
+import type { TransactionKind } from '../features/transactions/schema.ts'
+import { AppError } from '../lib/errors.ts'
+import {
+  addDays,
+  addMonths,
+  isIsoDate,
+  monthRange,
+  todayIn,
+} from '../lib/dates.ts'
+import { MAX_AMOUNT_MINOR, formatMoney } from '../lib/money.ts'
+import { db, pool } from './client.ts'
+import { ownedFilter, type Scope } from './owned.ts'
+import { tags, transactionTags, transactions, users } from './schema/index.ts'
+
+/** Iteration 1 is single-currency (INR) — same default as the service. */
+const DEFAULT_CURRENCY = 'INR'
+
+/** The seed's calendar zone; matches the users.time_zone default. */
+const SEED_TIME_ZONE = 'Asia/Kolkata'
+
+/** Fixed PRNG seed: --force re-seeds stay comparable run to run. */
+const PRNG_SEED = 0x5eed_2026
+
+/** Guard threshold from the task brief: >20 rows requires --force. */
+const OVERWRITE_THRESHOLD = 20
+
+interface Draft {
+  kind: TransactionKind
+  date: string
+  categoryName: string
+  amountMinor: number
+  tags: string[]
+  notes: string | null
+}
+
+interface MonthStats {
+  month: string
+  rows: number
+}
+
+interface Totals {
+  expenseRows: number
+  expenseMinor: number
+  incomeRows: number
+  incomeMinor: number
+}
+
+// ---------------------------------------------------------------------------
+// CLI
+// ---------------------------------------------------------------------------
+
+function usage(): never {
+  console.error(
+    'Usage: pnpm db:seed --email=<address> [--force]\n' +
+      '  --email   dev account to seed (must exist — sign up via the app first)\n' +
+      "  --force   replace this user's existing transactions (only if >20 rows)",
+  )
+  process.exit(1)
+}
+
+function parseArgs(): { email: string; force: boolean } {
+  if (process.env.NODE_ENV === 'production') {
+    console.error(
+      'db:seed is a dev tool — refusing to run with NODE_ENV=production.',
+    )
+    process.exit(1)
+  }
+  let email: string | undefined
+  let force = false
+  for (const arg of process.argv.slice(2)) {
+    if (arg.startsWith('--email=')) {
+      email = arg.slice('--email='.length).trim()
+    } else if (arg === '--force') {
+      force = true
+    } else {
+      console.error(`Unknown argument: ${arg}`)
+      usage()
+    }
+  }
+  if (!email || !email.includes('@')) {
+    console.error('Missing --email=<address>.')
+    usage()
+  }
+  return { email, force }
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic PRNG (mulberry32 — integer core, normalised to [0, 1))
+// ---------------------------------------------------------------------------
+
+function makeRng(seed: number): () => number {
+  let state = seed | 0
+  return () => {
+    state = (state + 0x6d_2b_79_f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const rng = makeRng(PRNG_SEED)
+
+/** Inclusive integer in [min, max] — floor of a uniform pick, no float amounts. */
+function pick(min: number, max: number): number {
+  return min + Math.floor(rng() * (max - min + 1))
+}
+
+function chance(probability: number): boolean {
+  return rng() < probability
+}
+
+function choose<T>(items: readonly NonNullable<T>[]): NonNullable<T> {
+  const value = items[pick(0, items.length - 1)]
+  if (value === undefined) throw new Error('seed bug: empty choices pool')
+  return value
+}
+
+// ---------------------------------------------------------------------------
+// Money helpers — integer paise only (ADR-0005), never float math on amounts
+// ---------------------------------------------------------------------------
+
+/** Whole rupees → paise; guards the invariant the DB check would enforce. */
+function rupees(amount: number): number {
+  const minor = amount * 100
+  if (!Number.isSafeInteger(minor) || minor <= 0 || minor > MAX_AMOUNT_MINOR) {
+    throw new Error(`seed bug: invalid rupee amount ${String(amount)}`)
+  }
+  return minor
+}
+
+/** Adds odd paise (…₹549.45) on top of a whole-rupee base. */
+function withPaise(base: number, paise: number): number {
+  const minor = base + paise
+  if (!Number.isSafeInteger(minor) || minor <= 0) {
+    throw new Error(`seed bug: invalid paise amount ${String(minor)}`)
+  }
+  return minor
+}
+
+function assertDraftAmount(amountMinor: number): void {
+  if (
+    !Number.isSafeInteger(amountMinor) ||
+    amountMinor <= 0 ||
+    amountMinor > MAX_AMOUNT_MINOR
+  ) {
+    throw new Error(
+      `seed bug: draft amount ${String(amountMinor)} is not valid paise`,
+    )
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Content pools — generic, no personal data; every note ≤ 500 chars
+// ---------------------------------------------------------------------------
+
+const GROCERY_NOTES = [
+  'Vegetables and fruits',
+  'Weekly grocery run',
+  'Monthly staples stock-up',
+  'Dairy, bread and eggs',
+] as const
+
+const TRANSPORT_NOTES = [
+  'Auto to office',
+  'Metro ride',
+  'Cab to a client meeting',
+] as const
+
+const DELIVERY_NOTES = [
+  'Dinner delivery',
+  'Weekend lunch order',
+  'Late-night order',
+] as const
+
+const RESTAURANT_NOTES = [
+  'Team lunch',
+  'Family dinner out',
+  'Cafe with friends',
+] as const
+
+const SNACK_NOTES = ['Office canteen', 'Chai and snacks'] as const
+
+const SHOPPING_NOTES = [
+  'Festival sale order',
+  'Home supplies',
+  'Kitchen appliance',
+] as const
+
+const HEALTH_NOTES = [
+  'Pharmacy — medicines',
+  'Lab tests',
+  'Doctor visit',
+] as const
+
+const MISC_NOTES = [
+  'Misc household purchase',
+  'Stationery',
+  'Gift for a friend',
+  'Haircut',
+] as const
+
+const ODD_PAISE = [25, 45, 50, 75, 99] as const
+const DELIVERY_PAISE = [50, 90] as const
+
+/** Categories the generator needs; a user without them aborts the run. */
+const REQUIRED_CATEGORIES: ReadonlyArray<{
+  kind: TransactionKind
+  name: string
+}> = [
+  { kind: 'expense', name: 'Rent' },
+  { kind: 'expense', name: 'Groceries' },
+  { kind: 'expense', name: 'Transport' },
+  { kind: 'expense', name: 'Utilities' },
+  { kind: 'expense', name: 'Food & Dining' },
+  { kind: 'expense', name: 'Shopping' },
+  { kind: 'expense', name: 'Health' },
+  { kind: 'expense', name: 'Subscriptions' },
+  { kind: 'expense', name: 'Investments/SIP' },
+  { kind: 'expense', name: 'Education' },
+  { kind: 'expense', name: 'Travel' },
+  { kind: 'expense', name: 'Other' },
+  { kind: 'income', name: 'Salary' },
+  { kind: 'income', name: 'Interest/Dividends' },
+  { kind: 'income', name: 'Other' },
+]
+
+// ---------------------------------------------------------------------------
+// Data generation
+// ---------------------------------------------------------------------------
+
+/**
+ * Whole-rupee electricity amount by Indian season: Apr–Jun summer peaks,
+ * Jul–Sep monsoon is moderate, the rest of the year is the low band.
+ */
+function seasonalElectricity(monthNum: number): number {
+  if (monthNum >= 4 && monthNum <= 6) return rupees(pick(2200, 3400))
+  if (monthNum >= 7 && monthNum <= 9) return rupees(pick(1200, 2000))
+  return rupees(pick(700, 1400))
+}
+
+/**
+ * All drafts for one calendar month. The month window ends at today, so the
+ * current month holds month-to-date rows only (no future-dated demo data).
+ */
+function generateMonth(month: string, today: string, drafts: Draft[]): void {
+  const { start, endExclusive } = monthRange(month)
+  const days: string[] = []
+  for (
+    let day = start;
+    day < endExclusive && day <= today;
+    day = addDays(day, 1)
+  ) {
+    days.push(day)
+  }
+  if (days.length === 0) return
+
+  const monthNum = Number(month.slice(5, 7))
+  const at = (day: number): string => `${month}-${String(day).padStart(2, '0')}`
+  const within = (day: number): boolean => at(day) <= today
+
+  const add = (
+    kind: TransactionKind,
+    date: string,
+    categoryName: string,
+    amountMinor: number,
+    tagNames: string[] = [],
+    notes: string | null = null,
+  ): void => {
+    assertDraftAmount(amountMinor)
+    if (!isIsoDate(date)) throw new Error(`seed bug: bad date ${date}`)
+    drafts.push({
+      kind,
+      date,
+      categoryName,
+      amountMinor,
+      tags: tagNames,
+      notes,
+    })
+  }
+
+  // --- fixed monthly commits ---------------------------------------------
+  if (within(1)) {
+    add(
+      'income',
+      at(1),
+      'Salary',
+      rupees(pick(118_000, 124_000)),
+      ['monthly'],
+      'Salary credit',
+    )
+  }
+  if (within(5)) {
+    add('expense', at(5), 'Rent', rupees(24_000), ['monthly'], 'Rent')
+  }
+  if (within(7)) {
+    add(
+      'expense',
+      at(7),
+      'Investments/SIP',
+      rupees(10_000),
+      ['monthly'],
+      'Monthly SIP into an index fund',
+    )
+  }
+  if (within(12)) {
+    add(
+      'expense',
+      at(12),
+      'Subscriptions',
+      rupees(199),
+      ['monthly'],
+      'Streaming plan',
+    )
+  }
+  if (within(15)) {
+    add(
+      'expense',
+      at(15),
+      'Utilities',
+      seasonalElectricity(monthNum),
+      [],
+      'Electricity bill',
+    )
+  }
+  if (within(18)) {
+    add(
+      'expense',
+      at(18),
+      'Utilities',
+      rupees(799),
+      ['monthly'],
+      'Broadband plan',
+    )
+  }
+  if (within(20) && chance(0.6)) {
+    add(
+      'expense',
+      at(20),
+      'Utilities',
+      rupees(pick(150, 350)),
+      [],
+      'Water bill',
+    )
+  }
+  // Interest credits land on the last day of every quarter month (Mar/Jun/Sep/Dec).
+  const lastDay = addDays(endExclusive, -1)
+  if (monthNum % 3 === 0 && lastDay <= today) {
+    add(
+      'income',
+      lastDay,
+      'Interest/Dividends',
+      rupees(pick(1200, 2800)),
+      [],
+      'Savings account interest',
+    )
+  }
+
+  // --- per-day streams ----------------------------------------------------
+  for (const day of days) {
+    const weekday = Temporal.PlainDate.from(day).dayOfWeek // 1 = Mon … 7 = Sun
+    const isWeekday = weekday >= 1 && weekday <= 5
+
+    if (isWeekday && chance(0.92)) {
+      // Morning commute
+      add(
+        'expense',
+        day,
+        'Transport',
+        rupees(pick(25, 90)),
+        chance(0.08) ? ['commute'] : [],
+        chance(0.2) ? choose(TRANSPORT_NOTES) : null,
+      )
+    }
+    if (isWeekday && chance(0.7)) {
+      // Evening ride back
+      add(
+        'expense',
+        day,
+        'Transport',
+        rupees(pick(40, 140)),
+        chance(0.08) ? ['commute'] : [],
+      )
+    }
+    // Groceries twice a week (Wednesdays and Saturdays), occasional big stock-up
+    if ((weekday === 3 || weekday === 6) && chance(0.95)) {
+      const bigRun = chance(0.3)
+      const base = rupees(bigRun ? pick(1200, 2800) : pick(300, 900))
+      const amount = chance(0.15) ? withPaise(base, choose(ODD_PAISE)) : base
+      add(
+        'expense',
+        day,
+        'Groceries',
+        amount,
+        bigRun && chance(0.25) ? ['amazon'] : [],
+        choose(GROCERY_NOTES),
+      )
+    }
+    // Food delivery a couple of times over the weekend
+    if (weekday >= 5 && chance(0.75)) {
+      const base = rupees(pick(180, 650))
+      const amount = chance(0.1)
+        ? withPaise(base, choose(DELIVERY_PAISE))
+        : base
+      add(
+        'expense',
+        day,
+        'Food & Dining',
+        amount,
+        [chance(0.6) ? 'swiggy' : 'zomato'],
+        choose(DELIVERY_NOTES),
+      )
+    }
+    // One sit-down restaurant visit most weeks
+    if (weekday === 5 && chance(0.75)) {
+      add(
+        'expense',
+        day,
+        'Food & Dining',
+        rupees(pick(500, 1800)),
+        [],
+        choose(RESTAURANT_NOTES),
+      )
+    }
+    // Small canteen/snack spends a few weekdays a week
+    if (isWeekday && chance(0.4)) {
+      add(
+        'expense',
+        day,
+        'Food & Dining',
+        rupees(pick(30, 120)),
+        [],
+        choose(SNACK_NOTES),
+      )
+    }
+  }
+
+  // --- occasional outliers -------------------------------------------------
+  for (let i = 0; i < 2; i++) {
+    if (chance(0.72)) {
+      add(
+        'expense',
+        choose(days),
+        'Shopping',
+        rupees(pick(1500, 9000)),
+        chance(0.5) ? ['amazon'] : [],
+        choose(SHOPPING_NOTES),
+      )
+    }
+  }
+  if (chance(0.6)) {
+    add(
+      'expense',
+      choose(days),
+      'Health',
+      rupees(pick(150, 1200)),
+      [],
+      choose(HEALTH_NOTES),
+    )
+  }
+  if (chance(0.4)) {
+    add(
+      'expense',
+      choose(days),
+      'Education',
+      rupees(pick(2500, 15000)),
+      [],
+      'Online course fee',
+    )
+  }
+  if (chance(0.35)) {
+    add(
+      'expense',
+      choose(days),
+      'Travel',
+      rupees(pick(6000, 25000)),
+      [],
+      'Weekend trip booking',
+    )
+  }
+  for (let i = 0; i < 4; i++) {
+    if (chance(0.75)) {
+      add(
+        'expense',
+        choose(days),
+        'Other',
+        rupees(pick(100, 600)),
+        [],
+        choose(MISC_NOTES),
+      )
+    }
+  }
+  if (chance(0.5)) {
+    add(
+      'income',
+      choose(days),
+      'Other',
+      rupees(pick(500, 3000)),
+      ['reimbursement'],
+      'Expense reimbursement',
+    )
+  }
+}
+
+/**
+ * Six calendar months ending with the current one (todayIn of the seed
+ * zone). addMonths is anchored to the first of the current month, so year
+ * ends roll over correctly.
+ */
+function seedMonths(today: string): string[] {
+  const currentMonth = today.slice(0, 7)
+  return [5, 4, 3, 2, 1, 0].map((back) =>
+    addMonths(`${currentMonth}-01`, -back).slice(0, 7),
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Writes
+// ---------------------------------------------------------------------------
+
+/**
+ * Create-revision diff in the exact shape the transactions service writes
+ * (AC3.5 / ADR-0015): every field { before: null, after }. Kept in sync
+ * with service.createDiff — the seed batches via the repo, so it cannot
+ * call the private helper.
+ */
+function createRevisionDiff(
+  values: Pick<
+    NewTransaction,
+    'kind' | 'amountMinor' | 'currency' | 'date' | 'categoryId' | 'notes'
+  >,
+  tagNames: string[],
+): Record<string, { before: null; after: string | number | string[] | null }> {
+  const snapshot = {
+    kind: values.kind,
+    amountMinor: values.amountMinor,
+    currency: values.currency,
+    date: values.date,
+    categoryId: values.categoryId,
+    notes: values.notes ?? null,
+    tags: tagNames,
+  }
+  const diff: Record<
+    string,
+    { before: null; after: string | number | string[] | null }
+  > = {}
+  for (const [field, after] of Object.entries(snapshot)) {
+    diff[field] = { before: null, after }
+  }
+  return diff
+}
+
+async function countRows(
+  table: typeof transactions | typeof tags,
+  scope: Scope,
+): Promise<number> {
+  const rows = await db
+    .select({ n: count() })
+    .from(table)
+    .where(ownedFilter(table, scope))
+  return rows[0]?.n ?? 0
+}
+
+async function main(): Promise<void> {
+  const startedAt = Date.now()
+  const { email, force } = parseArgs()
+
+  const found = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1)
+  const user = found[0]
+  if (!user) {
+    throw new AppError(
+      'NOT_FOUND',
+      `No account found for ${email}. Sign up once via the app (pnpm dev → /signup) — the seed never creates users, so Better Auth stays the only writer of auth rows.`,
+    )
+  }
+  const scope: Scope = { userId: user.id }
+
+  // Overwrite guard: refuse loudly; --force wipes ONLY this user's ledger.
+  const existing = await countRows(transactions, scope)
+  if (existing > OVERWRITE_THRESHOLD && !force) {
+    throw new AppError(
+      'CONFLICT',
+      `This user already has ${existing} transactions. Re-run with --force to delete THIS user's transactions (and their tag links) first — categories, tags and revision history are kept.`,
+    )
+  }
+  if (force) {
+    const deleted = await db.transaction(async (tx) => {
+      const links = await tx
+        .delete(transactionTags)
+        .where(ownedFilter(transactionTags, scope))
+        .returning({ id: transactionTags.id })
+      const rows = await tx
+        .delete(transactions)
+        .where(ownedFilter(transactions, scope))
+        .returning({ id: transactions.id })
+      return { links: links.length, rows: rows.length }
+    })
+    console.log(
+      `--force: removed ${deleted.rows} transactions and ${deleted.links} tag links for this user only (tags, categories and revision history kept).`,
+    )
+  }
+
+  // Categories: cross-feature read goes through the categories service;
+  // archived seeds stay valid for transactions, so include them.
+  const allCategories = await listCategories(scope, { includeArchived: true })
+  const byKindAndName = new Map<string, string>()
+  for (const category of allCategories) {
+    byKindAndName.set(
+      `${category.kind}:${category.name.toLowerCase()}`,
+      category.id,
+    )
+  }
+  const missing = REQUIRED_CATEGORIES.filter(
+    (required) =>
+      !byKindAndName.has(`${required.kind}:${required.name.toLowerCase()}`),
+  ).map((required) => `${required.kind}:${required.name}`)
+  if (missing.length > 0) {
+    throw new AppError(
+      'NOT_FOUND',
+      `This user is missing required categories: ${missing.join(', ')}. Sign up a fresh account (the 18 defaults come with sign-up) or recreate the seeds before seeding.`,
+    )
+  }
+
+  // Generate everything first — no DB writes until the whole plan exists.
+  const today = todayIn(SEED_TIME_ZONE, new Date())
+  const drafts: Draft[] = []
+  const months = seedMonths(today)
+  for (const month of months) {
+    generateMonth(month, today, drafts)
+  }
+
+  const tagsBefore = await countRows(tags, scope)
+  const perMonth: MonthStats[] = []
+  const totals: Totals = {
+    expenseRows: 0,
+    expenseMinor: 0,
+    incomeRows: 0,
+    incomeMinor: 0,
+  }
+  const tagNamesUsed = new Set<string>()
+  const now = new Date()
+
+  // ONE transaction per month: ~70 rows × 4 statements commit atomically.
+  for (const month of months) {
+    const monthDrafts = drafts.filter((draft) => draft.date.startsWith(month))
+    if (monthDrafts.length === 0) continue
+    await db.transaction(async (tx) => {
+      for (const draft of monthDrafts) {
+        const categoryId = byKindAndName.get(
+          `${draft.kind}:${draft.categoryName.toLowerCase()}`,
+        )
+        if (!categoryId) {
+          throw new Error(
+            `seed bug: no ${draft.kind} category named ${draft.categoryName}`,
+          )
+        }
+        const values: NewTransaction = {
+          id: crypto.randomUUID(),
+          kind: draft.kind,
+          amountMinor: draft.amountMinor,
+          currency: DEFAULT_CURRENCY,
+          date: draft.date,
+          categoryId,
+          notes: draft.notes,
+          createdAt: now,
+          updatedAt: now,
+        }
+        const row = await txnRepo.insertTransaction(scope, values, tx)
+        let tagRows: TagRow[] = []
+        if (draft.tags.length > 0) {
+          // Case-insensitive per-user find-or-create (same path the service uses).
+          tagRows = await txnRepo.findOrCreateTagsByName(scope, draft.tags, tx)
+          await txnRepo.setTransactionTags(
+            scope,
+            row.id,
+            tagRows.map((tag) => tag.id),
+            tx,
+          )
+          for (const name of draft.tags) tagNamesUsed.add(name)
+        }
+        await txnRepo.writeRevision(
+          scope,
+          {
+            entityType: TRANSACTION_ENTITY,
+            entityId: row.id,
+            action: 'create',
+            diff: createRevisionDiff(
+              values,
+              tagRows.map((tag) => tag.name),
+            ),
+            createdAt: now,
+          },
+          tx,
+        )
+        if (draft.kind === 'expense') {
+          totals.expenseRows += 1
+          totals.expenseMinor += draft.amountMinor
+        } else {
+          totals.incomeRows += 1
+          totals.incomeMinor += draft.amountMinor
+        }
+      }
+    })
+    perMonth.push({ month, rows: monthDrafts.length })
+  }
+
+  const tagsAfter = await countRows(tags, scope)
+  const durationMs = Date.now() - startedAt
+
+  // Compact summary — per-month row counts, per-kind totals, tag stats.
+  console.log('db:seed — demo data written')
+  for (const stat of perMonth) {
+    console.log(`  ${stat.month}: ${stat.rows} rows`)
+  }
+  console.log(
+    `  total: ${totals.expenseRows + totals.incomeRows} rows · ` +
+      `expense ${formatMoney(totals.expenseMinor, DEFAULT_CURRENCY)} (${totals.expenseRows}) · ` +
+      `income ${formatMoney(totals.incomeMinor, DEFAULT_CURRENCY)} (${totals.incomeRows})`,
+  )
+  console.log(
+    `  tags: ${tagNamesUsed.size} used, ${tagsAfter - tagsBefore} new this run ` +
+      `(${[...tagNamesUsed].sort().join(', ')})`,
+  )
+  console.log(`  duration: ${durationMs}ms`)
+}
+
+try {
+  await main()
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error)
+  console.error(`db:seed failed: ${message}`)
+  process.exitCode = 1
+} finally {
+  await pool.end()
+}

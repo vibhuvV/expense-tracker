@@ -1,0 +1,53 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+
+import { formatMonthHeading } from './format'
+import { addMonths } from '../lib/dates'
+
+interface MonthNavProps {
+  /** The month being viewed, 'YYYY-MM'. */
+  month: string
+  /** The anchor month ("today") the Today button returns to. */
+  currentMonth: string
+  onChange: (month: string) => void
+}
+
+/**
+ * Prev / next / Today month navigation. The state lives in the URL
+ * (?month=YYYY-MM, AC3.8); this component is purely presentational.
+ */
+export function MonthNav({ month, currentMonth, onChange }: MonthNavProps) {
+  const previous = addMonths(`${month}-01`, -1).slice(0, 7)
+  const next = addMonths(`${month}-01`, 1).slice(0, 7)
+  return (
+    <nav aria-label="Month" className="flex items-center gap-1">
+      <button
+        type="button"
+        className="btn btn-square btn-sm btn-ghost"
+        aria-label={`Previous month, ${formatMonthHeading(previous)}`}
+        onClick={() => onChange(previous)}
+      >
+        <ChevronLeft aria-hidden="true" className="size-4" />
+      </button>
+      <h2 className="min-w-36 text-center text-sm font-semibold tabular-nums">
+        {formatMonthHeading(month)}
+      </h2>
+      <button
+        type="button"
+        className="btn btn-square btn-sm btn-ghost"
+        aria-label={`Next month, ${formatMonthHeading(next)}`}
+        onClick={() => onChange(next)}
+      >
+        <ChevronRight aria-hidden="true" className="size-4" />
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        aria-label={`Back to the current month, ${formatMonthHeading(currentMonth)}`}
+        disabled={month === currentMonth}
+        onClick={() => onChange(currentMonth)}
+      >
+        Today
+      </button>
+    </nav>
+  )
+}
