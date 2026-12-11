@@ -413,7 +413,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 | 0 Foundations | ☑ | ☑ | ☑ |
 | 1 Auth and authorization | ☑ | ☑ | ☑ |
 | 2 Categories | ☑ | ☑ | ☑ |
-| 3 Transactions and quick-add | ☐ | ☐ | ☐ |
+| 3 Transactions and quick-add | ☑ | ☑ | ☑ |
 | 4 Recurring engine and upcoming bills | ☐ | ☐ | ☐ |
 | 5 Dashboard and insights | ☐ | ☐ | ☐ |
 | 6 Budgets and goals | ☐ | ☐ | ☐ |
@@ -454,4 +454,11 @@ Append after each phase, in this format:
 - Verify manually: `pnpm check`, `pnpm test` (123 tests), and `pnpm test:e2e` (4 journeys) passed. Add "Kids" as an expense, then "kids" again — the duplicate is rejected; rename a default category and confirm it appears in the picker; archive and restore a category.
 - What to learn: Case-insensitive uniqueness via database indexes, per-user advisory locks for ordered writes, and optimistic concurrency with expected-state checks.
 - Open risks / follow-ups: Reference-count guards for delete and archive stay at zero until transactions (Phase 3), recurring rules (Phase 4), and budgets (Phase 6) land. Reorder conflict messages rely on the client refreshing; sessions that never refresh keep failing until they do.
+
+### Phase 3 — Transactions and quick-add (2026-12-11)
+- Built: money/date foundations (integer-paise parse/format, Temporal day arithmetic, test-first); transactions/tags/revisions schema + migration; the full transactions service (create, edit, soft delete, restore, purge, keyset-paginated lists with month/kind/category/tag/text filters, revision history); real category delete-guard counts and atomic reassignment; `pnpm db:seed` demo data; the transactions UI (URL-driven month/kind filters, day groups with net totals, create/edit dialog, detail + history, Trash, quick-add via `n` and mobile FAB).
+- Key decisions: amounts are raw strings on the wire and paise `number` after the one authoritative parse; server-function validators validate without transforming and return the raw input (Start unwraps `{success,data}` results — a validator returning the SafeParseResult double-parses and rejects transformed fields); reassignment writes one revision per moved row in the same transaction (ADR-0015); the dialog submits only changed fields and the server enforces the palette/icon allowlist (carried from Phase 2's review).
+- Verify manually: `pnpm check`, `pnpm test` (250 tests) and `pnpm test:e2e` (5 journeys incl. quick-add → edit → trash → restore) all green. `pnpm db:seed --email=…` loads six months (~420 rows) in under a second; re-run refuses without `--force`.
+- What to learn: keyset (cursor) pagination, per-user advisory locks, why money must never be a float, revision-log patterns, and validator contracts in TanStack Start (Standard-Schema result unwrapping).
+- Open risks / follow-ups: the violet brand palette (vaibhavverma.dev) was adopted owner-side in this phase — recorded here for traceability; recurring_rule_id/occurrence_id are nullable columns without FKs until Phase 4 wires them; `routeToday`'s client fallback must be removed when `time_zone` becomes user-settable (Phase 4 task 4.6, ADR-0006 note); dev-mode signup hydration issue tracked as BACKLOG #27; trusted client-IP + production mailer remain Phase 9 gates (#26).
 
