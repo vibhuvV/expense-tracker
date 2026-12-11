@@ -23,11 +23,16 @@ import {
   signupSchema,
 } from '../client/auth-schema'
 import { firstErrorMessage } from './form-utils'
+import { Lock, Mail, User } from 'lucide-react'
 import { TextField } from './text-field'
 
 interface SignupFormProps {
   onSignedUp: () => void
 }
+
+/** One message for any thrown fetch — the UI never dies silently. */
+const SERVER_UNREACHABLE =
+  "We couldn't reach the server. Please check your connection and try again."
 
 export function SignupForm({ onSignedUp }: SignupFormProps) {
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -35,28 +40,37 @@ export function SignupForm({ onSignedUp }: SignupFormProps) {
   const form = useForm({
     defaultValues: { name: '', email: '', password: '' },
     validators: { onSubmit: signupSchema },
+    // See login-form: a click during in-flight blur validation must still
+    // submit instead of hitting TanStack's silent `canSubmit` gate.
+    canSubmitWhenInvalid: true,
     onSubmit: async ({ value }) => {
       setSubmitError(null)
-      const { error } = await authClient.signUp.email({
-        name: value.name,
-        email: value.email,
-        password: value.password,
-        // The verification email's link then lands on our page, which shows
-        // the verified confirmation or the friendly failure (AC1.3).
-        callbackURL: '/verify-email',
-      })
-      if (error) {
-        setSubmitError(
-          error.code === 'EMAIL_PASSWORD_SIGN_UP_DISABLED'
-            ? 'Sign-ups are closed right now — please come back later.'
-            : error.status === 429
-              ? 'Too many attempts — please wait a few minutes and try again.'
-              : "We couldn't create your account. Please check your details and try again.",
-        )
-        return
+      try {
+        const { error } = await authClient.signUp.email({
+          name: value.name,
+          email: value.email,
+          password: value.password,
+          // The verification email's link then lands on our page, which shows
+          // the verified confirmation or the friendly failure (AC1.3).
+          callbackURL: '/verify-email',
+        })
+        if (error) {
+          setSubmitError(
+            error.code === 'EMAIL_PASSWORD_SIGN_UP_DISABLED'
+              ? 'Sign-ups are closed right now — please come back later.'
+              : error.status === 429
+                ? 'Too many attempts — please wait a few minutes and try again.'
+                : "We couldn't create your account. Please check your details and try again.",
+          )
+          return
+        }
+        rememberPendingVerificationEmail(value.email)
+        onSignedUp()
+      } catch {
+        // A thrown fetch (network drop, non-JSON response) must not fail
+        // silently — say something instead of leaving the button dead.
+        setSubmitError(SERVER_UNREACHABLE)
       }
-      rememberPendingVerificationEmail(value.email)
-      onSignedUp()
     },
   })
 
@@ -71,7 +85,7 @@ export function SignupForm({ onSignedUp }: SignupFormProps) {
       }}
     >
       {submitError && (
-        <div role="alert" className="alert alert-error text-sm">
+        <div role="alert" className="auth-fade alert alert-error text-sm">
           <span>{submitError}</span>
         </div>
       )}
@@ -82,6 +96,7 @@ export function SignupForm({ onSignedUp }: SignupFormProps) {
             id="signup-name"
             label="Name"
             autoComplete="name"
+            icon={User}
             value={field.state.value}
             onValueChange={(value) => field.setValue(value)}
             onBlur={field.handleBlur}
@@ -97,6 +112,7 @@ export function SignupForm({ onSignedUp }: SignupFormProps) {
             label="Email"
             type="email"
             autoComplete="email"
+            icon={Mail}
             value={field.state.value}
             onValueChange={(value) => field.setValue(value)}
             onBlur={field.handleBlur}
@@ -112,6 +128,7 @@ export function SignupForm({ onSignedUp }: SignupFormProps) {
             label="Password"
             type="password"
             autoComplete="new-password"
+            icon={Lock}
             hint="At least 8 characters."
             value={field.state.value}
             onValueChange={(value) => field.setValue(value)}
@@ -123,8 +140,8 @@ export function SignupForm({ onSignedUp }: SignupFormProps) {
 
       <button
         type="submit"
-        className="btn btn-primary w-full"
-        disabled={!form.state.canSubmit || form.state.isSubmitting}
+        className="btn btn-primary h-11 w-full rounded-lg font-semibold shadow-lg shadow-primary/25"
+        disabled={form.state.isSubmitting}
       >
         {form.state.isSubmitting && (
           <span className="loading loading-spinner" aria-hidden="true" />

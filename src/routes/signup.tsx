@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { MailCheck } from 'lucide-react'
+import { Info } from 'lucide-react'
 
 import { AuthCard, AuthTitle } from '../features/auth/components/auth-card'
 import { SignupForm } from '../features/auth/components/signup-form'
+import { StatusHero } from '../features/auth/components/status-hero'
 import { useAppConfig } from '../features/auth/client/app-config'
 
 export const Route = createFileRoute('/signup')({
@@ -20,16 +21,22 @@ function SignupPage() {
   if (!isPending && !signupsEnabled) {
     return (
       <AuthCard>
-        <AuthTitle>Sign-ups are closed</AuthTitle>
-        <div role="status" className="alert text-sm">
-          <span>
-            New accounts can't be created right now. If you already have an
-            account, you can still sign in.
-          </span>
-        </div>
-        <Link to="/login" className="btn btn-primary w-full">
-          Sign in
-        </Link>
+        <StatusHero
+          tone="info"
+          icon={Info}
+          title="Sign-ups are closed"
+          action={
+            <Link
+              to="/login"
+              className="btn btn-primary h-11 w-full rounded-lg font-semibold shadow-lg shadow-primary/25"
+            >
+              Sign in
+            </Link>
+          }
+        >
+          New accounts can't be created right now. If you already have an
+          account, you can still sign in.
+        </StatusHero>
       </AuthCard>
     )
   }
@@ -37,34 +44,40 @@ function SignupPage() {
   if (signedUp) {
     return (
       <AuthCard>
-        <div className="flex flex-col items-center gap-4 py-2 text-center">
-          <MailCheck aria-hidden="true" className="size-10 text-primary" />
-          <AuthTitle>Check your email to verify</AuthTitle>
-          <p className="text-sm text-base-content/70">
-            We sent a verification link to your address. Confirm it there, then
-            come back to sign in. The link is valid for one hour.
-          </p>
+        <StatusHero
+          tone="info"
+          title="Check your email to verify"
+          action={
+            <Link
+              to="/login"
+              className="btn btn-primary h-11 w-full rounded-lg font-semibold shadow-lg shadow-primary/25"
+            >
+              Go to sign in
+            </Link>
+          }
+        >
+          We sent a verification link to your address. Confirm it there, then
+          come back to sign in. The link is valid for one hour.
           {import.meta.env.DEV && (
-            <p className="text-xs text-base-content/50">
+            <span className="mt-2 block text-xs text-base-content/50">
               Dev tip: with the console mailer the link is printed to the server
               log; in tests it is written to the mail outbox file.
-            </p>
+            </span>
           )}
-          <Link to="/login" className="btn btn-primary w-full">
-            Go to sign in
-          </Link>
-        </div>
+        </StatusHero>
       </AuthCard>
     )
   }
 
   return (
     <AuthCard>
-      <AuthTitle>Create your account</AuthTitle>
+      <AuthTitle eyebrow="Start tracking in minutes">
+        Create your account
+      </AuthTitle>
       <SignupForm onSignedUp={() => setSignedUp(true)} />
-      <p className="text-sm text-base-content/70">
+      <p className="border-t border-base-300/60 pt-5 text-center text-sm text-base-content/70">
         Already have an account?{' '}
-        <Link to="/login" className="link link-primary">
+        <Link to="/login" className="link link-primary font-medium">
           Sign in
         </Link>
       </p>

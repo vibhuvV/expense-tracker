@@ -12,6 +12,7 @@ import { useForm } from '@tanstack/react-form'
 import { authClient } from '../client/auth-client'
 import { passwordSchema, resetPasswordFormSchema } from '../client/auth-schema'
 import { firstErrorMessage } from './form-utils'
+import { Lock } from 'lucide-react'
 import { TextField } from './text-field'
 
 interface ResetPasswordFormProps {
@@ -19,27 +20,40 @@ interface ResetPasswordFormProps {
   onReset: () => void
 }
 
+/** One message for any thrown fetch — the UI never dies silently. */
+const SERVER_UNREACHABLE =
+  "We couldn't reach the server. Please check your connection and try again."
+
 export function ResetPasswordForm({ token, onReset }: ResetPasswordFormProps) {
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   const form = useForm({
     defaultValues: { password: '' },
     validators: { onSubmit: resetPasswordFormSchema },
+    // See login-form: a click during in-flight blur validation must still
+    // submit instead of hitting TanStack's silent `canSubmit` gate.
+    canSubmitWhenInvalid: true,
     onSubmit: async ({ value }) => {
       setSubmitError(null)
-      const { error } = await authClient.resetPassword({
-        newPassword: value.password,
-        token,
-      })
-      if (error) {
-        // The token is single-use and valid for one hour; by the time the
-        // POST fails, asking for a fresh link is the only way forward.
-        setSubmitError(
-          'This reset link is invalid or has expired. Please request a new one.',
-        )
-        return
+      try {
+        const { error } = await authClient.resetPassword({
+          newPassword: value.password,
+          token,
+        })
+        if (error) {
+          // The token is single-use and valid for one hour; by the time the
+          // POST fails, asking for a fresh link is the only way forward.
+          setSubmitError(
+            'This reset link is invalid or has expired. Please request a new one.',
+          )
+          return
+        }
+        onReset()
+      } catch {
+        // A thrown fetch (network drop, non-JSON response) must not fail
+        // silently — the token stays valid, so retrying is safe.
+        setSubmitError(SERVER_UNREACHABLE)
       }
-      onReset()
     },
   })
 
@@ -54,7 +68,7 @@ export function ResetPasswordForm({ token, onReset }: ResetPasswordFormProps) {
       }}
     >
       {submitError && (
-        <div role="alert" className="alert alert-error text-sm">
+        <div role="alert" className="auth-fade alert alert-error text-sm">
           <span>{submitError}</span>
         </div>
       )}
@@ -66,6 +80,7 @@ export function ResetPasswordForm({ token, onReset }: ResetPasswordFormProps) {
             label="New password"
             type="password"
             autoComplete="new-password"
+            icon={Lock}
             hint="At least 8 characters."
             value={field.state.value}
             onValueChange={(value) => field.setValue(value)}
@@ -77,8 +92,8 @@ export function ResetPasswordForm({ token, onReset }: ResetPasswordFormProps) {
 
       <button
         type="submit"
-        className="btn btn-primary w-full"
-        disabled={!form.state.canSubmit || form.state.isSubmitting}
+        className="btn btn-primary h-11 w-full rounded-lg font-semibold shadow-lg shadow-primary/25"
+        disabled={form.state.isSubmitting}
       >
         {form.state.isSubmitting && (
           <span className="loading loading-spinner" aria-hidden="true" />

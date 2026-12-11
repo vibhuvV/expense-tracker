@@ -26,7 +26,7 @@ async function signUpVerifyAndOpenTransactions(page: Page) {
   await page.goto('/signup')
   await page.getByLabel('Name').fill('Transactions E2E')
   await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
+  await page.getByLabel('Password', { exact: true }).fill(password)
 
   const submit = async () => {
     const [response] = await Promise.all([

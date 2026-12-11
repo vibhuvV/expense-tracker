@@ -1,10 +1,11 @@
 /**
  * Email + password sign-in (AC1.4): wrong credentials show ONE generic
- * message, rate limiting gets its own notice, and an unverified account is
- * told where the link went (Better Auth re-sends the verification email on
- * that exact attempt, so the message is true, and only for a correct
- * password — wrong credentials stay generic). Navigation after success is
- * the route's job via `onSignedIn`, keeping this component router-free.
+ * message, rate limiting gets its own notice, an unverified account is told
+ * where the link went (Better Auth re-sends the verification email on that
+ * exact attempt, so the message is true, and only for a correct password —
+ * wrong credentials stay generic), and a thrown fetch surfaces the same
+ * visible error instead of dying silently. Navigation after success is the
+ * route's job via `onSignedIn`, keeping this component router-free.
  */
 import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
@@ -16,6 +17,7 @@ import {
   passwordFieldSchema,
 } from '../client/auth-schema'
 import { firstErrorMessage } from './form-utils'
+import { Lock, Mail } from 'lucide-react'
 import { TextField } from './text-field'
 
 interface LoginFormProps {
@@ -23,6 +25,10 @@ interface LoginFormProps {
    * to the validated `?redirect=` target (or the dashboard). */
   onSignedIn: () => void
 }
+
+/** One message for any thrown fetch — the UI never dies silently. */
+const SERVER_UNREACHABLE =
+  "We couldn't reach the server. Please check your connection and try again."
 
 /** One generic message for every credential failure (AC1.4). */
 function signInMessage(
@@ -44,17 +50,29 @@ export function LoginForm({ onSignedIn }: LoginFormProps) {
   const form = useForm({
     defaultValues: { email: '', password: '' },
     validators: { onSubmit: loginSchema },
+    // A click landing while a blur validation is still in flight used to hit
+    // TanStack's silent `canSubmit` gate — no POST, no feedback, so users had
+    // to press "Sign in" twice. Keeping `canSubmit` true routes every click
+    // through submit-time validation instead: valid fields submit, invalid
+    // ones show their errors.
+    canSubmitWhenInvalid: true,
     onSubmit: async ({ value }) => {
       setSubmitError(null)
-      const { error } = await authClient.signIn.email({
-        email: value.email,
-        password: value.password,
-      })
-      if (error) {
-        setSubmitError(signInMessage(error.status, error.code))
-        return
+      try {
+        const { error } = await authClient.signIn.email({
+          email: value.email,
+          password: value.password,
+        })
+        if (error) {
+          setSubmitError(signInMessage(error.status, error.code))
+          return
+        }
+        onSignedIn()
+      } catch {
+        // A thrown fetch (network drop, non-JSON response) must not fail
+        // silently — say something instead of leaving the button dead.
+        setSubmitError(SERVER_UNREACHABLE)
       }
-      onSignedIn()
     },
   })
 
@@ -69,7 +87,7 @@ export function LoginForm({ onSignedIn }: LoginFormProps) {
       }}
     >
       {submitError && (
-        <div role="alert" className="alert alert-error text-sm">
+        <div role="alert" className="auth-fade alert alert-error text-sm">
           <span>{submitError}</span>
         </div>
       )}
@@ -81,6 +99,7 @@ export function LoginForm({ onSignedIn }: LoginFormProps) {
             label="Email"
             type="email"
             autoComplete="email"
+            icon={Mail}
             value={field.state.value}
             onValueChange={(value) => field.setValue(value)}
             onBlur={field.handleBlur}
@@ -96,6 +115,7 @@ export function LoginForm({ onSignedIn }: LoginFormProps) {
             label="Password"
             type="password"
             autoComplete="current-password"
+            icon={Lock}
             value={field.state.value}
             onValueChange={(value) => field.setValue(value)}
             onBlur={field.handleBlur}
@@ -106,8 +126,8 @@ export function LoginForm({ onSignedIn }: LoginFormProps) {
 
       <button
         type="submit"
-        className="btn btn-primary w-full"
-        disabled={!form.state.canSubmit || form.state.isSubmitting}
+        className="btn btn-primary h-11 w-full rounded-lg font-semibold shadow-lg shadow-primary/25"
+        disabled={form.state.isSubmitting}
       >
         {form.state.isSubmitting && (
           <span className="loading loading-spinner" aria-hidden="true" />

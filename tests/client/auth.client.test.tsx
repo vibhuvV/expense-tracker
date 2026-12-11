@@ -29,3 +29,22 @@ test('a bad email shows a validation message and the form never submits', async 
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
   expect(onSignedIn).not.toHaveBeenCalled()
 })
+
+/**
+ * Regression lock for the double-click report: the submit button used to be
+ * disabled whenever `canSubmit` was false (e.g. while a blur validation was
+ * in flight, or right after one failed), so a real user's click was silently
+ * swallowed and had to be repeated. The button may only be disabled while
+ * the form is actually submitting — validation feedback must never make it
+ * unclickable.
+ */
+test('the submit button stays clickable while a field shows a validation error', async () => {
+  const user = userEvent.setup()
+  render(<LoginForm onSignedIn={vi.fn()} />)
+
+  await user.type(screen.getByLabelText('Email'), 'not-an-email')
+  await user.tab() // blur → the error message appears
+
+  expect(await screen.findByText('Enter a valid email address.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+})

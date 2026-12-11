@@ -14,7 +14,7 @@ test('categories persist through real browser server-function calls', async ({
   await page.goto('/signup')
   await page.getByLabel('Name').fill('Categories E2E')
   await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
+  await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(
     page.getByRole('heading', { name: 'Check your email to verify' }),

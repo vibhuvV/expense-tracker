@@ -24,11 +24,14 @@ function LoginPage() {
 
   return (
     <AuthCard>
-      <AuthTitle>Sign in</AuthTitle>
+      <AuthTitle eyebrow="Welcome back">Sign in</AuthTitle>
 
       {reset === 'done' && (
-        <div role="status" className="alert alert-success text-sm">
-          <CircleCheck aria-hidden="true" className="size-4 shrink-0" />
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-success/25 bg-success/10 px-3.5 py-3 text-sm text-success"
+        >
+          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>Password updated — sign in with your new password.</span>
         </div>
       )}
@@ -37,20 +40,22 @@ function LoginPage() {
 
       {googleEnabled && (
         <>
-          <div className="divider my-0 text-xs text-base-content/60">or</div>
+          <div className="divider my-0 text-[11px] font-medium tracking-[0.2em] text-base-content/50 uppercase">
+            or
+          </div>
           <GoogleButton callbackURL={continueTo} />
         </>
       )}
 
-      <div className="space-y-1 text-sm text-base-content/70">
+      <div className="space-y-2 border-t border-base-300/60 pt-5 text-center text-sm text-base-content/70">
         <p>
           New here?{' '}
-          <Link to="/signup" className="link link-primary">
+          <Link to="/signup" className="link link-primary font-medium">
             Create an account
           </Link>
         </p>
         <p>
-          <Link to="/forgot-password" className="link">
+          <Link to="/forgot-password" className="link link-hover">
             Forgot your password?
           </Link>
         </p>

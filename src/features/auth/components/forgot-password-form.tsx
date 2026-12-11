@@ -10,6 +10,7 @@ import { useForm } from '@tanstack/react-form'
 import { authClient } from '../client/auth-client'
 import { emailSchema, forgotPasswordSchema } from '../client/auth-schema'
 import { firstErrorMessage } from './form-utils'
+import { Mail } from 'lucide-react'
 import { TextField } from './text-field'
 
 interface ForgotPasswordFormProps {
@@ -20,13 +21,21 @@ export function ForgotPasswordForm({ onRequested }: ForgotPasswordFormProps) {
   const form = useForm({
     defaultValues: { email: '' },
     validators: { onSubmit: forgotPasswordSchema },
+    // See login-form: a click during in-flight blur validation must still
+    // submit instead of hitting TanStack's silent `canSubmit` gate.
+    canSubmitWhenInvalid: true,
     onSubmit: async ({ value }) => {
       // The response is intentionally ignored — known and unknown addresses
-      // behave identically (AC1.6).
-      await authClient.requestPasswordReset({
-        email: value.email,
-        redirectTo: '/reset-password',
-      })
+      // behave identically (AC1.6) — and a thrown fetch (network drop) gets
+      // the same treatment: the confirmation screen never reveals anything.
+      try {
+        await authClient.requestPasswordReset({
+          email: value.email,
+          redirectTo: '/reset-password',
+        })
+      } catch {
+        // Swallowed on purpose — see the comment above.
+      }
       onRequested()
     },
   })
@@ -48,6 +57,7 @@ export function ForgotPasswordForm({ onRequested }: ForgotPasswordFormProps) {
             label="Email"
             type="email"
             autoComplete="email"
+            icon={Mail}
             value={field.state.value}
             onValueChange={(value) => field.setValue(value)}
             onBlur={field.handleBlur}
@@ -58,8 +68,8 @@ export function ForgotPasswordForm({ onRequested }: ForgotPasswordFormProps) {
 
       <button
         type="submit"
-        className="btn btn-primary w-full"
-        disabled={!form.state.canSubmit || form.state.isSubmitting}
+        className="btn btn-primary h-11 w-full rounded-lg font-semibold shadow-lg shadow-primary/25"
+        disabled={form.state.isSubmitting}
       >
         {form.state.isSubmitting && (
           <span className="loading loading-spinner" aria-hidden="true" />

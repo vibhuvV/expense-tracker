@@ -38,7 +38,7 @@ export function GoogleButton({ callbackURL }: { callbackURL: string }) {
   return (
     <button
       type="button"
-      className="btn btn-outline w-full"
+      className="btn btn-outline h-11 w-full rounded-lg font-medium"
       disabled={pending}
       onClick={() => {
         setPending(true)

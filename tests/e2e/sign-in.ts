@@ -12,7 +12,8 @@ const MAX_ATTEMPTS = 4
  */
 export async function signIn(page: Page, email: string, password: string) {
   await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
+  // `exact` keeps the new show/hide toggle ("Show password") out of the match.
+  await page.getByLabel('Password', { exact: true }).fill(password)
 
   const submit = async () => {
     const [response] = await Promise.all([
