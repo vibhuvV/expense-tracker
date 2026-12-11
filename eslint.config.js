@@ -168,6 +168,18 @@ export default [
   },
 
   {
+    // The ADR-0013 connection-substitution seam requires `vi.mock(...)` to be
+    // the FIRST statement of every server test file that binds the app's
+    // repositories to the per-process schema (vitest hoists the mock above
+    // the imports; the mocked module must never load). `import/first`
+    // conflicts with that ordering by design.
+    files: ['tests/server/**/*.{ts,tsx}'],
+    rules: {
+      'import/first': 'off',
+    },
+  },
+
+  {
     // Services are framework-free (ADR-0013): no React, no TanStack Start.
     // Pattern-restricted now; the rule activates as features appear.
     files: ['src/features/*/server/service.ts'],

@@ -3,22 +3,15 @@
  * PostgreSQL, the expense_tracker_test database only, a schema unique to this
  * process, and a safe truncate.
  */
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { beforeAll, expect, test } from 'vitest'
 
-import {
-  closePool,
-  pool,
-  schemaName,
-  setupTestDb,
-  truncateAll,
-} from '../helpers/db'
+// The harness pool stays OPEN for the whole fork (allowExitOnIdle + one
+// shared process): closing it here would poison every file scheduled after
+// this one, and file order is not guaranteed in filtered runs (ADR-0013).
+import { pool, schemaName, setupTestDb, truncateAll } from '../helpers/db'
 
 beforeAll(async () => {
   await setupTestDb()
-})
-
-afterAll(async () => {
-  await closePool()
 })
 
 test('the harness runs against the test database, in this process schema', async () => {

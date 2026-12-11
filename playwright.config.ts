@@ -68,6 +68,9 @@ export default defineConfig({
     env: {
       DATABASE_URL: TEST_DB_URL,
       APP_ORIGIN: 'http://localhost:3100',
+      // Pin the auth URL so a developer's .env BETTER_AUTH_URL cannot leak
+      // into the reset email's redirect target during E2E runs.
+      BETTER_AUTH_URL: 'http://localhost:3100',
       // The `file` mail provider (src/server/mailer.ts) so the
       // verification-email test can assert on the outbox below; path is
       // inside the gitignored test-results/ dir.

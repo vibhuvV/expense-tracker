@@ -4,7 +4,7 @@ import { Target } from 'lucide-react'
 import { EmptyState } from '../../components/empty-state'
 import { PageHeader } from '../../components/page-header'
 
-export const Route = createFileRoute('/_app/goals')({ component: GoalsPage })
+export const Route = createFileRoute('/_authed/goals')({ component: GoalsPage })
 
 function GoalsPage() {
   return (

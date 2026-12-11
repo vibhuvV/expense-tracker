@@ -4,7 +4,7 @@ import { ChartLine } from 'lucide-react'
 import { EmptyState } from '../../components/empty-state'
 import { PageHeader } from '../../components/page-header'
 
-export const Route = createFileRoute('/_app/net-worth')({
+export const Route = createFileRoute('/_authed/net-worth')({
   component: NetWorthPage,
 })
 

@@ -7,6 +7,13 @@
  */
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
+// Loads the developer's .env into process.env (BETTER_AUTH_SECRET et al)
+// BEFORE the first `vite build`: the preview child inherits this environment,
+// and src/lib/env.ts inside the child refuses to boot without the secret.
+// Without this import, whether .env is loaded depends on which sibling file
+// ran first in the shared fork (ADR-0013: no import-order fragility).
+import '../../src/lib/env'
+
 import { startTestServer, type TestServer } from '../helpers/http'
 
 let server: TestServer | undefined
@@ -60,6 +67,13 @@ test('a cross-site POST to the serverFn endpoint is rejected by CSRF (not 200)',
   // function resolution happens — the request must never reach the handler.
   expect(response.status).toBe(403)
   expect(await response.text()).toBe('Forbidden')
+  // The rejection is a real middleware response: it still carries the global
+  // security headers (src/start.ts applies them around CSRF) and sets no
+  // session state.
+  expect(response.headers.get('content-type')).toContain('text/plain')
+  expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+  expect(response.headers.get('x-frame-options')).toBe('DENY')
+  expect(response.headers.get('set-cookie')).toBeNull()
 })
 
 test('the same POST with a same-origin Origin is not CSRF-rejected', async () => {
@@ -72,8 +86,17 @@ test('the same POST with a same-origin Origin is not CSRF-rejected', async () =>
     body: JSON.stringify({}),
   })
   // Contrasts with the cross-site case above: the middleware lets same-origin
-  // requests through to the function pipeline (which currently 500s on the
-  // Phase 0 fixture — see the open issue in the phase summary; once function
-  // resolution lands this becomes the 200 happy path).
-  expect(response.status).not.toBe(403)
+  // requests through to the function pipeline. BACKLOG #23: the server-function
+  // registry is empty in nitro production builds, so resolution itself fails
+  // and the wire error surfaces as HTTP 200 + a JSON error body — assert the
+  // BODY, not the status. What matters here is the CSRF dimension only: the
+  // failure code must be a function-pipeline error, never a CSRF rejection
+  // (once #23 is fixed this call becomes `code: "UNAUTHORIZED"` — the
+  // cookie-less call hits sessionMiddleware, the 401 shape proven in
+  // auth.http.test.ts).
+  const body = (await response.json()) as { code?: string; pong?: string }
+  expect(body.code).toEqual(expect.any(String))
+  expect(['FORBIDDEN', 'CSRF']).not.toContain(body.code)
+  // The handler must not have executed either — no selftest echo in the body.
+  expect(body.pong).toBeUndefined()
 })

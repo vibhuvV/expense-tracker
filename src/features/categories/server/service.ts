@@ -127,34 +127,38 @@ export async function createCategory(
   }
 }
 
-const SEED_ROWS: NewCategory[] = defaultCategories.map((seed) => ({
-  id: crypto.randomUUID(),
-  name: seed.name,
-  kind: seed.kind,
-  icon: seed.icon,
-  color: seed.color,
-  isFixed: seed.isFixed,
-  isArchived: false,
-  isSeed: true,
-  sortOrder: seed.sortOrder,
-}))
-
 /**
  * Seeds the 18 default categories for a new account (AC1.9) in ONE
  * transaction, idempotent (`on conflict do nothing`) so a retried hook can
  * never fail sign-up. Called from databaseHooks.user.create.after — keep the
  * import in src/server/auth.ts pointed at this function only.
+ *
+ * Rows are built INSIDE the call (fresh UUIDs per sign-up): module-level rows
+ * would carry fixed ids, and `on conflict do nothing` would then silently
+ * seed zero rows for every account after the first per process (the failing
+ * test that proved it lives in categories.server.test.ts).
  */
 export async function seedUserDefaults(
   userId: string,
   tx?: DbExecutor,
 ): Promise<void> {
   const scope: Scope = { userId }
+  const rows: NewCategory[] = defaultCategories.map((seed) => ({
+    id: crypto.randomUUID(),
+    name: seed.name,
+    kind: seed.kind,
+    icon: seed.icon,
+    color: seed.color,
+    isFixed: seed.isFixed,
+    isArchived: false,
+    isSeed: true,
+    sortOrder: seed.sortOrder,
+  }))
   if (tx) {
-    await repo.insertMany(scope, SEED_ROWS, tx, { onConflictDoNothing: true })
+    await repo.insertMany(scope, rows, tx, { onConflictDoNothing: true })
     return
   }
   await repo.inTransaction((trx) =>
-    repo.insertMany(scope, SEED_ROWS, trx, { onConflictDoNothing: true }),
+    repo.insertMany(scope, rows, trx, { onConflictDoNothing: true }),
   )
 }

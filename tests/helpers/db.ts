@@ -19,6 +19,9 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import pg from 'pg'
 
+// The schema barrel only (never src/db/client — ADR-0013): importing it adds
+// no cycle, because src/db/schema imports nothing from the client module.
+import * as schema from '../../src/db/schema'
 import { env } from '../../src/lib/env'
 
 /** Swaps the database name in a postgres URL (used to derive the test URL). */
@@ -41,10 +44,14 @@ if (!/^[a-z_][a-z0-9_]*$/.test(schemaName)) {
   throw new Error(`Unsafe schema name generated: ${schemaName}`)
 }
 
-/** The ONLY pool server tests may use; every connection lands in our schema. */
+/** The ONLY pool server tests may use; every connection lands in our schema.
+ *  `allowExitOnIdle` unrefs idle clients so the shared fork (isolate: false)
+ *  can exit with the pool still open — file order must never decide who
+ *  closes it (closing it from a file killed every file scheduled later). */
 export const pool = new pg.Pool({
   connectionString: testDatabaseUrl,
   max: 5,
+  allowExitOnIdle: true,
   // Startup-packet option instead of a pool `connect` hook: the server applies
   // search_path before the first query, so there is no checkout race. The
   // schema name is validated above and can only be a plain identifier.
@@ -55,6 +62,26 @@ pool.on('error', (error) => {
   // Without this handler an idle-client error crashes the test process.
   throw new Error(`Test database pool error: ${error.message}`)
 })
+
+// Connection-substitution seam (ADR-0013 amendment, task 1.7): server tests
+// mock src/db/client with `{ pool, db }` bound to THIS module, so the mocked
+// module never loads — and its INT8→number parser (ADR-0005 money rule) with
+// it. Install the identical parser here; identical because both must throw
+// instead of silently losing precision above 2^53 (BACKLOG #25).
+pg.types.setTypeParser(pg.types.builtins.INT8, (value: string) => {
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`bigint value outside the safe integer range: ${value}`)
+  }
+  return parsed
+})
+
+/**
+ * The Drizzle instance repositories see when a test mocks src/db/client:
+ * same query engine, real SQL, this process's schema. Exported alongside
+ * `pool` so the vi.mock factory can return `{ pool, db: testDb }`.
+ */
+export const testDb = drizzle(pool, { schema })
 
 let setupPromise: Promise<void> | undefined
 
@@ -100,7 +127,12 @@ export async function truncateAll(): Promise<void> {
   await pool.query(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`)
 }
 
-/** Close the pool; call once in afterAll of the last server test file. */
+/**
+ * Close the pool. OPTIONAL since `allowExitOnIdle`: the fork now exits
+ * naturally with the pool open, so test files must NOT race each other to
+ * close it (a closed pool poisons every file scheduled afterwards). Kept for
+ * explicit teardown in unusual harnesses only.
+ */
 export async function closePool(): Promise<void> {
   await pool.end()
 }

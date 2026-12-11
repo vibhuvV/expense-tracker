@@ -4,7 +4,7 @@ import { Repeat } from 'lucide-react'
 import { EmptyState } from '../../components/empty-state'
 import { PageHeader } from '../../components/page-header'
 
-export const Route = createFileRoute('/_app/recurring')({
+export const Route = createFileRoute('/_authed/recurring')({
   component: RecurringPage,
 })
 
