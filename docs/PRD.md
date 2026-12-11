@@ -3,6 +3,10 @@
 Status: approved v1 (2026-12-11). Companion documents: [Architecture](ARCHITECTURE.md),
 [Implementation plan](IMPLEMENTATION_PLAN.md), [Decisions](DECISIONS/README.md).
 
+**Amended 2026-12 (owner-directed, iteration 1):** the calendar is a real month grid with day totals,
+a day sheet and the 30-day list below it (AC6.1–AC6.6); Settings gains a date display format
+(AC17.1).
+
 ## 1. Goals
 
 | # | Goal |
@@ -110,11 +114,12 @@ sign in with Google · keep a public deployment closed to strangers.
 
 ### F6 Upcoming bills calendar
 
-- **AC6.1** A chronological "next 30 days" list and a month grid: title, amount, category colour, due date, days until due.
-- **AC6.2** Bills due today are marked "Posts today".
-- **AC6.3** A period total is shown. Only active rules appear; end dates are respected.
+- **AC6.1** A month grid for the selected month (`?month=`, default the current month): each day shows per-currency income and expense totals — posted transactions plus recurring projections. Below the grid, a chronological "next 30 days" list with its period total: title, amount, category colour, due date, days until due.
+- **AC6.2** Bills due today are marked "Posts today", in the grid and the list.
+- **AC6.3** Only active rules project; end dates are respected. Each occurrence counts exactly once: once the ledger has posted, the day counts the transaction itself and never also the projection — a generated transaction later moved to Trash still counts as posted, not as a projection. Totals are grouped per currency, never summed across.
 - **AC6.4** Selecting a bill opens its rule.
-- **AC6.5** With no active rules the page shows an explainer and a "Create a rule" action.
+- **AC6.5** With no rules at all, a slim explainer banner with a "Create a rule" action sits above the grid.
+- **AC6.6** Clicking a day opens a day sheet: posted transactions first (income before expense; generated ones carry a "Recurring" badge), then projected entries labelled "Upcoming", with the day's per-currency totals.
 
 ### F7 Dashboard and insights
 
@@ -189,7 +194,7 @@ sign in with Google · keep a public deployment closed to strangers.
 
 ### F17 Settings
 
-- **AC17.1** Profile name, timezone (IANA list, default Asia/Kolkata), and default currency shown as INR with a note that more currencies come later.
+- **AC17.1** Profile name, timezone (IANA list, default Asia/Kolkata), and default currency shown as INR with a note that more currencies come later — plus a date display format (default `DD MMM YYYY`; alternatives `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`) chosen from a live-previewed select. Every calendar day in the app renders in the chosen style.
 - **AC17.2** Theme: light, dark or system, persisted.
 - **AC17.3** Change password and sign out everywhere.
 
