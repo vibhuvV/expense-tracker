@@ -28,6 +28,7 @@ import { Route as AuthedSettingsCategoriesRouteImport } from './routes/_authed/s
 import { Route as AuthedTransactionsIndexRouteImport } from './routes/_authed/transactions/index'
 import { Route as AuthedTransactionsTrashRouteImport } from './routes/_authed/transactions/trash'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiCronRecurringRouteImport } from './routes/api/cron/recurring'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -124,6 +125,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCronRecurringRoute = ApiCronRecurringRouteImport.update({
+  id: '/api/cron/recurring',
+  path: '/api/cron/recurring',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -143,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/recurring': typeof ApiCronRecurringRoute
   '/transactions/': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -163,6 +170,7 @@ export interface FileRoutesByTo {
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/recurring': typeof ApiCronRecurringRoute
   '/transactions': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRoutesById {
@@ -185,6 +193,7 @@ export interface FileRoutesById {
   '/_authed/settings_/categories': typeof AuthedSettingsCategoriesRoute
   '/_authed/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/recurring': typeof ApiCronRecurringRoute
   '/_authed/transactions/': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRouteTypes {
@@ -207,6 +216,7 @@ export interface FileRouteTypes {
     | '/settings/categories'
     | '/transactions/trash'
     | '/api/auth/$'
+    | '/api/cron/recurring'
     | '/transactions/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
     | '/settings/categories'
     | '/transactions/trash'
     | '/api/auth/$'
+    | '/api/cron/recurring'
     | '/transactions'
   id:
     | '__root__'
@@ -248,6 +259,7 @@ export interface FileRouteTypes {
     | '/_authed/settings_/categories'
     | '/_authed/transactions/trash'
     | '/api/auth/$'
+    | '/api/cron/recurring'
     | '/_authed/transactions/'
   fileRoutesById: FileRoutesById
 }
@@ -262,6 +274,7 @@ export interface RootRouteChildren {
   ApiConfigRoute: typeof ApiConfigRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiCronRecurringRoute: typeof ApiCronRecurringRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -399,6 +412,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/recurring': {
+      id: '/api/cron/recurring'
+      path: '/api/cron/recurring'
+      fullPath: '/api/cron/recurring'
+      preLoaderRoute: typeof ApiCronRecurringRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -440,6 +460,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiConfigRoute: ApiConfigRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiCronRecurringRoute: ApiCronRecurringRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

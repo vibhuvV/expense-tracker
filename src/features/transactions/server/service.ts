@@ -14,6 +14,7 @@ import { isIsoDate, monthRange } from '../../../lib/dates'
 import { AppError } from '../../../lib/errors'
 import { MAX_AMOUNT_MINOR } from '../../../lib/money'
 import { getCategory } from '../../categories/server/service'
+import { clearTransactionLink } from '../../recurring/server/service'
 import {
   createTransactionInput,
   listQuery,
@@ -459,6 +460,11 @@ export async function restoreTransaction(
  * No new revision row: revision_action has no purge action, and the existing
  * delete revision remains as the audit trail (revision rows are never
  * cascaded, so history outlives the purge).
+ *
+ * A GENERATED transaction purges too (ADR-0007): the ledger link is cleared
+ * first, in the SAME transaction, so the RESTRICT foreign key cannot fail
+ * (finding 1) — but the ledger ROW remains, so the occurrence is never
+ * regenerated. Manual rows have no link to clear.
  */
 export async function purgeTransaction(
   scope: Scope,
@@ -473,6 +479,9 @@ export async function purgeTransaction(
         'CONFLICT',
         'Move the transaction to Trash before deleting it permanently.',
       )
+    }
+    if (existing.recurringOccurrenceId !== null) {
+      await clearTransactionLink(scope, id, tx)
     }
     if (!(await repo.deleteById(scope, id, tx))) {
       throw new AppError('NOT_FOUND', 'Transaction not found.')

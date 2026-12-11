@@ -20,6 +20,8 @@ import type { Scope } from '../../src/db/owned'
 import { db } from '../../src/db/client'
 import {
   entityRevisions,
+  recurringOccurrences,
+  recurringRules,
   tags as tagsTable,
   transactionTags,
   transactions as transactionsTable,
@@ -42,6 +44,7 @@ import {
   softDeleteTransaction,
   updateTransaction,
 } from '../../src/features/transactions/server/service'
+import { materializeForUser } from '../../src/features/recurring/server/materialize'
 import { AppError } from '../../src/lib/errors'
 import { setupTestDb, truncateAll } from '../helpers/db'
 
@@ -416,6 +419,67 @@ describe('soft delete, restore and purge (AC3.4, AC3.5)', () => {
 
     const gone = await appErrorOf(purgeTransaction(scopeA, { id: live.id }))
     expect(gone).toMatchObject({ code: 'NOT_FOUND', status: 404 })
+  })
+
+  test('purging a GENERATED transaction clears its ledger link, keeps the occurrence and never regenerates (ADR-0007, finding 1)', async () => {
+    // A monthly rule whose first occurrence (2026-06-10) is past due.
+    const ruleId = (
+      await db
+        .insert(recurringRules)
+        .values({
+          id: crypto.randomUUID(),
+          userId: userA,
+          kind: 'expense',
+          title: 'Rent',
+          amountMinor: 2_400_000,
+          currency: 'INR',
+          categoryId: expenseA,
+          frequency: 'monthly',
+          startDate: '2026-06-10',
+          generateFromDate: '2026-06-10',
+          status: 'active',
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .returning({ id: recurringRules.id })
+    )[0]?.id
+    if (!ruleId) throw new Error('rule insert returned no row')
+
+    const materialised = await materializeForUser(scopeA, NOW)
+    expect(materialised.transactionsCreated).toBe(1)
+    const [generated] = await db
+      .select({ id: transactionsTable.id })
+      .from(transactionsTable)
+      .where(eq(transactionsTable.recurringRuleId, ruleId))
+    if (!generated) throw new Error('materialiser created no transaction')
+
+    // Before the fix this purge died on the RESTRICT foreign key (23503 → 500).
+    await softDeleteTransaction(scopeA, { id: generated.id }, DELETED_AT)
+    expect(await purgeTransaction(scopeA, { id: generated.id })).toEqual({
+      id: generated.id,
+    })
+
+    // The ledger row REMAINS with a cleared link — history is interpretable
+    // and the occurrence is never regenerated (ADR-0007).
+    const occurrences = await db
+      .select()
+      .from(recurringOccurrences)
+      .where(eq(recurringOccurrences.ruleId, ruleId))
+    expect(occurrences).toHaveLength(1)
+    expect(occurrences[0]?.dueDate).toBe('2026-06-10')
+    expect(occurrences[0]?.transactionId).toBeNull()
+
+    // A later run posts only the NEXT occurrence (2026-07-10), not a new 06-10.
+    const nextDay = await materializeForUser(
+      scopeA,
+      new Date('2026-07-15T10:30:00.000Z'),
+    )
+    expect(nextDay.transactionsCreated).toBe(1)
+    const dates = await db
+      .select({ date: transactionsTable.date })
+      .from(transactionsTable)
+      .where(eq(transactionsTable.recurringRuleId, ruleId))
+    expect(dates.map((row) => row.date)).toEqual(['2026-07-10'])
   })
 
   test('trash pagination walks pages with the cursor', async () => {
@@ -1003,6 +1067,29 @@ describe('filters: year ends, escaping, trash exclusion (AC3.8)', () => {
 
   test('recurring:true/false split on recurring_rule_id (the Phase 4 contract)', async () => {
     const manual = await addTx(scopeA, { amount: '10' })
+    // The composite FK (4.2) requires a REAL rule row the user owns.
+    const ruleId = (
+      await db
+        .insert(recurringRules)
+        .values({
+          id: crypto.randomUUID(),
+          userId: userA,
+          kind: 'expense',
+          title: 'Gym',
+          amountMinor: 2_400_000,
+          currency: 'INR',
+          categoryId: expenseA,
+          frequency: 'monthly',
+          startDate: '2026-06-10',
+          generateFromDate: '2026-06-10',
+          status: 'active',
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .returning({ id: recurringRules.id })
+    )[0]?.id
+    if (!ruleId)
+      throw new Error('recurring fixture rule insert returned no row')
     const [generatedRow] = await db
       .insert(transactionsTable)
       .values({
@@ -1013,7 +1100,7 @@ describe('filters: year ends, escaping, trash exclusion (AC3.8)', () => {
         currency: 'INR',
         date: '2026-06-09',
         categoryId: expenseA,
-        recurringRuleId: 'rule-placeholder',
+        recurringRuleId: ruleId,
         createdAt: NOW,
         updatedAt: NOW,
       })

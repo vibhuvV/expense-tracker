@@ -23,7 +23,8 @@
     "check": "pnpm typecheck && pnpm lint && vitest run --project unit --project server",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node src/db/migrate.ts",
-    "db:seed": "node --import ./src/db/seed-loader.mjs src/db/seed.ts"
+    "db:seed": "node --import ./src/db/seed-loader.mjs src/db/seed.ts",
+    "recurring:run": "node --import ./src/db/seed-loader.mjs src/db/recurring-run.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs,cjs}": [
