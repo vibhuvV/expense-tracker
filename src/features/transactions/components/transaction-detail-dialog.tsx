@@ -172,7 +172,7 @@ export function TransactionDetailDialog({
         >
           Transaction details
         </h2>
-        <header className="flex items-start justify-between gap-3">
+        <header className="mt-3 flex items-start justify-between gap-3">
           <div>
             <p className="text-xl font-semibold">
               <Money
@@ -203,7 +203,7 @@ export function TransactionDetailDialog({
           </button>
         </header>
 
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
+        <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4">
           <Field label="Date">
             <dd className="text-sm tabular-nums">
               {formatDay(transaction.date)}
@@ -235,13 +235,13 @@ export function TransactionDetailDialog({
             </dd>
           </Field>
         </dl>
-        <p className="mt-3 text-xs text-base-content/60 tabular-nums">
+        <p className="mt-4 text-xs text-base-content/60 tabular-nums">
           Recorded {formatTimestamp(transaction.createdAt, USER_TIME_ZONE)} ·
           last changed {formatTimestamp(transaction.updatedAt, USER_TIME_ZONE)}
         </p>
 
         <section
-          className="mt-5 border-t border-base-300 pt-4"
+          className="mt-6 border-t border-base-300 pt-5"
           aria-label="History"
         >
           <h3 className="text-sm font-semibold">History</h3>
@@ -267,9 +267,12 @@ export function TransactionDetailDialog({
             </div>
           )}
           {revisions.data && (
-            <ol className="mt-2 space-y-3">
+            <ol className="mt-3 space-y-4">
               {revisions.data.map((revision) => (
-                <li key={revision.id} className="text-sm">
+                <li
+                  key={revision.id}
+                  className="border-l-2 border-base-300 pl-3 text-sm"
+                >
                   <p className="flex flex-wrap items-center gap-2">
                     <span
                       className={`badge badge-sm ${ACTION_BADGES[revision.action]}`}
@@ -280,7 +283,7 @@ export function TransactionDetailDialog({
                       {formatTimestamp(revision.createdAt, USER_TIME_ZONE)}
                     </span>
                   </p>
-                  <p className="mt-0.5 text-xs text-base-content/70 break-words">
+                  <p className="mt-1.5 text-xs leading-relaxed text-base-content/80 break-words">
                     {describeRevision(revision, transaction)}
                   </p>
                 </li>
@@ -289,7 +292,7 @@ export function TransactionDetailDialog({
           )}
         </section>
 
-        <div className="modal-action mt-0 flex-wrap">
+        <div className="modal-action mt-6 flex-wrap">
           <ConfirmDialog
             trigger={
               <button

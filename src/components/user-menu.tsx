@@ -75,7 +75,7 @@ export function UserMenu() {
         <div
           role="menu"
           aria-label="Account"
-          className="absolute top-full right-0 z-40 mt-1 w-56 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
+          className="absolute bottom-full right-0 z-40 mb-1 w-56 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
         >
           <div className="border-b border-base-300 px-3 py-2">
             <p className="truncate text-sm font-medium">{session.user.name}</p>

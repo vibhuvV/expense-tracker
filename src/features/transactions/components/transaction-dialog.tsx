@@ -384,7 +384,7 @@ export const TransactionDialog = forwardRef<
                         <div className="relative">
                           <span
                             aria-hidden="true"
-                            className="absolute top-1/2 left-3 -translate-y-1/2 text-sm text-base-content/60"
+                            className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-sm text-base-content/60"
                           >
                             ₹
                           </span>
@@ -559,7 +559,7 @@ export const TransactionDialog = forwardRef<
                       setTagDraft('')
                     }
                     return (
-                      <div className="space-y-1">
+                      <div className="space-y-2">
                         <label
                           htmlFor={`${id}-tags`}
                           className="block text-sm font-medium"
@@ -568,7 +568,7 @@ export const TransactionDialog = forwardRef<
                         </label>
                         {field.state.value.length > 0 && (
                           <ul
-                            className="flex flex-wrap gap-1"
+                            className="flex flex-wrap gap-1.5"
                             aria-label="Tags on this transaction"
                           >
                             {field.state.value.map((tag, index) => (
@@ -622,11 +622,12 @@ export const TransactionDialog = forwardRef<
                           onKeyDown={(event) => {
                             if (event.key !== 'Enter') return
                             if (tagDraft.trim() === '') return
-                            // Enter with pending text adds the tag and saves
-                            // (AC4.2: Enter submits when the form is valid).
+                            // Enter commits the pending tag INSTEAD of
+                            // submitting the form (that is what the save
+                            // button is for) — the standard tag-composer
+                            // behaviour.
                             event.preventDefault()
                             commit()
-                            void form.handleSubmit()
                           }}
                         />
                         <datalist id={`${id}-tag-options`}>
