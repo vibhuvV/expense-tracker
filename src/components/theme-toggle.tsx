@@ -14,13 +14,22 @@ const OPTIONS: ReadonlyArray<{
   { value: 'system', label: 'System', icon: Monitor },
 ]
 
-/** Three-way theme switch (light / dark / system) as a segmented control.
- * The visual theme itself lives on <html data-theme>; this only records the choice. */
+/**
+ * Three-way theme switch (light / dark / system). Icon-only buttons in an
+ * even grid: visible text labels overflow the 240 px sidebar footer, and the
+ * accessible name (aria-label) plus the title tooltip carry the meaning. The
+ * visual theme itself lives on <html data-theme>; this only records the
+ * choice.
+ */
 export function ThemeToggle() {
   const { preference, setTheme } = useTheme()
 
   return (
-    <div className="join" role="group" aria-label="Theme">
+    <div
+      className="grid w-full grid-cols-3 gap-1"
+      role="group"
+      aria-label="Theme"
+    >
       {OPTIONS.map(({ value, label, icon: Icon }) => {
         const active = preference === value
         return (
@@ -29,11 +38,11 @@ export function ThemeToggle() {
             type="button"
             onClick={() => setTheme(value)}
             aria-pressed={active}
-            title={label}
-            className={`btn btn-sm join-item ${active ? 'btn-primary' : 'btn-ghost'}`}
+            aria-label={`${label} theme`}
+            title={`${label} theme`}
+            className={`btn btn-sm ${active ? 'btn-primary' : 'btn-ghost'}`}
           >
             <Icon aria-hidden="true" className="size-4" />
-            <span className="text-xs">{label}</span>
           </button>
         )
       })}
