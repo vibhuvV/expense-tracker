@@ -124,6 +124,8 @@ export async function materializeForUser(
   if (!runState) throw new AppError('NOT_FOUND', 'User not found.')
 
   const today = todayIn(runState.timeZone || DEFAULT_TIME_ZONE, now)
+  // NULL (cleared by a rule create/resume/schedule-edit — see repo
+  // clearRunStamp) is NOT today: it reads as "not run" and re-runs.
   if (runState.lastRunOn === today) {
     return {
       rulesProcessed: 0,

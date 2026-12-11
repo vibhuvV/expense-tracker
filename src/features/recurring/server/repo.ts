@@ -191,6 +191,28 @@ export async function stampLastRun(scope: Scope, day: string): Promise<void> {
 }
 
 /**
+ * Clears the user's day stamp (ADR-0008): called whenever a rule mutation
+ * CHANGES what is due today — a rule created or resumed with today's first
+ * occurrence, or a schedule edit (frequency / start_date / end_date) that
+ * can create, move or end today's run. Without this, the freshness hook
+ * would short-circuit on this morning's stamp and the new occurrence would
+ * only post TOMORROW (AC5.2/AC5.5). Runs inside the mutation's write
+ * transaction; NULL reads as "not run today" in materializeForUser, so the
+ * user's next request re-runs the materialiser, and the ledger's unique
+ * (rule_id, due_date) keeps the extra run from duplicating anything.
+ */
+export async function clearRunStamp(
+  scope: Scope,
+  tx: TransactionWrite,
+): Promise<void> {
+  await tx
+    .update(users)
+    .set({ lastRecurringRunOn: null })
+    // The scope IS the user row (see getUserRunState).
+    .where(eq(users.id, scope.userId))
+}
+
+/**
  * The ONE deliberate cross-user read in the feature (ADR-0008): the cron
  * route and `pnpm recurring:run` need the set of users that have active
  * rules. Returns bare ids — no PII — and every materialise it feeds runs

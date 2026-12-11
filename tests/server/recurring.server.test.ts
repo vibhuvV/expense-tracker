@@ -465,6 +465,82 @@ describe('rule window (AC5.5, AC5.7)', () => {
   })
 })
 
+describe('day stamp reset on rule-set changes (AC5.2, AC5.5, ADR-0008)', () => {
+  async function setStamp(day: string) {
+    await db
+      .update(users)
+      .set({ lastRecurringRunOn: day })
+      .where(eq(users.id, userA))
+  }
+
+  async function stampOf(): Promise<string | null> {
+    const [row] = await db
+      .select({ stamp: users.lastRecurringRunOn })
+      .from(users)
+      .where(eq(users.id, userA))
+    return row?.stamp ?? null
+  }
+
+  test('createRule starting today clears the stamp, posts on the next run, and stays idempotent', async () => {
+    await setStamp(TODAY) // the user's first request of the day already ran
+    const dto = await createRuleFixture(scopeA) // monthly, anchored on the 15th
+    expect(await stampOf()).toBeNull()
+
+    // The very next request (same `now`) posts today's occurrence (AC5.2).
+    const run = await materializeForUser(scopeA, NOW)
+    expect(run).toMatchObject({ skipped: false, transactionsCreated: 1 })
+    expect((await ruleTransactions(dto.id)).map((r) => r.date)).toEqual([TODAY])
+
+    // A further same-day run is skipped; the ledger stays at one row.
+    const again = await materializeForUser(scopeA, NOW)
+    expect(again).toMatchObject({ skipped: true, transactionsCreated: 0 })
+    expect(await ruleLedger(dto.id)).toHaveLength(1)
+  })
+
+  test('resumeRule clears the stamp; the resumed rule posts today', async () => {
+    const dto = await createRuleFixture(scopeA)
+    await pauseRule(scopeA, { id: dto.id }, NOW)
+    await setStamp(TODAY)
+    await resumeRule(scopeA, { id: dto.id }, NOW)
+    expect(await stampOf()).toBeNull()
+
+    const run = await materializeForUser(scopeA, NOW)
+    expect(run).toMatchObject({ transactionsCreated: 1 })
+    expect((await ruleTransactions(dto.id)).map((r) => r.date)).toEqual([TODAY])
+    expect(await ruleLedger(dto.id)).toHaveLength(1)
+  })
+
+  test('amount-only update keeps the stamp; frequency and endDate edits clear it', async () => {
+    // Amount edits cannot create or move occurrences: the stamp stays.
+    const amountOnly = await createRuleFixture(scopeA, {
+      title: 'AmountOnly',
+      startDate: '2026-09-01',
+    })
+    await setStamp(TODAY)
+    await updateRule(scopeA, { id: amountOnly.id, amountMinor: 9_999_999 }, NOW)
+    expect(await stampOf()).toBe(TODAY)
+
+    // A frequency edit can move today's occurrence: the stamp clears.
+    const scheduleEdit = await createRuleFixture(scopeA, {
+      title: 'ScheduleEdit',
+      startDate: '2026-09-01',
+    })
+    await setStamp(TODAY)
+    await updateRule(scopeA, { id: scheduleEdit.id, frequency: 'weekly' }, NOW)
+    expect(await stampOf()).toBeNull()
+
+    // An endDate edit can end a run early: the stamp clears too.
+    const ending = await createRuleFixture(scopeA, {
+      title: 'Ending',
+      startDate: '2026-09-01',
+      endDate: '2026-12-31',
+    })
+    await setStamp(TODAY)
+    await updateRule(scopeA, { id: ending.id, endDate: '2026-09-15' }, NOW)
+    expect(await stampOf()).toBeNull()
+  })
+})
+
 describe('soft-deleted generated transaction (AC5.6, ADR-0007)', () => {
   test('is not regenerated; its ledger row remains', async () => {
     const ruleId = await insertRule(scopeA, expenseA, {

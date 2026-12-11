@@ -332,6 +332,10 @@ export async function createRule(
       },
       tx,
     )
+    // AC5.2/ADR-0008: a rule starting today must post on the user's NEXT
+    // request, so the freshness hook may not short-circuit on this
+    // morning's stamp — clear it (NULL = not run) inside this transaction.
+    await repo.clearRunStamp(scope, tx)
     return toDtoWithCount(
       scope,
       requireRule(await repo.findRuleWithCategoryById(scope, row.id, tx)),
@@ -462,6 +466,17 @@ export async function updateRule(
       },
       tx,
     )
+    // A schedule edit (frequency / start_date / end_date) can create, move
+    // or end TODAY's occurrence; amount/category/title/notes edits cannot.
+    // Clear the day stamp only for schedule changes so the user's next
+    // request re-runs the materialiser today (AC5.2/AC5.5, ADR-0008).
+    if (
+      changes.frequency !== undefined ||
+      changes.startDate !== undefined ||
+      changes.endDate !== undefined
+    ) {
+      await repo.clearRunStamp(scope, tx)
+    }
     return toDtoWithCount(
       scope,
       requireRule(await repo.findRuleWithCategoryById(scope, data.id, tx)),
@@ -570,6 +585,10 @@ export async function resumeRule(
       },
       tx,
     )
+    // AC5.5/ADR-0008: resuming can make TODAY the first due date again —
+    // clear the day stamp so the freshness hook re-runs the materialiser
+    // on the user's next request instead of waiting for tomorrow.
+    await repo.clearRunStamp(scope, tx)
     return toDtoWithCount(
       scope,
       requireRule(await repo.findRuleWithCategoryById(scope, id, tx)),
