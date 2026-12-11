@@ -267,7 +267,7 @@ export function TransactionDetailDialog({
             </div>
           )}
           {revisions.data && (
-            <ol className="mt-3 space-y-4">
+            <ol className="mt-3 max-h-64 space-y-4 overflow-y-auto pr-1">
               {revisions.data.map((revision) => (
                 <li
                   key={revision.id}
