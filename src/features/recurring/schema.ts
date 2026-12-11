@@ -318,3 +318,87 @@ export const upcomingBillsDto = z.object({
   }),
 })
 export type UpcomingBills = z.infer<typeof upcomingBillsDto>
+
+/* --------------------------------------------------------------------- *
+ * Calendar read model (owner-directed calendar redesign, Architecture
+ * §8): per-day income/expense totals for a month and the full entry list
+ * for one day. Real transactions ALWAYS count (past and future-dated);
+ * recurring projections follow the ledger-truth rule (ADR-0007):
+ * - day > today  → project;
+ * - day === today → project only while the ledger has no POSTED
+ *   transaction for (rule, due_date);
+ * - day < today → never project (a generated transaction whose row was
+ *   later trashed stays "posted" — no projection is resurrected).
+ * --------------------------------------------------------------------- */
+
+/**
+ * One day cell of the calendar month. ONLY days with at least one
+ * transaction or projected occurrence appear (same omission rule as the
+ * upcoming monthGrid) — the FE renders empty cells without data.
+ */
+export const calendarMonthDayDto = z.object({
+  date: isoDate,
+  income: z.array(currencyTotalDto),
+  expense: z.array(currencyTotalDto),
+})
+export type CalendarMonthDay = z.infer<typeof calendarMonthDayDto>
+
+export const calendarMonthDto = z.object({
+  month: monthInput,
+  days: z.array(calendarMonthDayDto),
+})
+export type CalendarMonth = z.infer<typeof calendarMonthDto>
+
+export const calendarEntrySourceSchema = z.enum(['transaction', 'projected'])
+export type CalendarEntrySource = z.infer<typeof calendarEntrySourceSchema>
+
+/** One entry in the day detail: a posted transaction or a projection. */
+export const calendarEntryDto = z.object({
+  source: calendarEntrySourceSchema,
+  kind: recurringKindSchema,
+  amountMinor: safeAmount,
+  currency: z.string().length(3),
+  /** Notes, falling back to the category name (mirrors the txn list). */
+  title: z.string(),
+  categoryId: z.string(),
+  categoryName: z.string(),
+  categoryColor: z.string(),
+  categoryIcon: z.string(),
+  /** The recurring badge: rule id when recurring, else null. */
+  recurringRuleId: z.string().nullable(),
+  /** Set only for posted generated transactions; projections have none. */
+  recurringOccurrenceId: z.string().nullable(),
+  /** The transaction row id; projections have no row yet, so it is absent. */
+  id: z.string().optional(),
+})
+export type CalendarEntry = z.infer<typeof calendarEntryDto>
+
+export const calendarDayDto = z.object({
+  date: isoDate,
+  entries: z.array(calendarEntryDto),
+})
+export type CalendarDay = z.infer<typeof calendarDayDto>
+
+/** Service input: the read model needs the caller's server-derived today. */
+export const calendarMonthQuery = z.strictObject({
+  month: monthInput,
+  today: dateInput,
+})
+export type CalendarMonthQuery = z.infer<typeof calendarMonthQuery>
+
+export const calendarDayQuery = z.strictObject({
+  date: dateInput,
+  today: dateInput,
+})
+export type CalendarDayQuery = z.infer<typeof calendarDayQuery>
+
+/** What the CLIENT may send: month/date only; "today" stays server-side. */
+export const calendarMonthFilters = z.strictObject({
+  month: monthInput.optional(),
+})
+export type CalendarMonthFilters = z.infer<typeof calendarMonthFilters>
+
+export const calendarDayFilters = z.strictObject({
+  date: dateInput,
+})
+export type CalendarDayFilters = z.infer<typeof calendarDayFilters>

@@ -4,12 +4,11 @@ import {
   useQueries,
   useQueryClient,
 } from '@tanstack/react-query'
-import { ArrowLeftRight, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { MonthNav } from '../../../components/month-nav'
-import { EmptyState } from '../../../components/empty-state'
 import { PageHeader } from '../../../components/page-header'
 import { SkeletonList } from '../../../components/loading-skeleton'
 import { useFlash } from '../../../hooks/use-flash'
@@ -38,6 +37,7 @@ import {
 } from './transaction-dialog'
 import { TransactionDetailDialog } from './transaction-detail-dialog'
 import { TransactionList } from './transaction-list'
+import { TransactionsEmptyState } from './transactions-empty-state'
 
 const KIND_TABS = [
   { value: undefined, label: 'All' },
@@ -253,18 +253,13 @@ export function TransactionsPage({
       )}
 
       {query.data && items.length === 0 && (
-        <EmptyState
-          icon={ArrowLeftRight}
-          title="No transactions yet"
-          body="Add your first expense to start tracking where your money goes."
-          action={
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={openCreate}
-            >
-              Add your first expense
-            </button>
+        <TransactionsEmptyState
+          kind={kind}
+          month={month}
+          onAdd={(filtered) =>
+            dialog.current?.openCreate(
+              filtered ? { kind: filtered } : undefined,
+            )
           }
         />
       )}

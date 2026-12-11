@@ -6,7 +6,17 @@
  * `listUserIdsWithActiveRules` below. Business rules live in materialize.ts
  * and service.ts.
  */
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from 'drizzle-orm'
 import type { ExtractTablesWithRelations } from 'drizzle-orm'
 import type {
   NodePgDatabase,
@@ -105,6 +115,39 @@ export interface NewOccurrenceValues {
   dueDate: string
   amountMinor: number
   currency: string
+}
+
+/**
+ * The POSTED occurrences in a half-open due-date range: ledger rows whose
+ * transaction_id is set (ADR-0007). This is the calendar's dedupe set — an
+ * occurrence with a posted transaction must never ALSO appear as a
+ * projection. Deliberately no join to transactions: the ledger row is the
+ * truth, so a transaction that was later trashed keeps its occurrence
+ * "posted" and the calendar never resurrects it as a projection.
+ */
+export async function listPostedOccurrences(
+  scope: Scope,
+  filters: { start: string; endExclusive: string },
+): Promise<Array<{ ruleId: string; dueDate: string }>> {
+  return db
+    .select({
+      ruleId: recurringOccurrences.ruleId,
+      dueDate: recurringOccurrences.dueDate,
+    })
+    .from(recurringOccurrences)
+    .where(
+      ownedFilter(
+        recurringOccurrences,
+        scope,
+        isNotNull(recurringOccurrences.transactionId),
+        gte(recurringOccurrences.dueDate, filters.start),
+        lt(recurringOccurrences.dueDate, filters.endExclusive),
+      ),
+    )
+    .orderBy(
+      asc(recurringOccurrences.ruleId),
+      asc(recurringOccurrences.dueDate),
+    )
 }
 
 /**

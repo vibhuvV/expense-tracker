@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { Modal } from './modal'
+
 interface ConfirmDialogProps {
   /** Any focusable element (typically a button). Clicking it opens the dialog. */
   trigger: ReactNode
@@ -20,10 +22,11 @@ const FOCUSABLE =
   'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
 /**
- * Confirmation modal built on the native <dialog> element (daisyUI `modal`), so the
- * browser provides the focus trap and Escape-to-close. On close — Escape, backdrop
- * or cancel — focus returns to the trigger. `destructive` renders the confirm button
- * in the theme's error colour.
+ * Confirmation modal built on the shared Modal primitive (native <dialog>,
+ * so the browser provides the focus trap and Escape-to-close). On close —
+ * Escape, backdrop or cancel — focus returns to the trigger. `destructive`
+ * renders the confirm button in the theme's error colour. A failed
+ * confirmation reports inside the body and keeps the dialog open.
  */
 export function ConfirmDialog({
   trigger,
@@ -84,31 +87,23 @@ export function ConfirmDialog({
   return (
     <div ref={wrapperRef} className="inline-block" onClick={handleWrapperClick}>
       {trigger}
-      <dialog
-        ref={dialogRef}
-        className="modal"
-        aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-body`}
+      <Modal
+        dialogRef={dialogRef}
+        title={title}
+        titleId={`${id}-title`}
+        describedById={`${id}-body`}
+        boxClassName="max-w-sm"
         onClose={returnFocusToTrigger}
-      >
-        <div className="modal-box max-w-sm">
-          <h2 id={`${id}-title`} className="text-lg font-semibold">
-            {title}
-          </h2>
-          <p id={`${id}-body`} className="mt-2 text-sm text-base-content/70">
-            {body}
-          </p>
-          {message && (
-            <p role="alert" className="mt-2 text-sm text-error">
-              {message}
-            </p>
-          )}
-          <div className="mt-6 flex justify-end gap-2">
-            <form method="dialog">
-              <button className="btn btn-ghost" disabled={pending}>
-                {cancelLabel}
-              </button>
-            </form>
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={pending}
+              onClick={close}
+            >
+              {cancelLabel}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -125,12 +120,18 @@ export function ConfirmDialog({
               ) : null}
               {confirmLabel}
             </button>
-          </div>
-        </div>
-        <form method="dialog" className="modal-backdrop">
-          <button aria-label="Close dialog">close</button>
-        </form>
-      </dialog>
+          </>
+        }
+      >
+        <p id={`${id}-body`} className="text-sm text-base-content/70">
+          {body}
+        </p>
+        {message && (
+          <p role="alert" className="field-msg-fade mt-2 text-sm text-error">
+            {message}
+          </p>
+        )}
+      </Modal>
     </div>
   )
 }

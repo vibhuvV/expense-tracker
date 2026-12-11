@@ -9,6 +9,7 @@ import {
   formatTimestamp,
   USER_TIME_ZONE,
 } from '../../../components/format'
+import { Modal } from '../../../components/modal'
 import { Money } from '../../../components/money'
 import { getCategoryIcon } from '../../categories/client/appearance'
 import { formatMoney } from '../../../lib/money'
@@ -163,140 +164,13 @@ export function TransactionDetailDialog({
   })
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="modal modal-bottom sm:modal-middle"
-      aria-labelledby={`transaction-detail-title-${transaction.id}`}
+    <Modal
+      dialogRef={dialogRef}
+      title="Transaction details"
+      className="modal-bottom sm:modal-middle"
       onClose={close}
-    >
-      <div className="modal-box">
-        <h2
-          id={`transaction-detail-title-${transaction.id}`}
-          className="text-lg font-semibold"
-        >
-          Transaction details
-        </h2>
-        <header className="mt-3 flex items-start justify-between gap-3">
-          <div>
-            <p className="text-xl font-semibold">
-              <Money
-                value={formatMoney(
-                  transaction.amountMinor,
-                  transaction.currency,
-                )}
-              />
-            </p>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5">
-              <span className="badge badge-outline badge-sm capitalize">
-                {transaction.kind}
-              </span>
-              {transaction.isRecurring && (
-                <span className="badge badge-secondary badge-sm">
-                  Recurring
-                </span>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-square btn-ghost btn-sm"
-            aria-label="Close details"
-            onClick={close}
-          >
-            ×
-          </button>
-        </header>
-
-        <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4">
-          <Field label="Date">
-            <dd className="text-sm tabular-nums">
-              {formatDay(transaction.date)}
-            </dd>
-          </Field>
-          <Field label="Category">
-            <dd>
-              <CategoryChip category={transaction.category} />
-            </dd>
-          </Field>
-          <Field label="Tags">
-            <dd className="flex flex-wrap gap-1">
-              {transaction.tags.length === 0 ? (
-                <span className="text-sm text-base-content/60">None</span>
-              ) : (
-                transaction.tags.map((tag) => (
-                  <span key={tag} className="badge badge-ghost badge-sm">
-                    {tag}
-                  </span>
-                ))
-              )}
-            </dd>
-          </Field>
-          <Field label="Notes">
-            <dd className="text-sm whitespace-pre-wrap">
-              {transaction.notes ?? (
-                <span className="text-base-content/60">None</span>
-              )}
-            </dd>
-          </Field>
-        </dl>
-        <p className="mt-4 text-xs text-base-content/60 tabular-nums">
-          Recorded {formatTimestamp(transaction.createdAt, USER_TIME_ZONE)} ·
-          last changed {formatTimestamp(transaction.updatedAt, USER_TIME_ZONE)}
-        </p>
-
-        <section
-          className="mt-6 border-t border-base-300 pt-5"
-          aria-label="History"
-        >
-          <h3 className="text-sm font-semibold">History</h3>
-          {revisions.isPending && (
-            <div role="status" className="mt-2 space-y-2" aria-live="polite">
-              <span className="sr-only">Loading history…</span>
-              <div className="skeleton h-4 w-2/3" />
-              <div className="skeleton h-4 w-1/2" />
-            </div>
-          )}
-          {revisions.isError && (
-            <div className="mt-2 flex items-center justify-between gap-2 text-sm">
-              <p role="alert" className="text-error">
-                {revisions.error.message}
-              </p>
-              <button
-                type="button"
-                className="btn btn-xs"
-                onClick={() => void revisions.refetch()}
-              >
-                Try again
-              </button>
-            </div>
-          )}
-          {revisions.data && (
-            <ol className="mt-3 max-h-64 space-y-4 overflow-y-auto pr-1">
-              {revisions.data.map((revision) => (
-                <li
-                  key={revision.id}
-                  className="border-l-2 border-base-300 pl-3 text-sm"
-                >
-                  <p className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`badge badge-sm ${ACTION_BADGES[revision.action]}`}
-                    >
-                      {ACTION_LABELS[revision.action]}
-                    </span>
-                    <span className="text-xs text-base-content/60 tabular-nums">
-                      {formatTimestamp(revision.createdAt, USER_TIME_ZONE)}
-                    </span>
-                  </p>
-                  <p className="mt-1.5 text-xs leading-relaxed text-base-content/80 break-words">
-                    {describeRevision(revision, transaction)}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-
-        <div className="modal-action mt-6 flex-wrap">
+      footer={
+        <>
           {onMakeRecurring && (
             <button
               type="button"
@@ -331,8 +205,115 @@ export function TransactionDetailDialog({
           >
             Edit
           </button>
+        </>
+      }
+    >
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xl font-semibold">
+            <Money
+              value={formatMoney(transaction.amountMinor, transaction.currency)}
+            />
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <span className="badge badge-outline badge-sm capitalize">
+              {transaction.kind}
+            </span>
+            {transaction.isRecurring && (
+              <span className="badge badge-secondary badge-sm">Recurring</span>
+            )}
+          </div>
         </div>
-      </div>
-    </dialog>
+      </header>
+
+      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4">
+        <Field label="Date">
+          <dd className="text-sm tabular-nums">
+            {formatDay(transaction.date)}
+          </dd>
+        </Field>
+        <Field label="Category">
+          <dd>
+            <CategoryChip category={transaction.category} />
+          </dd>
+        </Field>
+        <Field label="Tags">
+          <dd className="flex flex-wrap gap-1">
+            {transaction.tags.length === 0 ? (
+              <span className="text-sm text-base-content/60">None</span>
+            ) : (
+              transaction.tags.map((tag) => (
+                <span key={tag} className="badge badge-ghost badge-sm">
+                  {tag}
+                </span>
+              ))
+            )}
+          </dd>
+        </Field>
+        <Field label="Notes">
+          <dd className="text-sm whitespace-pre-wrap">
+            {transaction.notes ?? (
+              <span className="text-base-content/60">None</span>
+            )}
+          </dd>
+        </Field>
+      </dl>
+      <p className="mt-4 text-xs text-base-content/60 tabular-nums">
+        Recorded {formatTimestamp(transaction.createdAt, USER_TIME_ZONE)} · last
+        changed {formatTimestamp(transaction.updatedAt, USER_TIME_ZONE)}
+      </p>
+
+      <section
+        className="mt-6 border-t border-base-300 pt-5"
+        aria-label="History"
+      >
+        <h3 className="text-sm font-semibold">History</h3>
+        {revisions.isPending && (
+          <div role="status" className="mt-2 space-y-2" aria-live="polite">
+            <span className="sr-only">Loading history…</span>
+            <div className="skeleton h-4 w-2/3" />
+            <div className="skeleton h-4 w-1/2" />
+          </div>
+        )}
+        {revisions.isError && (
+          <div className="mt-2 flex items-center justify-between gap-2 text-sm">
+            <p role="alert" className="text-error">
+              {revisions.error.message}
+            </p>
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={() => void revisions.refetch()}
+            >
+              Try again
+            </button>
+          </div>
+        )}
+        {revisions.data && (
+          <ol className="mt-3 max-h-64 space-y-4 overflow-y-auto pr-1">
+            {revisions.data.map((revision) => (
+              <li
+                key={revision.id}
+                className="border-l-2 border-base-300 pl-3 text-sm"
+              >
+                <p className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`badge badge-sm ${ACTION_BADGES[revision.action]}`}
+                  >
+                    {ACTION_LABELS[revision.action]}
+                  </span>
+                  <span className="text-xs text-base-content/60 tabular-nums">
+                    {formatTimestamp(revision.createdAt, USER_TIME_ZONE)}
+                  </span>
+                </p>
+                <p className="mt-1.5 text-xs leading-relaxed text-base-content/80 break-words">
+                  {describeRevision(revision, transaction)}
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </Modal>
   )
 }

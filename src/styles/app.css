@@ -94,11 +94,11 @@
 }
 
 /*
- * Auth screens: three tiny entrance animations. `auth-rise` slides the card
- * in, `auth-pop` scales the status badge in, `auth-fade` eases field messages
- * in; all use `both` fill so elements start invisible and end settled.
- * Reduced-motion users get the static end state immediately — no motion, no
- * flash.
+ * Auth screens: two tiny entrance animations. `auth-rise` slides the card
+ * in and `auth-pop` scales the status badge in; both use `both` fill so
+ * elements start invisible and end settled. Reduced-motion users get the
+ * static end state immediately — no motion, no flash. (Field messages have
+ * their app-wide class below, not an auth-scoped one.)
  */
 @keyframes auth-rise {
   from {
@@ -134,11 +134,13 @@
 }
 
 /*
- * Field messages (hints and validation errors) live in a slot that always
+ * Field messages (hints and validation errors) ease in app-wide via the
+ * domain-neutral `.field-msg-fade`: every input's message slot always
  * reserves its line height, so showing or clearing one never shifts the
- * layout — the text itself just fades in.
+ * layout — the text itself just fades in. The auth screens' alert rows
+ * predate the rename and still use `.auth-fade`; it is the same animation.
  */
-@keyframes auth-fade {
+@keyframes field-msg-fade {
   from {
     opacity: 0;
     transform: translateY(-2px);
@@ -149,14 +151,16 @@
   }
 }
 
+.field-msg-fade,
 .auth-fade {
-  animation: auth-fade 0.16s ease-out both;
+  animation: field-msg-fade 0.16s ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .auth-rise,
   .auth-pop,
-  .auth-fade {
+  .auth-fade,
+  .field-msg-fade {
     animation: none;
   }
 }

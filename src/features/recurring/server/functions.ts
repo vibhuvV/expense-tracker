@@ -15,6 +15,8 @@ import { createServerFn } from '@tanstack/react-start'
 import { todayIn } from '../../../lib/dates'
 import { runProtected, sessionMiddleware } from '../../../server/server-fn'
 import {
+  calendarDayFilters,
+  calendarMonthFilters,
   draftFromTransactionInput,
   ruleFilters,
   ruleIdInput,
@@ -33,6 +35,10 @@ import {
   resumeRule as resumeRuleService,
   updateRule as updateRuleService,
 } from './service'
+import {
+  calendarDay as calendarDayModel,
+  calendarMonth as calendarMonthModel,
+} from './queries'
 import { upcomingBills } from './upcoming'
 import { recurringValidator } from './validation'
 
@@ -80,6 +86,37 @@ export const getUpcomingBills = createServerFn({ method: 'GET' })
     runProtected(context.requestId, () =>
       upcomingBills(context.scope, {
         ...data,
+        today: appToday(context.timeZone),
+      }),
+    ),
+  )
+
+/**
+ * Calendar read models (owner-directed redesign): the month's per-day
+ * totals and one day's entries. Reads, so GET; the browser sends only the
+ * month/date — "today" is injected here in the user's zone (ADR-0006) and
+ * month defaults to it, exactly like the upcoming projection.
+ */
+export const calendarMonth = createServerFn({ method: 'GET' })
+  .middleware([sessionMiddleware])
+  .validator(recurringValidator(calendarMonthFilters))
+  .handler(({ data, context }) => {
+    const today = appToday(context.timeZone)
+    return runProtected(context.requestId, () =>
+      calendarMonthModel(context.scope, {
+        month: data.month ?? today.slice(0, 7),
+        today,
+      }),
+    )
+  })
+
+export const calendarDay = createServerFn({ method: 'GET' })
+  .middleware([sessionMiddleware])
+  .validator(recurringValidator(calendarDayFilters))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      calendarDayModel(context.scope, {
+        date: data.date,
         today: appToday(context.timeZone),
       }),
     ),

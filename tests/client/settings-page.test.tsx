@@ -10,17 +10,21 @@ import type {
 
 afterEach(cleanup)
 
-function renderSettings(
-  profile = {
+function renderSettings(profile?: Partial<ProfileDto>) {
+  const saved: ProfileDto = {
+    id: 'u1',
     name: 'Ada Lovelace',
     email: 'ada@example.com',
     timeZone: 'Asia/Kolkata',
-  },
-) {
+    // The profile contract gained a display format (concurrent 4.6 work);
+    // these tests do not exercise it, so a valid fixed value suffices.
+    dateFormat: 'YYYY-MM-DD',
+    ...profile,
+  }
   const onSave = vi
     .fn<(input: UpdateProfileInput) => Promise<ProfileDto>>()
-    .mockResolvedValue({ id: 'u1', ...profile })
-  render(<SettingsPage profile={profile} onSave={onSave} />)
+    .mockResolvedValue(saved)
+  render(<SettingsPage profile={saved} onSave={onSave} />)
   return { onSave }
 }
 

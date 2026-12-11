@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Tag } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { ArrowDown, ArrowLeft, ArrowUp, Tag } from 'lucide-react'
 import { useId, useRef } from 'react'
 
 import { ConfirmDialog } from '../../../components/confirm-dialog'
@@ -42,6 +43,15 @@ export function CategoriesPage({
 
   return (
     <>
+      {/* This page is reached from Settings (settings_.categories route);
+          a quiet back link above the header keeps the way back visible. */}
+      <Link
+        to="/settings"
+        className="mb-2 inline-flex w-fit items-center gap-1 text-sm text-base-content/60 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      >
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        Back to settings
+      </Link>
       <PageHeader
         title="Categories"
         description="Organize your expenses and income."

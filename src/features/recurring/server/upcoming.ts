@@ -36,7 +36,7 @@ function windowEnd(today: string): string {
 }
 
 /** Every due date of the schedule in [from, to] clipped by an end date. */
-function clippedOccurrences(
+export function clippedOccurrences(
   schedule: Schedule,
   from: string,
   to: string,
@@ -48,7 +48,7 @@ function clippedOccurrences(
 }
 
 /** Per-currency totals; never sums across currencies (ADR-0005). */
-function totalsByCurrency(
+export function totalsByCurrency(
   entries: Array<{ currency: string; amountMinor: number }>,
 ): CurrencyTotal[] {
   const totals = new Map<string, CurrencyTotal>()
@@ -69,7 +69,7 @@ function totalsByCurrency(
 }
 
 /** Code-unit comparisons keep the sort deterministic across runtimes. */
-function byTitleThenId(
+export function byTitleThenId(
   a: { title: string; ruleId: string },
   b: { title: string; ruleId: string },
 ): number {
