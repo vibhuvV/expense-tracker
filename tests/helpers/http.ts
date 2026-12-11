@@ -76,7 +76,11 @@ function buildOnce(): Promise<void> {
   buildPromise ??= (async () => {
     // NODE_ENV=production for the build (see run()) — the same env the preview
     // child gets, so the emitted bundle matches the served one.
-    const build = run(['build'], { ...process.env, NODE_ENV: 'production' })
+    const build = run(['build'], {
+      ...process.env,
+      NODE_ENV: 'production',
+      TEST_SERVER_FN_IDS: 'true',
+    })
     const buildExit = await new Promise<number | null>((resolve, reject) => {
       build.once('exit', resolve)
       build.once('error', reject)

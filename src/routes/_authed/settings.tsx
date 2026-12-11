@@ -1,7 +1,6 @@
-import { createFileRoute } from '@tanstack/react-router'
-import { Settings } from 'lucide-react'
+import { Link, createFileRoute } from '@tanstack/react-router'
+import { Tag } from 'lucide-react'
 
-import { EmptyState } from '../../components/empty-state'
 import { PageHeader } from '../../components/page-header'
 
 export const Route = createFileRoute('/_authed/settings')({
@@ -15,11 +14,22 @@ function SettingsPage() {
         title="Settings"
         description="Preferences for your account."
       />
-      <EmptyState
-        icon={Settings}
-        title="Nothing to configure yet"
-        body="Sign-in arrives in Phase 1 and category management in Phase 2."
-      />
+      <nav aria-label="Settings">
+        <Link
+          to="/settings/categories"
+          className="card w-full max-w-md border border-base-300 bg-base-200/40 hover:bg-base-200"
+        >
+          <div className="card-body gap-1 p-4">
+            <h2 className="card-title text-base">
+              <Tag aria-hidden="true" className="size-4" />
+              Categories
+            </h2>
+            <p className="text-sm text-base-content/70">
+              Manage expense and income categories.
+            </p>
+          </div>
+        </Link>
+      </nav>
     </>
   )
 }

@@ -3,24 +3,25 @@
  * translation. Framework-free (ADR-0013) — the server functions and the auth
  * seed hook are the only callers.
  *
- * Uniqueness (AC2.2) is checked case-insensitively per (user, kind) here for
- * a friendly message, and again by the `categories_user_kind_lower_name_unique`
- * index, which also decides concurrent writes — a 23505 from the insert is
- * translated to the same CONFLICT error.
+ * PostgreSQL decides name equivalence (AC2.2) so the service and database
+ * never disagree about how to fold case.
  */
-import { z } from 'zod'
-
 import type { Scope } from '../../../db/owned'
 import { AppError } from '../../../lib/errors'
 import { defaultCategories } from '../defaults'
 import {
+  categoryIdInput,
   createCategoryInput,
+  listQuery,
+  reorderCategoriesInput,
+  updateCategoryInput,
   type CategoryDto,
-  type CreateCategoryInput,
-  type ListQuery,
+  type CategoryIdInput,
+  type CategoryKind,
 } from '../schema'
 import * as repo from './repo'
-import type { CategoryRow, DbExecutor, NewCategory } from './repo'
+import type { CategoryRow, CategoryTransaction, NewCategory } from './repo'
+import { parseCategoryInput } from './validation'
 
 function toDto(row: CategoryRow): CategoryDto {
   return {
@@ -38,47 +39,54 @@ function toDto(row: CategoryRow): CategoryDto {
   }
 }
 
-/** Validated input only — a raw ZodError becomes a form-friendly AppError. */
-function parseCreateInput(input: unknown): CreateCategoryInput {
-  const result = createCategoryInput.safeParse(input)
-  if (result.success) return result.data
-  const { fieldErrors } = z.flattenError(result.error)
-  const first: Record<string, string> = {}
-  for (const [field, messages] of Object.entries(fieldErrors)) {
-    const message = (messages as string[] | undefined)?.[0]
-    if (message) first[field] = message
-  }
-  throw new AppError('VALIDATION', 'Please check the category details.', {
-    fieldErrors: first,
-  })
-}
-
-function duplicateMessage(kind: string, name: string): string {
-  return `You already have a ${kind} category named “${name}”.`
-}
-
 /**
  * Drizzle wraps driver errors, so the PostgreSQL code sits on the error or
- * somewhere along its `cause` chain. 23505 = unique_violation.
+ * somewhere along its `cause` chain. Match the name index specifically.
  */
-function isUniqueViolation(error: unknown): boolean {
+function isNameConflict(error: unknown): boolean {
   let current: unknown = error
   while (current instanceof Error) {
-    if ((current as { code?: string }).code === '23505') return true
+    const { code, constraint } = current as {
+      code?: string
+      constraint?: string
+    }
+    if (
+      code === '23505' &&
+      constraint === 'categories_user_kind_lower_name_unique'
+    ) {
+      return true
+    }
     current = current.cause
   }
   return false
 }
 
+async function withUniqueName<TResult>(
+  kind: CategoryKind,
+  name: string,
+  write: () => Promise<TResult>,
+): Promise<TResult> {
+  try {
+    return await write()
+  } catch (error) {
+    if (!isNameConflict(error)) throw error
+    const message = `You already have an ${kind} category named “${name}”.`
+    throw new AppError('CONFLICT', message, { fieldErrors: { name: message } })
+  }
+}
+
+function requireCategory(row: CategoryRow | undefined): CategoryRow {
+  if (!row) throw new AppError('NOT_FOUND', 'Category not found.')
+  return row
+}
+
 /** The user's categories; archived hidden unless includeArchived. */
 export async function listCategories(
   scope: Scope,
-  query: ListQuery,
+  input: unknown,
 ): Promise<CategoryDto[]> {
-  const rows = await repo.listByUser(scope, {
-    kind: query.kind,
-    includeArchived: query.includeArchived,
-  })
+  const query = parseCategoryInput(listQuery, input)
+  const rows = await repo.listByUser(scope, query)
   return rows.map(toDto)
 }
 
@@ -88,26 +96,13 @@ export async function createCategory(
   input: unknown,
   now: Date,
 ): Promise<CategoryDto> {
-  const data = parseCreateInput(input)
-  const color = data.color.toLowerCase()
-
-  const existing = await repo.listByUser(scope, {
-    kind: data.kind,
-    includeArchived: true,
-  })
-  const duplicate = existing.some(
-    (row) => row.name.toLowerCase() === data.name.toLowerCase(),
-  )
-  if (duplicate) {
-    throw new AppError('CONFLICT', duplicateMessage(data.kind, data.name))
-  }
-
+  const data = parseCategoryInput(createCategoryInput, input)
   const values: NewCategory = {
     id: crypto.randomUUID(),
     name: data.name,
     kind: data.kind,
     icon: data.icon,
-    color,
+    color: data.color,
     isFixed: data.isFixed,
     isArchived: false,
     isSeed: false,
@@ -115,16 +110,141 @@ export async function createCategory(
     createdAt: now,
     updatedAt: now,
   }
-  try {
-    const row = await repo.insert(scope, values)
-    return toDto(row)
-  } catch (error) {
-    // A concurrent create raced us past the pre-check; the index decides.
-    if (isUniqueViolation(error)) {
-      throw new AppError('CONFLICT', duplicateMessage(data.kind, data.name))
+  return withUniqueName(data.kind, data.name, () =>
+    repo.inWriteTransaction(scope, async (tx) => {
+      const row = await repo.insert(scope, values, tx)
+      return toDto(row)
+    }),
+  )
+}
+
+export async function updateCategory(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<CategoryDto> {
+  const { id, name, icon, color, isFixed } = parseCategoryInput(
+    updateCategoryInput,
+    input,
+  )
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const existing = requireCategory(await repo.lockById(scope, id, tx))
+    const row = await withUniqueName(existing.kind, name ?? existing.name, () =>
+      repo.updateById(
+        scope,
+        id,
+        {
+          name,
+          icon,
+          color,
+          isFixed,
+          updatedAt: now,
+        },
+        tx,
+      ),
+    )
+    return toDto(requireCategory(row))
+  })
+}
+
+async function setArchived(
+  scope: Scope,
+  input: unknown,
+  isArchived: boolean,
+  now: Date,
+): Promise<CategoryDto> {
+  const { id } = parseCategoryInput(categoryIdInput, input)
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const row = requireCategory(await repo.lockById(scope, id, tx))
+    if (row.isArchived === isArchived) return toDto(row)
+    if (isArchived) {
+      const { activeRecurringRules, activeBudgets } =
+        await repo.countReferences(scope, id, tx)
+      if (activeRecurringRules > 0 || activeBudgets > 0) {
+        throw new AppError(
+          'CONFLICT',
+          `This category is used by ${activeRecurringRules} active recurring rule(s) and ${activeBudgets} active budget(s). Update them before archiving.`,
+        )
+      }
     }
-    throw error
-  }
+    const updated = await repo.updateById(
+      scope,
+      id,
+      { isArchived, updatedAt: now },
+      tx,
+    )
+    return toDto(requireCategory(updated))
+  })
+}
+
+export function archiveCategory(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<CategoryDto> {
+  return setArchived(scope, input, true, now)
+}
+
+export function unarchiveCategory(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<CategoryDto> {
+  return setArchived(scope, input, false, now)
+}
+
+export async function deleteCategory(
+  scope: Scope,
+  input: unknown,
+): Promise<CategoryIdInput> {
+  const { id } = parseCategoryInput(categoryIdInput, input)
+  return repo.inWriteTransaction(scope, async (tx) => {
+    // A parent row lock also blocks concurrent FK checks when dependent
+    // tables land, so the reference guard and delete share one transaction.
+    requireCategory(await repo.lockById(scope, id, tx))
+    const { transactions, recurringRules, budgets } =
+      await repo.countReferences(scope, id, tx)
+    if (transactions > 0 || recurringRules > 0 || budgets > 0) {
+      throw new AppError(
+        'CONFLICT',
+        `This category is used by ${transactions} transaction(s) (including trash), ${recurringRules} recurring rule(s), and ${budgets} budget(s). Remove those references before deleting.`,
+      )
+    }
+    if (!(await repo.deleteById(scope, id, tx))) {
+      throw new AppError('NOT_FOUND', 'Category not found.')
+    }
+    return { id }
+  })
+}
+
+export async function reorderCategories(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<CategoryDto[]> {
+  const { kind, ids, expectedIds } = parseCategoryInput(
+    reorderCategoriesInput,
+    input,
+  )
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const filters = { kind, includeArchived: true }
+    const rows = await repo.listByUser(scope, filters, tx)
+    const existing = new Map(rows.map((row) => [row.id, row]))
+    for (const id of ids) requireCategory(existing.get(id))
+    if (
+      ids.length !== rows.length ||
+      expectedIds.length !== rows.length ||
+      rows.some((row, index) => row.id !== expectedIds[index])
+    ) {
+      throw new AppError(
+        'CONFLICT',
+        'The category list has changed. Refresh it and try again.',
+      )
+    }
+    if (ids.length === 0) return []
+    await repo.persistOrder(scope, kind, ids, now, tx)
+    return (await repo.listByUser(scope, filters, tx)).map(toDto)
+  })
 }
 
 /**
@@ -140,7 +260,7 @@ export async function createCategory(
  */
 export async function seedUserDefaults(
   userId: string,
-  tx?: DbExecutor,
+  tx?: CategoryTransaction,
 ): Promise<void> {
   const scope: Scope = { userId }
   const rows: NewCategory[] = defaultCategories.map((seed) => ({
@@ -154,11 +274,9 @@ export async function seedUserDefaults(
     isSeed: true,
     sortOrder: seed.sortOrder,
   }))
-  if (tx) {
-    await repo.insertMany(scope, rows, tx, { onConflictDoNothing: true })
-    return
-  }
-  await repo.inTransaction((trx) =>
-    repo.insertMany(scope, rows, trx, { onConflictDoNothing: true }),
+  await repo.inWriteTransaction(
+    scope,
+    (trx) => repo.insertMany(scope, rows, trx, { onConflictDoNothing: true }),
+    tx,
   )
 }

@@ -9,31 +9,107 @@
  * `runProtected`. Business logic lives in service.ts; this file holds none.
  */
 import { createServerFn } from '@tanstack/react-start'
-import { zodValidator } from '@tanstack/zod-adapter'
 
 import { runProtected, sessionMiddleware } from '../../../server/server-fn'
-import { createCategoryInput, listQuery } from '../schema'
 import {
+  categoryIdInput,
+  createCategoryInput,
+  listQuery,
+  reorderCategoriesInput,
+  updateCategoryInput,
+} from '../schema'
+import {
+  archiveCategory as archiveCategoryService,
   createCategory as createCategoryService,
+  deleteCategory as deleteCategoryService,
   listCategories as listCategoriesService,
+  reorderCategories as reorderCategoriesService,
+  unarchiveCategory as unarchiveCategoryService,
+  updateCategory as updateCategoryService,
 } from './service'
+import { categoryValidator, unwrapCategoryInput } from './validation'
 
 /** Reads are safe to cache-bust per request; the middleware sends no-store. */
 export const listCategories = createServerFn({ method: 'GET' })
   .middleware([sessionMiddleware])
-  .validator(zodValidator(listQuery))
+  .validator(categoryValidator(listQuery))
   .handler(({ data, context }) =>
     runProtected(context.requestId, () =>
-      listCategoriesService(context.scope, data),
+      listCategoriesService(context.scope, unwrapCategoryInput(data)),
     ),
   )
 
 /** Mutations are always POST (Architecture §7). */
 export const createCategory = createServerFn({ method: 'POST' })
   .middleware([sessionMiddleware])
-  .validator(zodValidator(createCategoryInput))
+  .validator(categoryValidator(createCategoryInput))
   .handler(({ data, context }) =>
     runProtected(context.requestId, () =>
-      createCategoryService(context.scope, data, new Date()),
+      createCategoryService(
+        context.scope,
+        unwrapCategoryInput(data),
+        new Date(),
+      ),
+    ),
+  )
+
+export const updateCategory = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(categoryValidator(updateCategoryInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      updateCategoryService(
+        context.scope,
+        unwrapCategoryInput(data),
+        new Date(),
+      ),
+    ),
+  )
+
+export const archiveCategory = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(categoryValidator(categoryIdInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      archiveCategoryService(
+        context.scope,
+        unwrapCategoryInput(data),
+        new Date(),
+      ),
+    ),
+  )
+
+export const unarchiveCategory = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(categoryValidator(categoryIdInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      unarchiveCategoryService(
+        context.scope,
+        unwrapCategoryInput(data),
+        new Date(),
+      ),
+    ),
+  )
+
+export const deleteCategory = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(categoryValidator(categoryIdInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      deleteCategoryService(context.scope, unwrapCategoryInput(data)),
+    ),
+  )
+
+export const reorderCategories = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(categoryValidator(reorderCategoriesInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      reorderCategoriesService(
+        context.scope,
+        unwrapCategoryInput(data),
+        new Date(),
+      ),
     ),
   )

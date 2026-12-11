@@ -138,14 +138,7 @@ export default [
     // shared sessionMiddleware) — Architecture §7 / ADR-0004. The Start
     // compiler transforms only literal chains, so no factory may wrap them.
     files: ['src/**/*.{ts,tsx}'],
-    ignores: [
-      'src/server/**',
-      'src/features/*/server/functions.ts',
-      // The CSRF probe fixture (tests/server/http.test.ts target): a literal
-      // chain with a pinned endpoint id, recommended for removal in 1.7
-      // (BACKLOG #23 note) — exempted here until then.
-      'src/routes/api/selftest.ts',
-    ],
+    ignores: ['src/server/**', 'src/features/*/server/functions.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

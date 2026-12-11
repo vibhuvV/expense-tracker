@@ -18,11 +18,14 @@ const config = defineConfig({
     tailwindcss(),
     tanstackStart({
       serverFns: {
-        // Stable endpoint id for the Phase 0 test fixture (see
-        // src/routes/api/selftest.ts) so tests never depend on the
-        // compiler's hash scheme. Other functions keep the default hash.
-        generateFunctionId: ({ filename }) =>
-          filename.endsWith('selftest.ts') ? 'selftest' : undefined,
+        // The HTTP suite calls the real category mutation from a preview
+        // build. Keep its URL predictable there without pinning production IDs.
+        generateFunctionId: ({ filename, functionName }) =>
+          process.env.TEST_SERVER_FN_IDS === 'true' &&
+          filename.endsWith('/categories/server/functions.ts') &&
+          functionName === 'createCategory_createServerFn_handler'
+            ? 'test-create-category'
+            : undefined,
       },
     }),
     viteReact(),

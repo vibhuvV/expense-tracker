@@ -4,7 +4,7 @@
  * `ownedValues` (src/db/owned.ts); there is no unscoped query here. Business
  * rules live in service.ts.
  */
-import { asc, eq, type ExtractTablesWithRelations } from 'drizzle-orm'
+import { asc, eq, sql, type ExtractTablesWithRelations } from 'drizzle-orm'
 import type {
   NodePgDatabase,
   NodePgQueryResultHKT,
@@ -18,15 +18,17 @@ import type * as schema from '../../../db/schema'
 
 export type CategoryRow = typeof categories.$inferSelect
 export type NewCategory = Omit<typeof categories.$inferInsert, 'userId'>
+type CategoryChanges = Partial<
+  Pick<NewCategory, 'name' | 'icon' | 'color' | 'isFixed' | 'isArchived'>
+> &
+  Pick<NewCategory, 'updatedAt'>
 
-/** Anything that can run a query: the pool db or an open transaction. */
-export type DbExecutor =
-  | NodePgDatabase<typeof schema>
-  | PgTransaction<
-      NodePgQueryResultHKT,
-      typeof schema,
-      ExtractTablesWithRelations<typeof schema>
-    >
+export type CategoryTransaction = PgTransaction<
+  NodePgQueryResultHKT,
+  typeof schema,
+  ExtractTablesWithRelations<typeof schema>
+>
+type DbExecutor = NodePgDatabase<typeof schema> | CategoryTransaction
 
 export interface ListFilters {
   kind?: (typeof schema.categoryKindEnum.enumValues)[number]
@@ -40,8 +42,9 @@ export interface ListFilters {
 export async function listByUser(
   scope: Scope,
   filters: ListFilters = {},
+  executor: DbExecutor = db,
 ): Promise<CategoryRow[]> {
-  return db
+  return executor
     .select()
     .from(categories)
     .where(
@@ -56,6 +59,7 @@ export async function listByUser(
       asc(categories.kind),
       asc(categories.sortOrder),
       asc(categories.name),
+      asc(categories.id),
     )
 }
 
@@ -72,14 +76,26 @@ export async function findById(
   return rows[0]
 }
 
+export async function lockById(
+  scope: Scope,
+  id: string,
+  tx: CategoryTransaction,
+): Promise<CategoryRow | undefined> {
+  const [row] = await tx
+    .select()
+    .from(categories)
+    .where(ownedFilter(categories, scope, eq(categories.id, id)))
+    .for('update')
+  return row
+}
+
 /** Inserts one row with `user_id` injected; fails on a real conflict. */
 export async function insert(
   scope: Scope,
   values: NewCategory,
-  tx?: DbExecutor,
+  tx: CategoryTransaction,
 ): Promise<CategoryRow> {
-  const executor = tx ?? db
-  const rows = await executor
+  const rows = await tx
     .insert(categories)
     .values(ownedValues(scope, values))
     .returning()
@@ -87,27 +103,115 @@ export async function insert(
   return rows[0]
 }
 
+export async function updateById(
+  scope: Scope,
+  id: string,
+  changes: CategoryChanges,
+  tx: CategoryTransaction,
+): Promise<CategoryRow | undefined> {
+  const [row] = await tx
+    .update(categories)
+    .set(changes)
+    .where(ownedFilter(categories, scope, eq(categories.id, id)))
+    .returning()
+  return row
+}
+
+/** Count trashed transactions too once the dependent tables exist. */
+export async function countReferences(
+  _scope: Scope,
+  _id: string,
+  _tx: CategoryTransaction,
+): Promise<{
+  transactions: number
+  recurringRules: number
+  budgets: number
+  activeRecurringRules: number
+  activeBudgets: number
+}> {
+  // Phases 3/4/6 replace these zeros with counts scoped to the owner and ID.
+  return {
+    transactions: 0,
+    recurringRules: 0,
+    budgets: 0,
+    activeRecurringRules: 0,
+    activeBudgets: 0,
+  }
+}
+
+export async function deleteById(
+  scope: Scope,
+  id: string,
+  tx: CategoryTransaction,
+): Promise<boolean> {
+  const [row] = await tx
+    .delete(categories)
+    .where(ownedFilter(categories, scope, eq(categories.id, id)))
+    .returning({ id: categories.id })
+  return row !== undefined
+}
+
+export async function persistOrder(
+  scope: Scope,
+  kind: NonNullable<ListFilters['kind']>,
+  ids: string[],
+  now: Date,
+  tx: CategoryTransaction,
+): Promise<void> {
+  // Pass a single array parameter; ordinality provides one-based positions.
+  const position = sql`desired.position::integer`
+  await tx
+    .update(categories)
+    .set({ sortOrder: position, updatedAt: now })
+    .from(
+      sql`unnest(${sql.param(ids)}::text[]) with ordinality as desired(id, position)`,
+    )
+    .where(
+      ownedFilter(
+        categories,
+        scope,
+        eq(categories.kind, kind),
+        sql`${categories.id} = desired.id`,
+        sql`${categories.sortOrder} <> ${position}`,
+      ),
+    )
+}
+
 export interface InsertManyOptions {
   /** `ON CONFLICT DO NOTHING` — used by the per-user seed, which must never fail sign-up. */
   onConflictDoNothing?: boolean
 }
 
-/** Runs the callback inside one database transaction (the pool db owns it). */
-export function inTransaction<T>(
-  run: (tx: DbExecutor) => Promise<T>,
+/**
+ * Serialize category writes per user, even when that user has no rows to
+ * lock. Hold the lock through commit; a waiting reorder reads a fresh
+ * snapshot after taking it. The advisory statement accesses no table.
+ */
+export function inWriteTransaction<T>(
+  scope: Scope,
+  run: (tx: CategoryTransaction) => Promise<T>,
+  tx?: CategoryTransaction,
 ): Promise<T> {
-  return db.transaction(run)
+  async function locked(executor: CategoryTransaction): Promise<T> {
+    await executor.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`categories:${scope.userId}`}::text, 0))`,
+    )
+    return run(executor)
+  }
+
+  return tx
+    ? locked(tx)
+    : db.transaction(locked, { isolationLevel: 'read committed' })
 }
 
 /** Inserts several rows in one statement (the 18-row seed). */
 export async function insertMany(
   scope: Scope,
   values: NewCategory[],
-  tx?: DbExecutor,
+  tx: CategoryTransaction,
   options: InsertManyOptions = {},
 ): Promise<CategoryRow[]> {
-  const executor = tx ?? db
-  const statement = executor
+  const statement = tx
     .insert(categories)
     .values(values.map((value) => ownedValues(scope, value)))
   return (
