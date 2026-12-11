@@ -71,6 +71,14 @@ required) · `TEST_DATABASE_URL` (server tests; commented default) · `APP_ORIGI
 `console` prints verification and reset links in development. For local production previews that
 exercise auth, set `EMAIL_PROVIDER=file` and `MAIL_OUTBOX_FILE` to a private, gitignored path.
 
+## Troubleshooting
+
+- **`pnpm dev` says "Found another Vite dev process for this project"** — a previous dev server is
+  still running (e.g. from another terminal or agent session). Stop it, or kill the PID named in
+  the error (`kill <pid>`), then run `pnpm dev` again. Find strays with
+  `ps aux | grep "vite dev"`.
+- **Tests or e2e complain about Docker** — start the database first: `docker compose up -d`.
+
 ## Docs
 
 - [PRD](docs/PRD.md) — what to build
