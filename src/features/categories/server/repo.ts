@@ -13,7 +13,7 @@ import type { PgTransaction } from 'drizzle-orm/pg-core'
 
 import { db } from '../../../db/client'
 import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
-import { categories, transactions } from '../../../db/schema'
+import { categories, entityRevisions, transactions } from '../../../db/schema'
 import type * as schema from '../../../db/schema'
 
 export type CategoryRow = typeof categories.$inferSelect
@@ -149,6 +149,12 @@ export async function countReferences(
  * `toCategoryId` and return the number moved. The caller has already proven
  * both categories are owned, of the same kind, and that the target is
  * visible; the composite foreign key makes a cross-user move impossible.
+ *
+ * ADR-0015: a reassignment is an update of every moved row, so one revision
+ * per row is written HERE in the same transaction, mirroring the
+ * transactions feature's field-diff shape (entityType 'transaction', per
+ * TRANSACTION_ENTITY there — imported cross-feature would break the repo
+ * layering). The moved row's history therefore explains the category change.
  */
 export async function reassignTransactions(
   scope: Scope,
@@ -168,6 +174,22 @@ export async function reassignTransactions(
       ),
     )
     .returning({ id: transactions.id })
+  if (rows.length > 0) {
+    await tx.insert(entityRevisions).values(
+      rows.map((row) =>
+        ownedValues(scope, {
+          id: crypto.randomUUID(),
+          entityType: 'transaction',
+          entityId: row.id,
+          action: 'update' as const,
+          diff: {
+            categoryId: { before: fromCategoryId, after: toCategoryId },
+          },
+          createdAt: now,
+        }),
+      ),
+    )
+  }
   return rows.length
 }
 

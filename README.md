@@ -23,8 +23,18 @@ pnpm dev                 # → http://localhost:3000
 ```
 
 After signing in, open **Settings → Categories** to manage expense and income categories,
-including the defaults seeded at sign-up. Reference counts stay at zero until transactions,
-recurring rules, and budgets are implemented.
+including the defaults seeded at sign-up. Deleting or archiving a category is guarded once
+transactions reference it. Open **Transactions** to record income and expenses (press <kbd>n</kbd>
+for quick-add), browse by month, and recover entries from the Trash.
+
+## Demo data
+
+```bash
+pnpm db:seed --email=you@example.test   # six months of demo transactions
+```
+
+Sign up in the app first, then seed that account. Re-running is refused unless you pass `--force`
+(dev only; the script refuses to run in production).
 
 ## Scripts
 
@@ -42,6 +52,7 @@ recurring rules, and budgets are implemented.
 | `pnpm test:e2e` | Playwright: builds, serves on port 3100, tests against `expense_tracker_test`. |
 | `pnpm db:generate` | Generate a SQL migration from the Drizzle schema — read the SQL before applying. |
 | `pnpm db:migrate` | Apply pending migrations from `drizzle/`. |
+| `pnpm db:seed` | Load six months of demo transactions into an existing account (`--email=…`, `--force`; dev only). |
 
 ## Testing
 

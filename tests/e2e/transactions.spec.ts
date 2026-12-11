@@ -73,22 +73,8 @@ async function signUpVerifyAndOpenTransactions(page: Page) {
 test('quick-add, edit, trash and restore a transaction without a full reload', async ({
   page,
 }) => {
-  // BACKLOG #23 history: the double-parse bug (validator returning the
-  // SafeParseResult) once made this journey impossible on production
-  // previews; the wire path is verified for real now.
-  // The wire payload is correct (amount "250" as a raw string), but
-  // TanStack Start hands the validator's PARSED output (amount already
-  // transformed to integer paise) to the handler, whose
-  // unwrapTransactionInput(data) re-parse then rejects it:
-  //   400 {"fieldErrors":{"amount":"Invalid input: expected string,
-  //        received number"}}
-  // Reproduced over the wire against the production preview (trace
-  // captured). Fix sketch: transactionValidator must validate WITHOUT
-  // transforming (return the raw input after a successful safeParse), or
-  // the handlers must stop re-validating through unwrapTransactionInput.
-  // Everything before the first save (empty state, `n` quick-add, category
-  // pickers) and the whole trash/restore loop is exercised here once this
-  // is unskipped.
+  // Exercises the production wire path end to end (the validator's
+  // double-parse bug is fixed — see BACKLOG #23 for the registry history).
   await signUpVerifyAndOpenTransactions(page)
 
   // AC3.7: the first-run empty state invites the first expense.

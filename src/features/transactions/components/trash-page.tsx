@@ -166,7 +166,7 @@ export function TrashPage({ userId, backSlot }: TrashPageProps) {
                           type="button"
                           aria-haspopup="dialog"
                           aria-label="Delete forever"
-                          aria-disabled={busy}
+                          disabled={busy}
                           className="btn btn-ghost btn-sm text-error"
                         >
                           Delete forever

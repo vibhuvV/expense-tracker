@@ -16,7 +16,6 @@ vi.mock('../../src/db/client', async () => {
 })
 
 import { eq, inArray, sql } from 'drizzle-orm'
-
 import type { Scope } from '../../src/db/owned'
 import { db } from '../../src/db/client'
 import {
@@ -715,6 +714,27 @@ describe('category delete guard and reassignment (AC2.5)', () => {
         [income.id, incomeA],
       ].sort(),
     )
+    // …and each moved row carries an update revision explaining the move
+    // (ADR-0015), with the before/after diff, written in the same transaction.
+    const revisions = await db
+      .select({
+        entityId: entityRevisions.entityId,
+        action: entityRevisions.action,
+        diff: entityRevisions.diff,
+      })
+      .from(entityRevisions)
+      .where(eq(entityRevisions.entityType, 'transaction'))
+    expect(revisions).toHaveLength(6) // 3 creates + 1 soft-delete + 2 moves
+    const moveRevisions = revisions.filter(
+      (revision) => revision.action === 'update',
+    )
+    expect(moveRevisions).toHaveLength(2)
+    for (const revision of moveRevisions) {
+      expect([live.id, trashed.id]).toContain(revision.entityId)
+      expect(revision.diff).toEqual({
+        categoryId: { before: expenseA, after: groceries },
+      })
+    }
     // …and the source category is gone.
     const deleted = await appErrorOf(deleteCategory(scopeA, { id: expenseA }))
     expect(deleted).toMatchObject({ code: 'NOT_FOUND', status: 404 })

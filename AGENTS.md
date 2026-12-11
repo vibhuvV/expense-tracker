@@ -4,8 +4,8 @@ Personal finance web app for tracking income, expenses, recurring outflows, budg
 net worth, with rule-based insights. Iteration 1 is manual data entry only (no bank integrations).
 One full-stack TypeScript codebase: TanStack Start + PostgreSQL (Drizzle ORM) + daisyUI on Tailwind CSS.
 
-**Status:** Phases 0–2 (foundations, auth, categories) are merged to `main`. Commands below all exist
-except the last row (`pnpm db:seed` · `pnpm recurring:run`, Phases 3–4).
+**Status:** Phases 0–3 (foundations, auth, categories, transactions) are merged to `main`. Commands below
+all exist except `pnpm recurring:run` (Phase 4).
 Order of work: [Implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
 Read next: [PRD](docs/PRD.md) (what to build) → [Architecture](docs/ARCHITECTURE.md) (how it fits together)
@@ -25,7 +25,7 @@ Sub-agent roster and handoff rules: [docs/AGENTS.md](docs/AGENTS.md). Unschedule
 | Tests (unit + server + client) / watch | `pnpm test` · `pnpm test:watch` |
 | End-to-end (Playwright) | `pnpm test:e2e` |
 | New migration after a schema change | `pnpm db:generate` → read the SQL → `pnpm db:migrate` |
-| Demo data for your dev user / run the recurring engine once (Phases 3–4, not yet implemented) | `pnpm db:seed` · `pnpm recurring:run` |
+| Demo data for your dev user (`--email=…`; add `--force` to replace) / run the recurring engine once (Phase 4, not yet implemented) | `pnpm db:seed` · `pnpm recurring:run` |
 
 Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typecheck; pre-push runs tests.
 
