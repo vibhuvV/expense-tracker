@@ -21,9 +21,14 @@
  * string-arithmetic helpers so it stays a pure Temporal core that is
  * never imported by client code (feature `schema.ts` re-exports the types
  * instead — server-side only).
+ *
+ * The enum unions derive from ../contracts (task 4.4, architect finding 4):
+ * one tuple per enum, shared with the pgEnums and the Zod schemas,
+ * type-equality-tested in tests/unit/recurring/contracts.test.ts.
  */
+import type { RecurringFrequency, RecurringStatus } from '../contracts'
 
-export type RecurringFrequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+export type { RecurringFrequency, RecurringStatus }
 
 /** The scheduling core of a rule: the frequency and its anchor date. */
 export interface Schedule {
@@ -34,7 +39,7 @@ export interface Schedule {
 
 /** The window fields of a rule that `dueDatesForRule` needs. */
 export interface RuleWindow {
-  status: 'active' | 'paused' | 'cancelled'
+  status: RecurringStatus
   /** Schedule anchor (rules.start_date). */
   startDate: string
   /** Inclusive last due date, or null for "no end". */

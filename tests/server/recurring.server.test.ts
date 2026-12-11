@@ -30,15 +30,36 @@ import {
   transactions as transactionsTable,
   users,
 } from '../../src/db/schema'
-import { createCategory } from '../../src/features/categories/server/service'
-import { softDeleteTransaction } from '../../src/features/transactions/server/service'
+import {
+  createCategory,
+  archiveCategory,
+} from '../../src/features/categories/server/service'
+import {
+  createTransaction,
+  softDeleteTransaction,
+} from '../../src/features/transactions/server/service'
 import * as txnRepo from '../../src/features/transactions/server/repo'
 import { materializeForUser } from '../../src/features/recurring/server/materialize'
+import { AppError } from '../../src/lib/errors'
+import {
+  cancelRule,
+  createRule,
+  deleteRule,
+  getRule,
+  getRuleDraftFromTransaction,
+  listRules,
+  pauseRule,
+  resumeRule,
+  updateRule,
+} from '../../src/features/recurring/server/service'
+import { upcomingBills } from '../../src/features/recurring/server/upcoming'
 import { setupTestDb, truncateAll } from '../helpers/db'
 
 const NOW = new Date('2026-07-15T10:30:00.000Z')
 const TOMORROW = new Date('2026-07-16T10:30:00.000Z')
 const TODAY = '2026-07-15'
+/** TODAY + 29 days: the last day of the upcoming window (AC6.1). */
+const WINDOW_END = '2026-08-13'
 
 async function insertUser(email: string, name: string): Promise<string> {
   const [row] = await db
@@ -467,5 +488,746 @@ describe('soft-deleted generated transaction (AC5.6, ADR-0007)', () => {
     expect(ledger).toHaveLength(2)
     const july9 = ledger.find((row) => row.dueDate === '2026-07-09')
     expect(july9?.transactionId).toBe(first.id)
+  })
+})
+
+/* ------------------------------------------------------------------ *
+ * Task 4.4 — the rules service. `now` is injected everywhere; TODAY is
+ * 2026-07-15 in the users' Asia/Kolkata default zone.
+ * ------------------------------------------------------------------ */
+
+/** Runs the promise and hands back the thrown AppError (must exist). */
+async function appErrorOf(promise: Promise<unknown>): Promise<AppError> {
+  try {
+    await promise
+  } catch (error) {
+    if (error instanceof AppError) return error
+    throw error
+  }
+  throw new Error('expected the call to throw an AppError')
+}
+
+/** Rule creation through the service with explicit, test-friendly defaults. */
+function createRuleFixture(
+  scope: Scope,
+  overrides: Record<string, unknown> = {},
+) {
+  return createRule(
+    scope,
+    {
+      kind: 'expense',
+      title: 'Rent',
+      amountMinor: 2_400_000, // ₹24,000.00
+      categoryId: scope === scopeA ? expenseA : expenseB,
+      frequency: 'monthly',
+      startDate: '2026-06-15', // monthly, anchored on today's day
+      ...overrides,
+    },
+    NOW,
+  )
+}
+
+async function ruleRow(ruleId: string) {
+  const [row] = await db
+    .select()
+    .from(recurringRules)
+    .where(eq(recurringRules.id, ruleId))
+  if (!row) throw new Error('rule row missing')
+  return row
+}
+
+async function ruleRevisionCount(ruleId: string): Promise<number> {
+  const rows = await db
+    .select({ id: entityRevisions.id })
+    .from(entityRevisions)
+    .where(eq(entityRevisions.entityId, ruleId))
+  return rows.length
+}
+
+/** Newest revision for a rule (mutations append after the create row). */
+async function revisionByAction(ruleId: string, action: string) {
+  const rows = await db
+    .select()
+    .from(entityRevisions)
+    .where(eq(entityRevisions.entityId, ruleId))
+  const row = rows.find((revision) => revision.action === action)
+  if (!row) throw new Error(`no ${action} revision was written`)
+  return row
+}
+
+describe('rules service: create (AC5.1, AC5.7)', () => {
+  test('generate_from_date is max(start_date, today); a past start never backfills', async () => {
+    const dto = await createRuleFixture(scopeA)
+    expect(dto).toMatchObject({
+      kind: 'expense',
+      title: 'Rent',
+      amountMinor: 2_400_000,
+      currency: 'INR',
+      frequency: 'monthly',
+      startDate: '2026-06-15',
+      status: 'active',
+      nextDueDate: TODAY, // monthly, anchored on the 15th
+      occurrenceCount: 0,
+      // [today, today+1yr): 12 occurrences of ₹24,000 (AC5.8).
+      yearlyCostMinor: 28_800_000,
+    })
+
+    const row = await ruleRow(dto.id)
+    // start_date is in the past, but generation starts TODAY (no backfill).
+    expect(row.generateFromDate).toBe(TODAY)
+
+    const result = await materializeForUser(scopeA, NOW)
+    expect(result.transactionsCreated).toBe(1)
+    // The 06-15 occurrence is history — it must NOT be recreated.
+    expect((await ruleTransactions(dto.id)).map((r) => r.date)).toEqual([
+      '2026-07-15',
+    ])
+  })
+
+  test('a future start_date moves generate_from_date with it', async () => {
+    const dto = await createRuleFixture(scopeA, { startDate: '2026-09-01' })
+    const row = await ruleRow(dto.id)
+    expect(row.startDate).toBe('2026-09-01')
+    expect(row.generateFromDate).toBe('2026-09-01')
+    const result = await materializeForUser(scopeA, NOW)
+    expect(result.transactionsCreated).toBe(0)
+  })
+
+  test('start_date defaults to today', async () => {
+    const dto = await createRuleFixture(scopeA, { startDate: undefined })
+    const row = await ruleRow(dto.id)
+    expect(row.startDate).toBe(TODAY)
+    expect(row.generateFromDate).toBe(TODAY)
+  })
+
+  test('a wrong-kind category is rejected', async () => {
+    const income = await createCategory(
+      scopeA,
+      { name: 'Salary', kind: 'income', color: '#3b82f6', icon: 'tag' },
+      NOW,
+    )
+    const error = await appErrorOf(
+      createRuleFixture(scopeA, { categoryId: income.id }),
+    )
+    expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+    expect(error.fieldErrors?.categoryId).toBeDefined()
+  })
+
+  test('an archived category is rejected', async () => {
+    const archived = await createCategory(
+      scopeA,
+      { name: 'Archived', kind: 'expense', color: '#3b82f6', icon: 'tag' },
+      NOW,
+    )
+    await archiveCategory(scopeA, { id: archived.id }, NOW)
+    const error = await appErrorOf(
+      createRuleFixture(scopeA, { categoryId: archived.id }),
+    )
+    expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+  })
+
+  test("another user's category is a 404", async () => {
+    const error = await appErrorOf(
+      createRuleFixture(scopeA, { categoryId: expenseB }),
+    )
+    expect(error).toMatchObject({ code: 'NOT_FOUND', status: 404 })
+  })
+
+  test('end_date before start_date is rejected', async () => {
+    const error = await appErrorOf(
+      createRuleFixture(scopeA, { endDate: '2026-01-01' }),
+    )
+    expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+    expect(error.fieldErrors?.endDate).toBeDefined()
+  })
+
+  test('a zero amount is rejected by schema and service invariant', async () => {
+    const error = await appErrorOf(
+      createRuleFixture(scopeA, { amountMinor: 0 }),
+    )
+    expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+    expect(error.fieldErrors?.amountMinor).toBeDefined()
+  })
+
+  test('writes a create revision (ADR-0015)', async () => {
+    const dto = await createRuleFixture(scopeA)
+    const [revision] = await db
+      .select()
+      .from(entityRevisions)
+      .where(eq(entityRevisions.entityId, dto.id))
+    if (!revision) throw new Error('no create revision was written')
+    expect(revision).toMatchObject({
+      entityType: 'recurring_rule',
+      entityId: dto.id,
+      action: 'create',
+    })
+    expect(revision.diff).toMatchObject({
+      title: { before: null, after: 'Rent' },
+      amountMinor: { before: null, after: 2_400_000 },
+      generateFromDate: { before: null, after: TODAY },
+      status: { before: null, after: 'active' },
+    })
+  })
+})
+
+describe('rules service: update (AC5.6, Architecture §6)', () => {
+  test('an amount-only edit leaves generate_from_date alone', async () => {
+    const ruleId = await insertRule(scopeA, expenseA) // generate_from 2026-05-10
+    const dto = await updateRule(
+      scopeA,
+      { id: ruleId, amountMinor: 3_000_000 },
+      NOW,
+    )
+    expect(dto.amountMinor).toBe(3_000_000)
+    expect((await ruleRow(ruleId)).generateFromDate).toBe('2026-05-10')
+
+    const revisions = await db
+      .select()
+      .from(entityRevisions)
+      .where(eq(entityRevisions.entityId, ruleId))
+    expect(revisions).toHaveLength(1)
+    expect(revisions[0]?.diff).toEqual({
+      amountMinor: { before: 2_400_000, after: 3_000_000 },
+    })
+  })
+
+  test('a schedule edit bumps generate_from_date to today and never backfills', async () => {
+    const ruleId = await insertRule(scopeA, expenseA) // monthly, genFrom 05-10
+    await updateRule(scopeA, { id: ruleId, frequency: 'weekly' }, NOW)
+    expect((await ruleRow(ruleId)).generateFromDate).toBe(TODAY)
+
+    const [revision] = await db
+      .select()
+      .from(entityRevisions)
+      .where(eq(entityRevisions.entityId, ruleId))
+    expect(revision?.diff).toMatchObject({
+      frequency: { before: 'monthly', after: 'weekly' },
+      generateFromDate: { before: '2026-05-10', after: TODAY },
+    })
+
+    // Nothing from the pre-edit window backfills (first weekly due is 07-19).
+    const result = await materializeForUser(scopeA, NOW)
+    expect(result.transactionsCreated).toBe(0)
+    expect(await ruleLedger(ruleId)).toHaveLength(0)
+  })
+
+  test('a cancelled rule is terminal: 409 on any edit', async () => {
+    const ruleId = await insertRule(scopeA, expenseA, {
+      status: 'cancelled',
+      cancelledOn: '2026-06-01',
+    })
+    const error = await appErrorOf(
+      updateRule(scopeA, { id: ruleId, title: 'New name' }, NOW),
+    )
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+  })
+
+  test('a foreign category on update is a 404; an archived one is rejected', async () => {
+    const ruleId = await insertRule(scopeA, expenseA)
+    const foreign = await appErrorOf(
+      updateRule(scopeA, { id: ruleId, categoryId: expenseB }, NOW),
+    )
+    expect(foreign).toMatchObject({ code: 'NOT_FOUND', status: 404 })
+
+    const archived = await createCategory(
+      scopeA,
+      { name: 'Archived', kind: 'expense', color: '#3b82f6', icon: 'tag' },
+      NOW,
+    )
+    await archiveCategory(scopeA, { id: archived.id }, NOW)
+    const error = await appErrorOf(
+      updateRule(scopeA, { id: ruleId, categoryId: archived.id }, NOW),
+    )
+    expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+  })
+
+  test('a no-change update writes no revision', async () => {
+    const ruleId = await insertRule(scopeA, expenseA)
+    await updateRule(scopeA, { id: ruleId, title: 'Rent' }, NOW)
+    expect(await ruleRevisionCount(ruleId)).toBe(0)
+  })
+})
+
+describe('rules service: pause and resume (AC5.5)', () => {
+  test('pause stops generation and stamps the day', async () => {
+    const dto = await createRuleFixture(scopeA)
+    const paused = await pauseRule(scopeA, { id: dto.id }, NOW)
+    expect(paused).toMatchObject({ status: 'paused', pausedOn: TODAY })
+
+    const result = await materializeForUser(scopeA, NOW)
+    expect(result.transactionsCreated).toBe(0)
+
+    const revision = await revisionByAction(dto.id, 'update')
+    expect(revision.diff).toMatchObject({
+      status: { before: 'active', after: 'paused' },
+      pausedOn: { before: null, after: TODAY },
+    })
+  })
+
+  test('resume regenerates from today and never backfills the pause', async () => {
+    // Paused fixture: monthly on the 10th, paused since June.
+    const ruleId = await insertRule(scopeA, expenseA, {
+      status: 'paused',
+      pausedOn: '2026-06-01',
+    })
+    const resumed = await resumeRule(scopeA, { id: ruleId }, NOW)
+    expect(resumed).toMatchObject({ status: 'active', pausedOn: null })
+    const row = await ruleRow(ruleId)
+    expect(row.generateFromDate).toBe(TODAY)
+
+    // Same-day materialise: NOTHING from the pause window (05-10..07-14).
+    const result = await materializeForUser(scopeA, NOW)
+    expect(result.transactionsCreated).toBe(0)
+    expect(await ruleLedger(ruleId)).toHaveLength(0)
+  })
+
+  test('resume on a rule due today posts only the today occurrence', async () => {
+    const dto = await createRuleFixture(scopeA) // monthly on the 15th
+    await pauseRule(scopeA, { id: dto.id }, NOW)
+    await resumeRule(scopeA, { id: dto.id }, NOW)
+    const result = await materializeForUser(scopeA, NOW)
+    expect(result.transactionsCreated).toBe(1)
+    expect((await ruleTransactions(dto.id)).map((r) => r.date)).toEqual([TODAY])
+  })
+
+  test('resume on an already-active rule is a no-op (no revision)', async () => {
+    const dto = await createRuleFixture(scopeA)
+    await resumeRule(scopeA, { id: dto.id }, NOW)
+    expect(await ruleRevisionCount(dto.id)).toBe(1) // the create only
+  })
+
+  test('pause on a cancelled rule is a 409', async () => {
+    const ruleId = await insertRule(scopeA, expenseA, {
+      status: 'cancelled',
+      cancelledOn: '2026-06-01',
+    })
+    const error = await appErrorOf(pauseRule(scopeA, { id: ruleId }, NOW))
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+  })
+})
+
+describe('rules service: cancel (AC5.5)', () => {
+  test('cancel stops generation and is terminal', async () => {
+    const dto = await createRuleFixture(scopeA)
+    const cancelled = await cancelRule(scopeA, { id: dto.id }, NOW)
+    expect(cancelled).toMatchObject({ status: 'cancelled', cancelledOn: TODAY })
+    expect((await ruleRow(dto.id)).pausedOn).toBeNull()
+
+    const result = await materializeForUser(scopeA, NOW)
+    expect(result.transactionsCreated).toBe(0)
+
+    await expect(
+      appErrorOf(updateRule(scopeA, { id: dto.id, title: 'X' }, NOW)),
+    ).resolves.toMatchObject({ code: 'CONFLICT', status: 409 })
+    await expect(
+      appErrorOf(resumeRule(scopeA, { id: dto.id }, NOW)),
+    ).resolves.toMatchObject({ code: 'CONFLICT', status: 409 })
+    await expect(
+      appErrorOf(deleteRule(scopeA, { id: dto.id }, NOW)),
+    ).resolves.toMatchObject({ code: 'CONFLICT', status: 409 })
+  })
+
+  test('cancel is idempotent (no extra revision)', async () => {
+    const dto = await createRuleFixture(scopeA)
+    await cancelRule(scopeA, { id: dto.id }, NOW)
+    await cancelRule(scopeA, { id: dto.id }, NOW)
+    expect(await ruleRevisionCount(dto.id)).toBe(2) // create + one cancel
+  })
+})
+
+describe('rules service: delete (AC5.10)', () => {
+  test('refused with counts when the rule has ledger occurrences', async () => {
+    const dto = await createRuleFixture(scopeA)
+    await materializeForUser(scopeA, NOW) // posts today's occurrence
+    const error = await appErrorOf(deleteRule(scopeA, { id: dto.id }, NOW))
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+    expect(error.message).toContain('1 transaction(s)')
+    expect((await ruleRow(dto.id)).deletedAt).toBeNull()
+  })
+
+  test('allowed when zero occurrences; soft delete writes a delete revision', async () => {
+    const dto = await createRuleFixture(scopeA, { startDate: '2026-09-01' })
+    expect(await deleteRule(scopeA, { id: dto.id }, NOW)).toEqual({
+      id: dto.id,
+    })
+    expect((await ruleRow(dto.id)).deletedAt).not.toBeNull()
+    await expect(
+      appErrorOf(getRule(scopeA, { id: dto.id }, TODAY)),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+    expect(await listRules(scopeA, {}, TODAY)).toEqual({ items: [], total: 0 })
+
+    const revision = await revisionByAction(dto.id, 'delete')
+    expect(revision).toMatchObject({
+      entityType: 'recurring_rule',
+      action: 'delete',
+    })
+    expect(revision.diff.deletedAt).toEqual({
+      before: null,
+      after: NOW.toISOString(),
+    })
+  })
+
+  test('deleting an already-trashed rule is a CONFLICT', async () => {
+    const dto = await createRuleFixture(scopeA, { startDate: '2026-09-01' })
+    await deleteRule(scopeA, { id: dto.id }, NOW)
+    const error = await appErrorOf(deleteRule(scopeA, { id: dto.id }, NOW))
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+  })
+})
+
+describe('rules service: list and getRule (AC5.8)', () => {
+  test('next due date and yearly cost: clamped monthly vs weekly', async () => {
+    // Monthly on the 31st: Feb clamps to the 28th; 12 occurrences in the
+    // window [2026-07-15, 2027-07-14) → 12 × ₹10.00.
+    const clamped = await createRuleFixture(scopeA, {
+      title: 'Clamped',
+      amountMinor: 1_000,
+      startDate: '2026-01-31',
+    })
+    expect(clamped.nextDueDate).toBe('2026-07-31')
+    expect(clamped.yearlyCostMinor).toBe(12_000)
+
+    // Weekly from today: [2026-07-15, 2027-07-15) holds exactly 53 weeks.
+    const weekly = await createRuleFixture(scopeA, {
+      title: 'Weekly',
+      amountMinor: 10_000,
+      frequency: 'weekly',
+      startDate: TODAY,
+    })
+    expect(weekly.nextDueDate).toBe(TODAY)
+    expect(weekly.yearlyCostMinor).toBe(530_000)
+  })
+
+  test('paused and cancelled rules have no next due date', async () => {
+    await createRuleFixture(scopeA, { title: 'Live' })
+    await insertRule(scopeA, expenseA, {
+      title: 'PausedRule',
+      status: 'paused',
+      pausedOn: '2026-06-01',
+    })
+    await insertRule(scopeA, expenseA, {
+      title: 'CancelledRule',
+      status: 'cancelled',
+      cancelledOn: '2026-06-01',
+    })
+    const page = await listRules(scopeA, {}, TODAY)
+    expect(page.total).toBe(3)
+    const byTitle = new Map(page.items.map((item) => [item.title, item]))
+    expect(byTitle.get('Live')?.nextDueDate).toBe(TODAY)
+    expect(byTitle.get('PausedRule')?.nextDueDate).toBeNull()
+    expect(byTitle.get('CancelledRule')?.nextDueDate).toBeNull()
+  })
+
+  test('a rule past its inclusive end date has no next due date', async () => {
+    const dto = await createRuleFixture(scopeA, { endDate: '2026-07-10' })
+    expect(dto.nextDueDate).toBeNull() // next (07-15) is past the end
+  })
+
+  test('status filters and getRule; trashed rules disappear', async () => {
+    const active = await createRuleFixture(scopeA, { title: 'Live' })
+    await insertRule(scopeA, expenseA, {
+      title: 'PausedRule',
+      status: 'paused',
+      pausedOn: '2026-06-01',
+    })
+
+    expect(await listRules(scopeA, { status: 'active' }, TODAY)).toMatchObject({
+      total: 1,
+    })
+    expect(await listRules(scopeA, { status: 'paused' }, TODAY)).toMatchObject({
+      total: 1,
+    })
+
+    const dto = await getRule(scopeA, { id: active.id }, TODAY)
+    expect(dto.title).toBe('Live')
+    await deleteRule(scopeA, { id: active.id }, NOW)
+    await expect(
+      appErrorOf(getRule(scopeA, { id: active.id }, TODAY)),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+  })
+})
+
+describe('rules service: draft from transaction (AC5.9)', () => {
+  test('prefills kind, amount, currency, category and title from notes', async () => {
+    const txn = await createTransaction(
+      scopeA,
+      {
+        kind: 'expense',
+        amount: '1,250.50',
+        date: TODAY,
+        categoryId: expenseA,
+        notes: 'Internet bill',
+      },
+      NOW,
+    )
+    expect(
+      await getRuleDraftFromTransaction(scopeA, { transactionId: txn.id }),
+    ).toEqual({
+      transactionId: txn.id,
+      kind: 'expense',
+      amountMinor: 125_050,
+      currency: 'INR',
+      categoryId: expenseA,
+      title: 'Internet bill',
+      date: TODAY,
+      isRecurring: false,
+    })
+  })
+
+  test('a foreign transaction is a 404; a trashed one is a 404', async () => {
+    const foreign = await createTransaction(
+      scopeB,
+      {
+        kind: 'expense',
+        amount: '100',
+        date: TODAY,
+        categoryId: expenseB,
+      },
+      NOW,
+    )
+    await expect(
+      appErrorOf(
+        getRuleDraftFromTransaction(scopeA, { transactionId: foreign.id }),
+      ),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+
+    const own = await createTransaction(
+      scopeA,
+      { kind: 'expense', amount: '100', date: TODAY, categoryId: expenseA },
+      NOW,
+    )
+    await softDeleteTransaction(scopeA, { id: own.id }, NOW)
+    await expect(
+      appErrorOf(
+        getRuleDraftFromTransaction(scopeA, { transactionId: own.id }),
+      ),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+  })
+
+  test('a generated transaction drafts with isRecurring=true', async () => {
+    const ruleId = await insertRule(scopeA, expenseA)
+    await materializeForUser(scopeA, NOW)
+    const [first] = await ruleTransactions(ruleId)
+    if (!first) throw new Error('materialiser created no transaction')
+    const draft = await getRuleDraftFromTransaction(scopeA, {
+      transactionId: first.id,
+    })
+    expect(draft.isRecurring).toBe(true)
+    expect(draft.title).toBe('from rule “Rent”')
+  })
+
+  test('a long note truncates the title prefill to the 120-char cap', async () => {
+    const txn = await createTransaction(
+      scopeA,
+      {
+        kind: 'expense',
+        amount: '100',
+        date: TODAY,
+        categoryId: expenseA,
+        notes: 'x'.repeat(150),
+      },
+      NOW,
+    )
+    const draft = await getRuleDraftFromTransaction(scopeA, {
+      transactionId: txn.id,
+    })
+    expect(draft.title).toHaveLength(120)
+  })
+})
+
+describe('rules service two-user isolation (ADR-0004)', () => {
+  test("user B gets 404/empty on every user A rule id and A's category", async () => {
+    const rule = await createRuleFixture(scopeA)
+
+    await expect(
+      appErrorOf(updateRule(scopeB, { id: rule.id, title: 'X' }, NOW)),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+    await expect(
+      appErrorOf(pauseRule(scopeB, { id: rule.id }, NOW)),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+    await expect(
+      appErrorOf(resumeRule(scopeB, { id: rule.id }, NOW)),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+    await expect(
+      appErrorOf(cancelRule(scopeB, { id: rule.id }, NOW)),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+    await expect(
+      appErrorOf(deleteRule(scopeB, { id: rule.id }, NOW)),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+    await expect(
+      appErrorOf(getRule(scopeB, { id: rule.id }, TODAY)),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+
+    expect(await listRules(scopeB, {}, TODAY)).toEqual({ items: [], total: 0 })
+
+    const txnA = await createTransaction(
+      scopeA,
+      { kind: 'expense', amount: '100', date: TODAY, categoryId: expenseA },
+      NOW,
+    )
+    await expect(
+      appErrorOf(
+        getRuleDraftFromTransaction(scopeB, { transactionId: txnA.id }),
+      ),
+    ).resolves.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+  })
+})
+
+/* ------------------------------------------------------------------ *
+ * Task 4.5 — the upcoming projection (AC6.1–AC6.5).
+ * ------------------------------------------------------------------ */
+
+describe('upcoming projection (AC6.1–AC6.5)', () => {
+  test('lists only active rules, respects end dates, stays inside 30 days', async () => {
+    // Weekly: 5 occurrences in [07-15, 08-13].
+    await insertRule(scopeA, expenseA, {
+      title: 'Gym',
+      amountMinor: 50_000,
+      frequency: 'weekly',
+      startDate: '2026-07-01',
+      generateFromDate: '2026-07-01',
+    })
+    // Weekly but ended 07-20 (inclusive): only 07-15 remains.
+    await insertRule(scopeA, expenseA, {
+      title: 'Ended',
+      amountMinor: 50_000,
+      frequency: 'weekly',
+      startDate: '2026-07-01',
+      generateFromDate: '2026-07-01',
+      endDate: '2026-07-20',
+    })
+    // Monthly on the 10th: 07-10 is past, 08-10 is inside the window.
+    await insertRule(scopeA, expenseA, {
+      title: 'Rent',
+      startDate: '2026-07-10',
+      generateFromDate: '2026-07-10',
+    })
+    // Inactive rules never project.
+    await insertRule(scopeA, expenseA, {
+      title: 'PausedRule',
+      status: 'paused',
+      pausedOn: '2026-06-01',
+    })
+    await insertRule(scopeA, expenseA, {
+      title: 'CancelledRule',
+      status: 'cancelled',
+      cancelledOn: '2026-06-01',
+    })
+    const trashed = await insertRule(scopeA, expenseA, {
+      title: 'TrashedRule',
+    })
+    await db
+      .update(recurringRules)
+      .set({ deletedAt: NOW })
+      .where(eq(recurringRules.id, trashed))
+
+    const view = await upcomingBills(scopeA, { today: TODAY })
+
+    // Sorted by dueDate, then title: 'Ended' before 'Gym' on 07-15.
+    expect(view.items.map((item) => `${item.dueDate} ${item.title}`)).toEqual([
+      '2026-07-15 Ended',
+      '2026-07-15 Gym',
+      '2026-07-22 Gym',
+      '2026-07-29 Gym',
+      '2026-08-05 Gym',
+      '2026-08-10 Rent',
+      '2026-08-12 Gym',
+    ])
+    expect(view.items.every((item) => item.dueDate <= WINDOW_END)).toBe(true)
+    expect(view.items.filter((item) => item.postsToday)).toHaveLength(2)
+    expect(view.items[0]).toMatchObject({
+      ruleId: expect.any(String),
+      kind: 'expense',
+      amountMinor: 50_000,
+      currency: 'INR',
+      categoryName: 'Rent',
+      categoryColor: '#3b82f6',
+      daysUntil: 0,
+      postsToday: true,
+    })
+    // AC6.3: the 30-day period total (6×₹500 + ₹24,000 = ₹27,000).
+    expect(view.next30DaysTotals).toEqual([
+      { currency: 'INR', amountMinor: 2_700_000 },
+    ])
+  })
+
+  test('month-end clamping: the 31st rule shows 28 Feb and 31 Mar in the grid', async () => {
+    await insertRule(scopeA, expenseA, {
+      title: 'Rent',
+      startDate: '2026-01-31',
+      generateFromDate: '2026-01-31',
+    })
+    const february = await upcomingBills(scopeA, {
+      today: TODAY,
+      month: '2026-02',
+    })
+    expect(february.monthGrid.month).toBe('2026-02')
+    expect(february.monthGrid.days).toEqual([
+      {
+        date: '2026-02-28',
+        occurrences: [
+          {
+            ruleId: expect.any(String),
+            title: 'Rent',
+            kind: 'expense',
+            amountMinor: 2_400_000,
+            currency: 'INR',
+          },
+        ],
+        totals: [{ currency: 'INR', amountMinor: 2_400_000 }],
+      },
+    ])
+
+    const march = await upcomingBills(scopeA, {
+      today: TODAY,
+      month: '2026-03',
+    })
+    expect(march.monthGrid.days.map((day) => day.date)).toEqual(['2026-03-31'])
+  })
+
+  test('totals are grouped per currency and never summed across', async () => {
+    await insertRule(scopeA, expenseA, {
+      title: 'Gym',
+      amountMinor: 50_000,
+      frequency: 'weekly',
+      startDate: '2026-07-01',
+      generateFromDate: '2026-07-01',
+    })
+    await insertRule(scopeA, expenseA, {
+      title: 'USD bill',
+      currency: 'USD',
+      amountMinor: 10_000,
+      frequency: 'monthly',
+      startDate: '2026-07-20',
+      generateFromDate: '2026-07-20',
+    })
+    const view = await upcomingBills(scopeA, { today: TODAY })
+    expect(view.next30DaysTotals).toEqual([
+      { currency: 'INR', amountMinor: 250_000 },
+      { currency: 'USD', amountMinor: 10_000 },
+    ])
+    expect(
+      view.monthGrid.totals.every((total) => total.currency !== 'INRUSD'),
+    ).toBe(true)
+  })
+
+  test('defaults the month to today’s month, including already-past days', async () => {
+    await insertRule(scopeA, expenseA, {
+      title: 'Rent',
+      startDate: '2026-07-10',
+      generateFromDate: '2026-07-10',
+    })
+    const view = await upcomingBills(scopeA, { today: TODAY })
+    expect(view.month).toBe('2026-07')
+    expect(view.monthGrid.month).toBe('2026-07')
+    expect(view.monthGrid.days.map((day) => day.date)).toEqual(['2026-07-10'])
+  })
+
+  test('user B sees none of user A’s bills (ADR-0004)', async () => {
+    await insertRule(scopeA, expenseA)
+    const view = await upcomingBills(scopeB, { today: TODAY })
+    expect(view.items).toEqual([])
+    expect(view.next30DaysTotals).toEqual([])
+    expect(view.monthGrid.days).toEqual([])
   })
 })

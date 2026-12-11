@@ -9,6 +9,7 @@
 import type { Scope } from '../../../db/owned'
 import { AppError } from '../../../lib/errors'
 import { defaultCategories } from '../defaults'
+import { countRulesForCategory } from '../../recurring/server/service'
 import {
   categoryIdInput,
   createCategoryInput,
@@ -173,12 +174,16 @@ async function setArchived(
     const row = requireCategory(await repo.lockById(scope, id, tx))
     if (row.isArchived === isArchived) return toDto(row)
     if (isArchived) {
-      const { activeRecurringRules, activeBudgets } =
-        await repo.countReferences(scope, id, tx)
-      if (activeRecurringRules > 0 || activeBudgets > 0) {
+      // AC2.4: archiving is blocked while an ACTIVE recurring rule still
+      // generates from this category (cancelled/trashed rules may keep the
+      // reference) — counts come from the recurring service (Architecture
+      // §3), inside this same transaction. Budgets arrive in Phase 6.
+      const references = await repo.countReferences(scope, id, tx)
+      const recurring = await countRulesForCategory(scope, id, tx)
+      if (recurring.active > 0 || references.activeBudgets > 0) {
         throw new AppError(
           'CONFLICT',
-          `This category is used by ${activeRecurringRules} active recurring rule(s) and ${activeBudgets} active budget(s). Update them before archiving.`,
+          `This category is used by ${recurring.active} active recurring rule(s) and ${references.activeBudgets} active budget(s). Update them before archiving.`,
         )
       }
     }
@@ -217,12 +222,21 @@ export async function deleteCategory(
     // A parent row lock also blocks concurrent FK checks when dependent
     // tables land, so the reference guard and delete share one transaction.
     requireCategory(await repo.lockById(scope, id, tx))
-    const { transactions, recurringRules, budgets } =
-      await repo.countReferences(scope, id, tx)
-    if (transactions > 0 || recurringRules > 0 || budgets > 0) {
+    // AC2.4/AC2.5: every reference blocks the delete — transactions and
+    // budgets here, ALL recurring rules through the recurring service
+    // (the composite FK is ON DELETE RESTRICT, so even a cancelled or
+    // trashed rule row physically blocks the delete; counting everything
+    // gives the friendly conflict with its counts first).
+    const references = await repo.countReferences(scope, id, tx)
+    const recurring = await countRulesForCategory(scope, id, tx)
+    if (
+      references.transactions > 0 ||
+      recurring.total > 0 ||
+      references.budgets > 0
+    ) {
       throw new AppError(
         'CONFLICT',
-        `This category is used by ${transactions} transaction(s) (including trash), ${recurringRules} recurring rule(s), and ${budgets} budget(s). Move those transactions or remove those references before deleting.`,
+        `This category is used by ${references.transactions} transaction(s) (including trash), ${recurring.total} recurring rule(s), and ${references.budgets} budget(s). Move those transactions or remove those references before deleting.`,
       )
     }
     if (!(await repo.deleteById(scope, id, tx))) {

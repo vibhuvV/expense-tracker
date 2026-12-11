@@ -49,21 +49,27 @@ import {
 import { users } from './auth'
 import { categories } from './categories'
 import { transactions } from './transactions'
+// The enums DERIVE from the feature's shared tuples (task 4.4, architect
+// finding 4) — contracts.ts imports nothing, so the schema adds no
+// dependencies and the Zod schemas and the engine share the exact same
+// unions (type-equality-tested in tests/unit/recurring/contracts.test.ts).
+import {
+  RECURRING_FREQUENCIES,
+  RECURRING_KINDS,
+  RECURRING_STATUSES,
+} from '../../features/recurring/contracts'
 
-export const recurringKindEnum = pgEnum('recurring_kind', ['expense', 'income'])
+export const recurringKindEnum = pgEnum('recurring_kind', RECURRING_KINDS)
 
-export const recurringFrequencyEnum = pgEnum('recurring_frequency', [
-  'weekly',
-  'monthly',
-  'quarterly',
-  'yearly',
-])
+export const recurringFrequencyEnum = pgEnum(
+  'recurring_frequency',
+  RECURRING_FREQUENCIES,
+)
 
-export const recurringStatusEnum = pgEnum('recurring_status', [
-  'active',
-  'paused',
-  'cancelled',
-])
+export const recurringStatusEnum = pgEnum(
+  'recurring_status',
+  RECURRING_STATUSES,
+)
 
 export const recurringRules = pgTable(
   'recurring_rules',

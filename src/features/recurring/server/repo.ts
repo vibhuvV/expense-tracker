@@ -6,17 +6,32 @@
  * `listUserIdsWithActiveRules` below. Business rules live in materialize.ts
  * and service.ts.
  */
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { ExtractTablesWithRelations } from 'drizzle-orm'
-import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres'
+import type {
+  NodePgDatabase,
+  NodePgQueryResultHKT,
+} from 'drizzle-orm/node-postgres'
 import type { PgTransaction } from 'drizzle-orm/pg-core'
 
 import { db } from '../../../db/client'
 import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
-import { recurringOccurrences, recurringRules, users } from '../../../db/schema'
+import {
+  categories,
+  entityRevisions,
+  recurringOccurrences,
+  recurringRules,
+  users,
+} from '../../../db/schema'
 import type * as schema from '../../../db/schema'
 
 export type RecurringRuleRow = typeof recurringRules.$inferSelect
+export type NewRecurringRule = Omit<
+  typeof recurringRules.$inferInsert,
+  'userId'
+>
+export type RevisionRow = typeof entityRevisions.$inferSelect
+export type NewRevision = Omit<typeof entityRevisions.$inferInsert, 'userId'>
 
 /** Same generic instantiation as the transactions repo's write handle. */
 export type TransactionWrite = PgTransaction<
@@ -24,6 +39,25 @@ export type TransactionWrite = PgTransaction<
   typeof schema,
   ExtractTablesWithRelations<typeof schema>
 >
+type DbExecutor = NodePgDatabase<typeof schema> | TransactionWrite
+
+/** A rule row joined with its category's display snapshot. */
+export interface RecurringRuleWithCategory {
+  rule: RecurringRuleRow
+  /** Non-null in practice: category deletes are RESTRICTed while referenced. */
+  category: { id: string; name: string; color: string; icon: string } | null
+}
+
+/** Shared projection: the rule row plus its category snapshot. */
+const withCategory = {
+  rule: recurringRules,
+  category: {
+    id: categories.id,
+    name: categories.name,
+    color: categories.color,
+    icon: categories.icon,
+  },
+}
 
 /** The user columns the materialiser needs: zone for "today" and the stamp. */
 export interface UserRunState {
@@ -173,4 +207,268 @@ export async function listUserIdsWithActiveRules(): Promise<string[]> {
       ),
     )
   return rows.map((row) => row.userId)
+}
+
+/* ------------------------------------------------------------------ *
+ * Rules service queries and mutations (task 4.4). Same ownership
+ * discipline as above; the service layer decides what each result means.
+ * ------------------------------------------------------------------ */
+
+export interface RuleListFilters {
+  /** Omit for every live rule regardless of status. */
+  status?: RecurringRuleRow['status']
+  /** Hard cap for the rules list; omit for full scans (the projection). */
+  limit?: number
+}
+
+/** Live (non-trashed) rules with their category snapshot, stable order. */
+export async function listRulesWithCategory(
+  scope: Scope,
+  filters: RuleListFilters = {},
+  executor: DbExecutor = db,
+): Promise<RecurringRuleWithCategory[]> {
+  return (
+    executor
+      .select(withCategory)
+      .from(recurringRules)
+      // Composite ownership join: (category_id, user_id) pairs only (ADR-0004).
+      .leftJoin(
+        categories,
+        and(
+          eq(categories.id, recurringRules.categoryId),
+          eq(categories.userId, recurringRules.userId),
+        ),
+      )
+      .where(
+        ownedFilter(
+          recurringRules,
+          scope,
+          isNull(recurringRules.deletedAt),
+          filters.status
+            ? eq(recurringRules.status, filters.status)
+            : undefined,
+        ),
+      )
+      .orderBy(asc(recurringRules.startDate), asc(recurringRules.id))
+      .limit(filters.limit ?? 500)
+  )
+}
+
+/** One owned rule with its category snapshot, trashed ones included. */
+export async function findRuleWithCategoryById(
+  scope: Scope,
+  id: string,
+  executor: DbExecutor = db,
+): Promise<RecurringRuleWithCategory | undefined> {
+  const [row] = await executor
+    .select(withCategory)
+    .from(recurringRules)
+    .leftJoin(
+      categories,
+      and(
+        eq(categories.id, recurringRules.categoryId),
+        eq(categories.userId, recurringRules.userId),
+      ),
+    )
+    .where(ownedFilter(recurringRules, scope, eq(recurringRules.id, id)))
+    .limit(1)
+  return row
+}
+
+/** Row lock held to the end of the write transaction (edit/delete races). */
+export async function lockRuleById(
+  scope: Scope,
+  id: string,
+  tx: TransactionWrite,
+): Promise<RecurringRuleRow | undefined> {
+  const [row] = await tx
+    .select()
+    .from(recurringRules)
+    .where(ownedFilter(recurringRules, scope, eq(recurringRules.id, id)))
+    .for('update')
+  return row
+}
+
+export async function insertRule(
+  scope: Scope,
+  values: NewRecurringRule,
+  tx: TransactionWrite,
+): Promise<RecurringRuleRow> {
+  const [row] = await tx
+    .insert(recurringRules)
+    .values(ownedValues(scope, values))
+    .returning()
+  if (!row) throw new Error('recurring_rules insert returned no row')
+  return row
+}
+
+export async function updateRuleById(
+  scope: Scope,
+  id: string,
+  changes: Partial<NewRecurringRule> & Pick<NewRecurringRule, 'updatedAt'>,
+  tx: TransactionWrite,
+): Promise<RecurringRuleRow | undefined> {
+  const [row] = await tx
+    .update(recurringRules)
+    .set(changes)
+    .where(ownedFilter(recurringRules, scope, eq(recurringRules.id, id)))
+    .returning()
+  return row
+}
+
+/** Soft delete (ADR-0015): only reachable when the ledger is empty (AC5.10). */
+export async function softDeleteRuleById(
+  scope: Scope,
+  id: string,
+  deletedAt: Date,
+  tx: TransactionWrite,
+): Promise<boolean> {
+  const [row] = await tx
+    .update(recurringRules)
+    .set({ deletedAt, updatedAt: deletedAt })
+    .where(ownedFilter(recurringRules, scope, eq(recurringRules.id, id)))
+    .returning({ id: recurringRules.id })
+  return row !== undefined
+}
+
+/** Ledger rows generated for one rule — the AC5.10 delete-guard count. */
+export async function countOccurrencesByRule(
+  scope: Scope,
+  ruleId: string,
+  executor: DbExecutor = db,
+): Promise<number> {
+  const [row] = await executor
+    .select({ count: sql<number>`count(*)::integer` })
+    .from(recurringOccurrences)
+    .where(
+      ownedFilter(
+        recurringOccurrences,
+        scope,
+        eq(recurringOccurrences.ruleId, ruleId),
+      ),
+    )
+  return row?.count ?? 0
+}
+
+/** Ledger counts for many rules at once (the list's occurrenceCount). */
+export async function occurrenceCountsByRule(
+  scope: Scope,
+  ruleIds: string[],
+): Promise<Map<string, number>> {
+  const map = new Map<string, number>()
+  if (ruleIds.length === 0) return map
+  const rows = await db
+    .select({
+      ruleId: recurringOccurrences.ruleId,
+      count: sql<number>`count(*)::integer`,
+    })
+    .from(recurringOccurrences)
+    .where(
+      ownedFilter(
+        recurringOccurrences,
+        scope,
+        inArray(recurringOccurrences.ruleId, ruleIds),
+      ),
+    )
+    .groupBy(recurringOccurrences.ruleId)
+  for (const row of rows) map.set(row.ruleId, row.count)
+  return map
+}
+
+/** Live rules matching the filter — the list's `total`. */
+export async function countRules(
+  scope: Scope,
+  status?: RecurringRuleRow['status'],
+): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::integer` })
+    .from(recurringRules)
+    .where(
+      ownedFilter(
+        recurringRules,
+        scope,
+        isNull(recurringRules.deletedAt),
+        status ? eq(recurringRules.status, status) : undefined,
+      ),
+    )
+  return row?.count ?? 0
+}
+
+/**
+ * ALL rules referencing a category, trashed ones included — the AC2.4
+ * DELETE guard. The composite foreign key is ON DELETE RESTRICT, so even a
+ * cancelled or soft-deleted rule row physically blocks the delete; counting
+ * everything here gives the friendly CONFLICT before the database error.
+ */
+export async function countRulesByCategory(
+  scope: Scope,
+  categoryId: string,
+  executor: DbExecutor = db,
+): Promise<number> {
+  const [row] = await executor
+    .select({ count: sql<number>`count(*)::integer` })
+    .from(recurringRules)
+    .where(
+      ownedFilter(
+        recurringRules,
+        scope,
+        eq(recurringRules.categoryId, categoryId),
+      ),
+    )
+  return row?.count ?? 0
+}
+
+/**
+ * ACTIVE, non-trashed rules referencing a category — the AC2.4 ARCHIVE
+ * guard: archiving is blocked only while a rule still generates from the
+ * category; cancelled or trashed rules may keep the reference.
+ */
+export async function countActiveRulesByCategory(
+  scope: Scope,
+  categoryId: string,
+  executor: DbExecutor = db,
+): Promise<number> {
+  const [row] = await executor
+    .select({ count: sql<number>`count(*)::integer` })
+    .from(recurringRules)
+    .where(
+      ownedFilter(
+        recurringRules,
+        scope,
+        eq(recurringRules.categoryId, categoryId),
+        eq(recurringRules.status, 'active'),
+        isNull(recurringRules.deletedAt),
+      ),
+    )
+  return row?.count ?? 0
+}
+
+/** One revision row, inside the same transaction as its mutation (ADR-0015). */
+export async function writeRevision(
+  scope: Scope,
+  values: Omit<NewRevision, 'id'>,
+  tx: TransactionWrite,
+): Promise<void> {
+  await tx
+    .insert(entityRevisions)
+    .values(ownedValues(scope, { ...values, id: crypto.randomUUID() }))
+}
+
+/**
+ * Serialize rule writes per user (same shape as the transactions repo):
+ * the advisory lock is taken even when the user has no rules yet, so
+ * concurrent mutations line up instead of racing on the same rows. Hold the
+ * lock through commit.
+ */
+export function inWriteTransaction<T>(
+  scope: Scope,
+  run: (tx: TransactionWrite) => Promise<T>,
+): Promise<T> {
+  async function locked(tx: TransactionWrite): Promise<T> {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`recurring:${scope.userId}`}::text, 0))`,
+    )
+    return run(tx)
+  }
+  return db.transaction(locked, { isolationLevel: 'read committed' })
 }

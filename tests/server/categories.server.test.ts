@@ -26,9 +26,13 @@ import { eq, sql } from 'drizzle-orm'
 
 import type { Scope } from '../../src/db/owned'
 import { db } from '../../src/db/client'
-import { categories, users } from '../../src/db/schema'
+import { categories, recurringRules, users } from '../../src/db/schema'
 import type { CategoryKind } from '../../src/features/categories/schema'
 import * as categoryRepo from '../../src/features/categories/server/repo'
+import {
+  cancelRule,
+  createRule,
+} from '../../src/features/recurring/server/service'
 import { AppError } from '../../src/lib/errors'
 import {
   archiveCategory,
@@ -955,13 +959,13 @@ describe('archive, unarchive and delete', () => {
     },
   )
 
-  // Until the dependent tables land, simulate only their counts. Ownership,
-  // transaction/locking, and the post-operation read still use PostgreSQL.
+  // Budgets land in Phase 6; their counts are still simulated here.
+  // Recurring rules are REAL since Phase 4 (task 4.4) — see the
+  // 'AC2.4 recurring rule guard' describe below, which drives the guard
+  // through actual rules instead of a repo spy.
   const zeroCounts = {
     transactions: 0,
-    recurringRules: 0,
     budgets: 0,
-    activeRecurringRules: 0,
     activeBudgets: 0,
   }
 
@@ -970,11 +974,6 @@ describe('archive, unarchive and delete', () => {
       label: 'transactions (including trash)',
       counts: { transactions: 3 },
       message: '3 transaction(s) (including trash)',
-    },
-    {
-      label: 'recurring rules',
-      counts: { recurringRules: 2 },
-      message: '2 recurring rule(s)',
     },
     { label: 'budgets', counts: { budgets: 1 }, message: '1 budget(s)' },
   ])(
@@ -999,11 +998,6 @@ describe('archive, unarchive and delete', () => {
   )
 
   test.each([
-    {
-      label: 'active recurring rules',
-      counts: { recurringRules: 2, activeRecurringRules: 2 },
-      message: '2 active recurring rule(s)',
-    },
     {
       label: 'active budgets',
       counts: { budgets: 1, activeBudgets: 1 },
@@ -1032,14 +1026,13 @@ describe('archive, unarchive and delete', () => {
     },
   )
 
-  test('historical transactions and inactive rules/budgets do not block archive', async () => {
+  test('historical transactions and inactive budgets do not block archive', async () => {
     const own = await addCategory(scopeA, 'Historical')
     const spy = vi
       .spyOn(categoryRepo, 'countReferences')
       .mockResolvedValueOnce({
         ...zeroCounts,
         transactions: 3,
-        recurringRules: 2,
         budgets: 1,
       })
     try {
@@ -1054,6 +1047,83 @@ describe('archive, unarchive and delete', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+})
+
+describe('AC2.4 recurring rule guard (Phase 4, task 4.4)', () => {
+  /** An active expense rule anchored in the past against `categoryId`. */
+  async function addRule(scope: Scope, categoryId: string): Promise<string> {
+    return (
+      await createRule(
+        scope,
+        {
+          kind: 'expense',
+          title: 'Rent',
+          amountMinor: 2_400_000,
+          categoryId,
+          frequency: 'monthly',
+          startDate: '2026-05-01',
+        },
+        NOW,
+      )
+    ).id
+  }
+
+  test('archive is refused while an ACTIVE rule uses the category, with the count', async () => {
+    const own = await addCategory(scopeA, 'Guarded')
+    await addRule(scopeA, own.id)
+    const error = await appErrorOf(
+      archiveCategory(scopeA, { id: own.id }, EDITED_AT),
+    )
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+    expect(error.message).toContain('1 active recurring rule(s)')
+    expect(await allCategories(scopeA)).toEqual([own])
+  })
+
+  test('delete is refused while any rule uses the category, with the count', async () => {
+    const own = await addCategory(scopeA, 'Guarded')
+    await addRule(scopeA, own.id)
+    const error = await appErrorOf(deleteCategory(scopeA, { id: own.id }))
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+    expect(error.message).toContain('1 recurring rule(s)')
+    expect(await categoryRepo.findById(scopeA, own.id)).toBeDefined()
+  })
+
+  test('archive is allowed after the rule is CANCELLED (AC2.4: active only)', async () => {
+    const own = await addCategory(scopeA, 'Guarded')
+    const ruleId = await addRule(scopeA, own.id)
+    await cancelRule(scopeA, { id: ruleId }, EDITED_AT)
+    const archived = await archiveCategory(scopeA, { id: own.id }, EDITED_AT)
+    expect(archived.isArchived).toBe(true)
+  })
+
+  test('delete stays refused after cancellation (the rule row still references it)', async () => {
+    const own = await addCategory(scopeA, 'Guarded')
+    const ruleId = await addRule(scopeA, own.id)
+    await cancelRule(scopeA, { id: ruleId }, EDITED_AT)
+    const error = await appErrorOf(deleteCategory(scopeA, { id: own.id }))
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+    expect(error.message).toContain('1 recurring rule(s)')
+  })
+
+  test('archive ignores a TRASHED rule (not active), delete still refused', async () => {
+    const own = await addCategory(scopeA, 'Guarded')
+    const ruleId = await addRule(scopeA, own.id)
+    await db
+      .update(recurringRules)
+      .set({ deletedAt: EDITED_AT })
+      .where(eq(recurringRules.id, ruleId))
+    const archived = await archiveCategory(scopeA, { id: own.id }, EDITED_AT)
+    expect(archived.isArchived).toBe(true)
+    const error = await appErrorOf(deleteCategory(scopeA, { id: own.id }))
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+  })
+
+  test('another user’s rule does not block (counts are scoped)', async () => {
+    const own = await addCategory(scopeA, 'Guarded')
+    const foreign = await addCategory(scopeB, 'Guarded')
+    await addRule(scopeB, foreign.id)
+    expect(await deleteCategory(scopeA, { id: own.id })).toEqual({ id: own.id })
   })
 })
 
