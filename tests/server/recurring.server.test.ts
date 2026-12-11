@@ -39,7 +39,10 @@ import {
   softDeleteTransaction,
 } from '../../src/features/transactions/server/service'
 import * as txnRepo from '../../src/features/transactions/server/repo'
-import { materializeForUser } from '../../src/features/recurring/server/materialize'
+import {
+  materializeForAllUsers,
+  materializeForUser,
+} from '../../src/features/recurring/server/materialize'
 import { AppError } from '../../src/lib/errors'
 import {
   cancelRule,
@@ -1305,5 +1308,269 @@ describe('upcoming projection (AC6.1–AC6.5)', () => {
     expect(view.items).toEqual([])
     expect(view.next30DaysTotals).toEqual([])
     expect(view.monthGrid.days).toEqual([])
+  })
+})
+
+/* ------------------------------------------------------------------ *
+ * Task 4.7 — the remaining "Tests required" cases: five concurrent
+ * runs, the six-week gap, pause/resume timing, the amount change after
+ * generation, and the cron/dev-runner aggregate over two users.
+ * LATER_TODAY is the same IST day as NOW; SIX_WEEKS_LATER is NOW+42d.
+ * ------------------------------------------------------------------ */
+
+const LATER_TODAY = new Date('2026-07-15T14:45:00.000Z')
+const SIX_WEEKS_LATER = new Date('2026-08-26T10:30:00.000Z')
+const AUG_10 = new Date('2026-08-10T10:30:00.000Z')
+
+describe('five concurrent runs (plan 4.7, risk #2)', () => {
+  test('racing materialisations post each due date exactly once', async () => {
+    const ruleId = await insertRule(scopeA, expenseA) // monthly on the 10th: 3 dues
+    const runs = await Promise.all(
+      Array.from({ length: 5 }, () => materializeForUser(scopeA, NOW)),
+    )
+
+    // No run may fail; runs that arrive after the winner report nothing.
+    for (const run of runs) {
+      expect(run.failedRules).toBe(0)
+      expect([0, 1]).toContain(run.rulesProcessed)
+    }
+    // The reported counts may split arbitrarily across the racers, but
+    // together they can never exceed one posting per due date.
+    const created = runs.reduce((sum, run) => sum + run.transactionsCreated, 0)
+    expect(created).toBe(3)
+
+    // The DATABASE state is the contract: exactly one ledger row and one
+    // transaction per due date, each ledger row linked to a distinct txn.
+    const ledger = await ruleLedger(ruleId)
+    expect(ledger.map((row) => row.dueDate)).toEqual([
+      '2026-05-10',
+      '2026-06-10',
+      '2026-07-10',
+    ])
+    const transactionIds = ledger.map((row) => row.transactionId)
+    expect(transactionIds.every((id) => id !== null)).toBe(true)
+    expect(new Set(transactionIds).size).toBe(3)
+    expect((await ruleTransactions(ruleId)).map((row) => row.date)).toEqual([
+      '2026-05-10',
+      '2026-06-10',
+      '2026-07-10',
+    ])
+
+    // Once settled, the day stamp short-circuits the next same-day run.
+    const second = await materializeForUser(scopeA, NOW)
+    expect(second).toEqual({
+      rulesProcessed: 0,
+      transactionsCreated: 0,
+      failedRules: 0,
+      skipped: true,
+    })
+    expect(await ruleLedger(ruleId)).toHaveLength(3)
+    expect(await ruleTransactions(ruleId)).toHaveLength(3)
+  })
+})
+
+describe('six-week gap (plan 4.7: every missed occurrence, original due date)', () => {
+  test('weekly: six missed postings land with their original dates', async () => {
+    const ruleId = await insertRule(scopeA, expenseA, {
+      title: 'Gym',
+      amountMinor: 50_000,
+      frequency: 'weekly',
+      startDate: '2026-07-01',
+      generateFromDate: '2026-07-01',
+    })
+    expect((await materializeForUser(scopeA, NOW)).transactionsCreated).toBe(3)
+
+    const afterGap = await materializeForUser(scopeA, SIX_WEEKS_LATER)
+    expect(afterGap).toMatchObject({ transactionsCreated: 6, skipped: false })
+    expect((await ruleTransactions(ruleId)).map((row) => row.date)).toEqual([
+      '2026-07-01',
+      '2026-07-08',
+      '2026-07-15',
+      '2026-07-22',
+      '2026-07-29',
+      '2026-08-05',
+      '2026-08-12',
+      '2026-08-19',
+      '2026-08-26',
+    ])
+    const ledger = await ruleLedger(ruleId)
+    expect(ledger).toHaveLength(9)
+    expect(new Set(ledger.map((row) => row.dueDate)).size).toBe(9)
+  })
+
+  test('monthly: the missed 08-10 posts once, with its original date', async () => {
+    const ruleId = await insertRule(scopeA, expenseA) // monthly, anchored on the 10th
+    expect((await materializeForUser(scopeA, NOW)).transactionsCreated).toBe(3)
+
+    const afterGap = await materializeForUser(scopeA, SIX_WEEKS_LATER)
+    expect(afterGap).toMatchObject({ transactionsCreated: 1, skipped: false })
+    expect((await ruleTransactions(ruleId)).map((row) => row.date)).toEqual([
+      '2026-05-10',
+      '2026-06-10',
+      '2026-07-10',
+      '2026-08-10',
+    ])
+    expect(await ruleLedger(ruleId)).toHaveLength(4)
+  })
+})
+
+describe('pause and resume timing (AC5.5)', () => {
+  test('paused on its due day: nothing posts while paused; resume posts today', async () => {
+    const ruleId = await insertRule(scopeA, expenseA, {
+      startDate: TODAY, // the first occurrence falls due today
+      generateFromDate: TODAY,
+    })
+    await pauseRule(scopeA, { id: ruleId }, NOW)
+    const whilePaused = await materializeForUser(scopeA, NOW)
+    expect(whilePaused.transactionsCreated).toBe(0)
+    expect(await ruleLedger(ruleId)).toHaveLength(0)
+
+    // Resume later the SAME day: generate_from = today, never a backfill.
+    const resumed = await resumeRule(scopeA, { id: ruleId }, LATER_TODAY)
+    expect(resumed.status).toBe('active')
+    const afterResume = await materializeForUser(scopeA, LATER_TODAY)
+    expect(afterResume).toMatchObject({ transactionsCreated: 1 })
+    expect((await ruleTransactions(ruleId)).map((row) => row.date)).toEqual([
+      TODAY,
+    ])
+
+    // The fresh run stamped the day: a same-day re-run posts nothing.
+    const again = await materializeForUser(scopeA, LATER_TODAY)
+    expect(again.skipped).toBe(true)
+    expect(await ruleLedger(ruleId)).toHaveLength(1)
+  })
+
+  test('resumed mid-month: the missed due date never posts; the next due does', async () => {
+    // Monthly on the 10th, paused since June: 06-10 and 07-10 were missed.
+    const ruleId = await insertRule(scopeA, expenseA, {
+      status: 'paused',
+      pausedOn: '2026-06-01',
+    })
+    await resumeRule(scopeA, { id: ruleId }, NOW) // generate_from = today
+    const run = await materializeForUser(scopeA, NOW)
+    expect(run.transactionsCreated).toBe(0)
+    expect(await ruleLedger(ruleId)).toHaveLength(0)
+
+    // The first occurrence ≥ today (08-10) posts on its own due day.
+    const nextDue = await materializeForUser(scopeA, AUG_10)
+    expect(nextDue).toMatchObject({ transactionsCreated: 1 })
+    expect((await ruleTransactions(ruleId)).map((row) => row.date)).toEqual([
+      '2026-08-10',
+    ])
+    expect(await ruleLedger(ruleId)).toHaveLength(1)
+  })
+})
+
+describe('amount change after generation (AC5.6)', () => {
+  test('the next occurrence posts the new amount; the old one keeps the old', async () => {
+    const ruleId = await insertRule(scopeA, expenseA, {
+      title: 'Gym',
+      amountMinor: 100_000, // ₹1,000.00
+      frequency: 'weekly',
+      startDate: '2026-07-09',
+      generateFromDate: '2026-07-09',
+    })
+    await materializeForUser(scopeA, NOW) // posts 07-09 at the original amount
+    await updateRule(scopeA, { id: ruleId, amountMinor: 250_000 }, NOW) // ₹2,500.00
+
+    const next = await materializeForUser(scopeA, TOMORROW)
+    expect(next).toMatchObject({ transactionsCreated: 1 })
+
+    const txns = await db
+      .select({
+        date: transactionsTable.date,
+        amountMinor: transactionsTable.amountMinor,
+      })
+      .from(transactionsTable)
+      .where(eq(transactionsTable.recurringRuleId, ruleId))
+    const amountOn = new Map(txns.map((row) => [row.date, row.amountMinor]))
+    expect(amountOn.get('2026-07-09')).toBe(100_000) // history untouched
+    expect(amountOn.get('2026-07-16')).toBe(250_000) // new posting, new amount
+
+    // The ledger snapshots the amount per occurrence as well.
+    const ledger = await db
+      .select({
+        dueDate: recurringOccurrences.dueDate,
+        amountMinor: recurringOccurrences.amountMinor,
+      })
+      .from(recurringOccurrences)
+      .where(eq(recurringOccurrences.ruleId, ruleId))
+    const ledgerAmountOn = new Map(
+      ledger.map((row) => [row.dueDate, row.amountMinor]),
+    )
+    expect(ledgerAmountOn.get('2026-07-09')).toBe(100_000)
+    expect(ledgerAmountOn.get('2026-07-16')).toBe(250_000)
+  })
+})
+
+describe('materializeForAllUsers (cron + dev runner, ADR-0008)', () => {
+  test('two users each get their own postings; the summary counts are exact', async () => {
+    const ruleA = await insertRule(scopeA, expenseA) // monthly on the 10th: 3 dues
+    const ruleB = await insertRule(scopeB, expenseB, {
+      title: 'Gym',
+      amountMinor: 50_000,
+      frequency: 'weekly',
+      startDate: '2026-07-08',
+      generateFromDate: '2026-07-08', // 07-08 and 07-15 are due by NOW
+    })
+
+    const summary = await materializeForAllUsers(NOW)
+    expect(summary).toEqual({
+      usersProcessed: 2,
+      usersFailed: 0,
+      transactionsCreated: 5, // 3 for A + 2 for B
+      failedRules: 0,
+    })
+
+    // Every posting stays inside its own user scope: A's transactions
+    // reference A's rule and A's category only — and vice versa.
+    const txns = await db
+      .select({
+        userId: transactionsTable.userId,
+        ruleId: transactionsTable.recurringRuleId,
+        categoryId: transactionsTable.categoryId,
+      })
+      .from(transactionsTable)
+    expect(txns).toHaveLength(5)
+    for (const txn of txns) {
+      if (txn.userId === userA) {
+        expect(txn.ruleId).toBe(ruleA)
+        expect(txn.categoryId).toBe(expenseA)
+      } else {
+        expect(txn.userId).toBe(userB)
+        expect(txn.ruleId).toBe(ruleB)
+        expect(txn.categoryId).toBe(expenseB)
+      }
+    }
+    // The ledger is scoped the same way: no rule appears under the wrong user.
+    const ledger = await db
+      .select({
+        userId: recurringOccurrences.userId,
+        ruleId: recurringOccurrences.ruleId,
+      })
+      .from(recurringOccurrences)
+    expect(ledger).toHaveLength(5)
+    for (const row of ledger) {
+      expect(row.ruleId).toBe(row.userId === userA ? ruleA : ruleB)
+    }
+    // One aggregate run stamped BOTH users.
+    const stamps = await db
+      .select({ id: users.id, stamp: users.lastRecurringRunOn })
+      .from(users)
+    expect(new Map(stamps.map((row) => [row.id, row.stamp]))).toEqual(
+      new Map([
+        [userA, TODAY],
+        [userB, TODAY],
+      ]),
+    )
+
+    // A second aggregate run posts nothing (per-user day stamps).
+    const again = await materializeForAllUsers(NOW)
+    expect(again).toEqual({
+      usersProcessed: 2,
+      usersFailed: 0,
+      transactionsCreated: 0,
+      failedRules: 0,
+    })
   })
 })

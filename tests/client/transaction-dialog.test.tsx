@@ -369,3 +369,25 @@ test('Escape and Cancel discard the draft, restore focus, and never submit', asy
 
   expect(onCreate).not.toHaveBeenCalled()
 })
+
+test('a submit click validates in place and an empty draft never saves', async () => {
+  // The amount field is focused from open; the submit button must not blur
+  // it (mousedown default) — blur + submit validation in the same tick
+  // dropped the errors, so an empty submit silently did nothing.
+  const { onCreate } = renderDialog({ today: '2026-12-11' })
+  await page.getByRole('button', { name: 'Open' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add transaction' })
+  await expect.element(dialog).toBeVisible()
+
+  await dialog.getByRole('button', { name: 'Add transaction' }).click()
+  await expect.element(dialog.getByText('Enter an amount.')).toBeVisible()
+  expect(onCreate).not.toHaveBeenCalled()
+
+  await dialog.getByRole('textbox', { name: 'Amount' }).fill('250')
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOptions(GROCERIES)
+  await dialog.getByRole('button', { name: 'Add transaction' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(onCreate).toHaveBeenCalledTimes(1)
+})

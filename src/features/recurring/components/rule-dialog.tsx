@@ -193,6 +193,13 @@ export const RuleDialog = forwardRef<RuleDialogHandle, RuleDialogProps>(
 
     const form = useForm({
       defaultValues: initialDraft,
+      // A submit click must always revalidate fresh: a field-level onBlur
+      // validation can latch a stale error (the field's derived value briefly
+      // trails a just-committed change), which would flip canSubmit false and
+      // make TanStack's handleSubmit early-return on the FIRST attempt — the
+      // submit silently does nothing. With this, every click runs the full
+      // validation; onSubmit still only fires when the draft is valid.
+      canSubmitWhenInvalid: true,
       validators: {
         // Validates the RAW draft minus kind (kind lives in dialog state);
         // parsing happens at submit, where the transform runs exactly once.

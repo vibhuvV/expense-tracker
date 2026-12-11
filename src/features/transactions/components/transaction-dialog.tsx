@@ -175,6 +175,13 @@ export const TransactionDialog = forwardRef<
 
   const form = useForm({
     defaultValues: initialDraft,
+    // A submit click must always revalidate fresh: a field-level onBlur
+    // validation can latch a stale error (the field's derived value briefly
+    // trails a just-committed change), which would flip canSubmit false and
+    // make TanStack's handleSubmit early-return on the FIRST attempt — the
+    // submit silently does nothing. With this, every click runs the full
+    // validation; onSubmit still only fires when the draft is valid.
+    canSubmitWhenInvalid: true,
     validators: {
       // Validates the RAW draft minus kind (kind lives in dialog state);
       // parsing happens on the server, where the transform runs exactly once.
@@ -697,6 +704,12 @@ export const TransactionDialog = forwardRef<
                   type="submit"
                   className="btn btn-primary"
                   disabled={submitting}
+                  // Keep focus where it is while submitting: a blur here
+                  // would run the focused field's onBlur validation in the
+                  // same tick as the submit validation, and TanStack drops
+                  // the other fields' submit errors when they race — an
+                  // empty submit then silently does nothing.
+                  onMouseDown={(event) => event.preventDefault()}
                 >
                   {submitting && (
                     <span
