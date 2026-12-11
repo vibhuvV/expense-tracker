@@ -358,7 +358,9 @@ export const calendarEntryDto = z.object({
   kind: recurringKindSchema,
   amountMinor: safeAmount,
   currency: z.string().length(3),
-  /** Notes, falling back to the category name (mirrors the txn list). */
+  /** What the row is called: for a transaction, its notes falling back to
+   * the category name (mirrors the transactions list); for a projection,
+   * the RULE's title — the upcoming bill's name. */
   title: z.string(),
   categoryId: z.string(),
   categoryName: z.string(),

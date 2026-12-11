@@ -487,6 +487,7 @@ describe('calendarDay: entry shape and ordering', () => {
       kind: 'expense',
       amountMinor: 50_000,
       currency: 'INR',
+      title: 'Alpha', // a projection names the RULE (not notes/category)
       categoryId: expenseA,
       categoryName: 'Rent',
       categoryColor: '#3b82f6',
@@ -495,6 +496,7 @@ describe('calendarDay: entry shape and ordering', () => {
     })
     expect('id' in (future.entries[0] ?? {})).toBe(false)
     expect(future.entries[1]).toMatchObject({
+      title: 'Beta',
       recurringRuleId: beta,
       amountMinor: 30_000,
     })
