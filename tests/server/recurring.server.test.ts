@@ -790,6 +790,73 @@ describe('rules service: update (AC5.6, Architecture §6)', () => {
     expect(await ruleLedger(ruleId)).toHaveLength(0)
   })
 
+  test('a startDate-only edit past the stored end date is a VALIDATION on startDate', async () => {
+    const ruleId = await insertRule(scopeA, expenseA, {
+      startDate: '2026-01-10',
+      generateFromDate: '2026-01-10',
+      endDate: '2026-06-30',
+    })
+    // End-date pickers only guard the end field; moving the anchor alone
+    // used to reach the database CHECK as a raw 500.
+    const error = await appErrorOf(
+      updateRule(scopeA, { id: ruleId, startDate: '2026-07-01' }, NOW),
+    )
+    expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+    expect(error.fieldErrors?.startDate).toBeDefined()
+
+    // Nothing was written: the row stands and no update revision leaked
+    // (insertRule writes no revision, so the count stays at zero).
+    const row = await ruleRow(ruleId)
+    expect(row).toMatchObject({
+      startDate: '2026-01-10',
+      endDate: '2026-06-30',
+    })
+    expect(await ruleRevisionCount(ruleId)).toBe(0)
+  })
+
+  test('startDate and endDate bumped together keeps working', async () => {
+    const ruleId = await insertRule(scopeA, expenseA, {
+      startDate: '2026-01-10',
+      generateFromDate: '2026-01-10',
+      endDate: '2026-06-30',
+    })
+    const dto = await updateRule(
+      scopeA,
+      { id: ruleId, startDate: '2026-07-01', endDate: '2026-12-31' },
+      NOW,
+    )
+    expect(dto).toMatchObject({
+      startDate: '2026-07-01',
+      endDate: '2026-12-31',
+    })
+    const row = await ruleRow(ruleId)
+    // The schedule edit still moves generation forward (never backfills).
+    expect(row).toMatchObject({
+      startDate: '2026-07-01',
+      endDate: '2026-12-31',
+      generateFromDate: TODAY,
+    })
+  })
+
+  test('an endDate-only edit against a NEW startDate stays guarded by the schema', async () => {
+    // Both arriving is validated by the Zod superRefine (endDate ≥ startDate);
+    // the service re-check remains for the endDate-only-vs-stored-start path.
+    const ruleId = await insertRule(scopeA, expenseA, {
+      startDate: '2026-03-01',
+      generateFromDate: '2026-03-01',
+    })
+    const error = await appErrorOf(
+      updateRule(
+        scopeA,
+        { id: ruleId, startDate: '2026-07-01', endDate: '2026-06-30' },
+        NOW,
+      ),
+    )
+    expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+    expect(error.fieldErrors?.endDate).toBeDefined()
+    expect(await ruleRevisionCount(ruleId)).toBe(0) // no update revision
+  })
+
   test('a cancelled rule is terminal: 409 on any edit', async () => {
     const ruleId = await insertRule(scopeA, expenseA, {
       status: 'cancelled',

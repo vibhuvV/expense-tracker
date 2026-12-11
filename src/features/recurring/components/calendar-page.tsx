@@ -348,9 +348,10 @@ export function CalendarPage({
   // The 30-day window always starts at the server's today, so it does NOT
   // depend on the viewed month — query it without one.
   const upcoming = useQuery(upcomingBillsQuery(userId))
-  // AC6.5 banner signal: the rules total is UNFILTERED, so the banner
-  // hides the moment the user owns any rule (active, paused or cancelled).
-  const rules = useQuery(recurringRulesQuery(userId, { status: 'active' }))
+  // AC6.5 banner signal: the status filter is deliberately ABSENT — the
+  // DTO's total is the unfiltered count, so the banner ("no rules at all")
+  // hides for a paused-only or cancelled-only user exactly as amended.
+  const rules = useQuery(recurringRulesQuery(userId, {}))
 
   // Active categories for the create-rule dialog's picker — loaded only
   // while it is open, exactly like the transactions page.
@@ -397,6 +398,9 @@ export function CalendarPage({
   }
 
   const upcomingItems = upcoming.data?.items ?? []
+  // AC6.2 in the grid: when any rule posts today, TODAY's cell carries a
+  // small marker too (the 30-day list below keeps the full badge).
+  const postsToday = upcomingItems.some((bill) => bill.postsToday)
   const showRulesBanner = rules.data?.total === 0
 
   return (
@@ -523,9 +527,19 @@ export function CalendarPage({
                             cell.expense.length > 0
                               ? `expenses ${perCurrency(cell.expense)}`
                               : 'no expenses'
-                          }`}
-                          className="flex h-full w-full flex-col items-start gap-0.5 p-1 text-left transition-colors hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:p-1.5"
+                          }${isToday && postsToday ? ', posts today' : ''}`}
+                          className={`relative flex h-full w-full flex-col items-start gap-0.5 p-1 text-left transition-colors hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:p-1.5`}
                         >
+                          {isToday && postsToday && (
+                            // AC6.2 in the grid: a tiny success dot marks
+                            // that a rule posts today (full badge lives in
+                            // the 30-day list below).
+                            <span
+                              aria-hidden="true"
+                              title="A rule posts today"
+                              className="absolute top-1 right-1 size-1.5 rounded-full bg-success sm:size-2"
+                            />
+                          )}
                           <span className={numberClasses}>
                             {Number(cell.date.slice(8, 10))}
                           </span>

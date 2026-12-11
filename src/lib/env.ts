@@ -87,8 +87,23 @@ const envSchema = z.object({
   MAIL_OUTBOX_FILE: optionalString,
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
-  /** Recurring-materialiser cron (Phase 4). The cron route is 404 while unset. */
-  CRON_SECRET: optionalString,
+  /**
+   * Recurring-materialiser cron (Phase 4). The cron route is 404 while
+   * unset; WHEN SET it guards full multi-user materialisation, so a short
+   * or guessable token is refused outright — anything shorter than 32
+   * characters fails validation (the timing-safe compare cannot rescue a
+   * weak secret; generate with `openssl rand -base64 32`).
+   */
+  CRON_SECRET: z.preprocess(
+    emptyAsUndefined,
+    z
+      .string()
+      .min(
+        32,
+        'must be at least 32 characters (generate one with `openssl rand -base64 32`)',
+      )
+      .optional(),
+  ),
 })
 
 const parsed = envSchema.safeParse(

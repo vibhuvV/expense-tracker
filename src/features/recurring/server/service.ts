@@ -408,6 +408,23 @@ export async function updateRule(
     }
     if (data.startDate !== undefined && data.startDate !== existing.startDate) {
       track('startDate', data.startDate, existing.startDate)
+      // Mirror of the end-date branch below: the anchor must not move past
+      // the effective end date — the new one when it arrives in the same
+      // edit, otherwise the stored (unchanged) one. Without this, a
+      // startDate-only edit past the unchanged end date would trip the
+      // end_date ≥ start_date database check as a raw 500.
+      const effectiveEnd = data.endDate ?? existing.endDate
+      if (effectiveEnd !== null && data.startDate > effectiveEnd) {
+        throw new AppError(
+          'VALIDATION',
+          'The start date must be on or before the end date.',
+          {
+            fieldErrors: {
+              startDate: 'The start date must be on or before the end date.',
+            },
+          },
+        )
+      }
     }
     if (data.endDate !== undefined && data.endDate !== existing.endDate) {
       // The schema validates endDate ≥ startDate when both arrive; when only

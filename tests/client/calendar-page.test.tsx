@@ -6,6 +6,7 @@ import { page } from 'vitest/browser'
 import type {
   CalendarDay,
   CalendarMonth,
+  RecurringRuleDto,
   UpcomingBills,
 } from '../../src/features/recurring/schema'
 import { CalendarPage } from '../../src/features/recurring/components/calendar-page'
@@ -153,8 +154,8 @@ function renderCalendar(overrides?: {
   calendar?: CalendarMonth
   day?: CalendarDay
   upcoming?: UpcomingBills
-  /** The unfiltered rules total behind the AC6.5 banner signal. */
-  ruleTotal?: number
+  /** The rules list the banner signal reads; total is unfiltered. */
+  rules?: { items: RecurringRuleDto[]; total: number }
 }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -175,10 +176,13 @@ function renderCalendar(overrides?: {
       monthGrid: { month: MONTH, days: [], totals: [] },
     },
   )
-  client.setQueryData(recurringKeys.list(USER, { status: 'active' }), {
-    items: [],
-    total: overrides?.ruleTotal ?? 1,
-  })
+  client.setQueryData(
+    recurringKeys.list(USER, {}),
+    overrides?.rules ?? {
+      items: [],
+      total: 1,
+    },
+  )
   if (overrides?.day) {
     client.setQueryData(calendarDayKeys.day(USER, TODAY), overrides.day)
   }
@@ -282,7 +286,7 @@ test('with nothing scheduled the grid stays and the page says no bills', async (
 })
 
 test('with no rules at all a slim AC6.5 banner sits above the always-on grid', async () => {
-  renderCalendar({ ruleTotal: 0 })
+  renderCalendar({ rules: { items: [], total: 0 } })
 
   await expect.element(page.getByText(/No recurring rules yet/)).toBeVisible()
   await expect
@@ -294,4 +298,58 @@ test('with no rules at all a slim AC6.5 banner sits above the always-on grid', a
   await page.getByRole('button', { name: 'Create a rule' }).click()
   const ruleDialog = page.getByRole('dialog', { name: 'New recurring rule' })
   await expect.element(ruleDialog).toBeVisible()
+})
+
+test('a paused-only user owns rules, so the AC6.5 banner stays off', async () => {
+  // The banner reads the UNFILTERED total: one paused rule is still "has
+  // rules", so no "no recurring rules yet" explainer may appear.
+  const pausedRule: RecurringRuleDto = {
+    id: 'rule-paused',
+    kind: 'expense',
+    title: 'Rent',
+    notes: null,
+    amountMinor: 250000,
+    currency: 'INR',
+    categoryId: 'cat-rent',
+    categoryName: 'Rent',
+    frequency: 'monthly',
+    startDate: '2026-01-31',
+    endDate: null,
+    status: 'paused',
+    pausedOn: '2026-06-01',
+    cancelledOn: null,
+    nextDueDate: null,
+    yearlyCostMinor: 3000000,
+    occurrenceCount: 5,
+    createdAt: '2026-06-15T10:30:00.000Z',
+    updatedAt: '2026-06-15T10:30:00.000Z',
+  }
+  renderCalendar({ rules: { items: [pausedRule], total: 1 } })
+
+  await expect
+    .element(page.getByRole('button', { name: 'Create a rule' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(page.getByText(/No recurring rules yet/))
+    .not.toBeInTheDocument()
+  // The grid stays on screen as usual.
+  await expect.element(page.getByText('June 2026').first()).toBeVisible()
+})
+
+test("a rule posting today marks TODAY's grid cell as well as the list", async () => {
+  renderCalendar({ calendar: calendarFixture, upcoming: upcomingFixture })
+
+  // The list keeps its full badge…
+  await expect.element(page.getByText('Posts today')).toBeVisible()
+  // …and TODAY's cell carries the marker: announced in the accessible
+  // name, with a visible dot (title-hinted, decorative to AT).
+  const todayCell = page.getByRole('button', {
+    name: /Today: income ₹2,500\.00, expenses ₹15,000\.00, posts today/,
+  })
+  await expect.element(todayCell).toBeVisible()
+  // The dot is unstyled (zero-box) in the bare test browser — assert
+  // presence; the accessible-name suffix above is the real contract.
+  await expect
+    .element(todayCell.getByTitle('A rule posts today'))
+    .toBeInTheDocument()
 })

@@ -100,4 +100,31 @@ describe('env validation', () => {
       await expect(importEnv()).rejects.toThrow(/postgres/)
     },
   )
+
+  describe('CRON_SECRET (optional, but min 32 chars when set)', () => {
+    beforeEach(() => {
+      // The two required variables every case below needs.
+      process.env.DATABASE_URL =
+        'postgres://postgres:postgres@localhost:5432/expense_tracker'
+      process.env.BETTER_AUTH_SECRET = 'a'.repeat(32)
+    })
+
+    it('accepts a 32-character secret', async () => {
+      process.env.CRON_SECRET = 'c'.repeat(32)
+      const env = await importEnv()
+      expect(env.cronSecret).toBe('c'.repeat(32))
+    })
+
+    it('rejects a 31-character secret, naming the variable and the rule', async () => {
+      process.env.CRON_SECRET = 'c'.repeat(31)
+      await expect(importEnv()).rejects.toThrow(/CRON_SECRET/)
+      await expect(importEnv()).rejects.toThrow(/at least 32 characters/)
+    })
+
+    it('still treats an empty string as unset (route disabled)', async () => {
+      process.env.CRON_SECRET = ''
+      const env = await importEnv()
+      expect(env.cronSecret).toBeUndefined()
+    })
+  })
 })
