@@ -27,12 +27,16 @@ export interface MailInput {
 
 type Provider = (mail: MailInput) => Promise<void>
 
-const consoleProvider: Provider = (mail) => {
+const consoleProvider: Provider = async (mail) => {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'The console mail provider is only available in development.',
+    )
+  }
   // ADR-0014 exception to the logging redaction rules: the dev console must
   // show the verification/reset link or authentication cannot be exercised
   // at all. Recipient + subject + body; nothing else (no headers, no tokens).
   logger.info(`mail to=${mail.to} subject="${mail.subject}" ${mail.text}`)
-  return Promise.resolve()
 }
 
 const fileProvider: Provider = async (mail) => {

@@ -323,6 +323,7 @@ describe('sessions (AC1.5)', () => {
       headers: { cookie: cookie! },
     })
     expect(echoed.status).toBe(200)
+    expect(echoed.headers.get('cache-control')).toBe('no-store')
     const session = (await echoed.json()) as {
       user?: { email: string } | null
     } | null
@@ -445,6 +446,9 @@ describe('password reset (AC1.6)', () => {
       email: `nobody-${runId}@example.test`,
       redirectTo: '/reset-password',
     })
+    // Enumeration safety (AC1.6): the unknown email gets the SAME response as
+    // a known one — status AND body shape.
+    expect(unknownRequest.status).toBe(200)
     expect(await unknownRequest.json()).toEqual(requestBody)
 
     // The mailed link is single-use and bound to this server's origin.

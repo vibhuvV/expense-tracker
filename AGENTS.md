@@ -4,7 +4,7 @@ Personal finance web app for tracking income, expenses, recurring outflows, budg
 net worth, with rule-based insights. Iteration 1 is manual data entry only (no bank integrations).
 One full-stack TypeScript codebase: TanStack Start + PostgreSQL (Drizzle ORM) + daisyUI on Tailwind CSS.
 
-**Status:** Phase 0 (foundations) is merged to `main`; Phase 1 (auth) is next. Commands below all exist
+**Status:** Phases 0 (foundations) and 1 (auth) are merged to `main`. Commands below all exist
 except the last row (`pnpm db:seed` · `pnpm recurring:run`, Phases 3–4).
 Order of work: [Implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
@@ -47,7 +47,7 @@ Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typeche
 
 - TypeScript strict. Zod schemas in each feature's `schema.ts` are the single source of truth for data that
   crosses a boundary (`z.infer` for types). Drizzle types stay inside repositories and services.
-- TanStack Form + `@tanstack/zod-adapter` for forms; TanStack Query for server state (keys per feature, one
+- TanStack Form with Zod schemas for forms; TanStack Query for server state (keys per feature, one
   invalidation helper per aggregate).
 - Small functions, clear names, comment the *why* of non-obvious logic, no dead code, no speculative features
   (put ideas in `docs/BACKLOG.md`).

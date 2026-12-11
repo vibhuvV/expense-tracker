@@ -75,16 +75,6 @@ function applySecurityHeaders(headers: Headers): void {
 }
 
 /**
- * Cache-control hook point. Phase 1 (task 1.5) adds the session middleware,
- * which contributes `context.session`; that value lands in the accumulated
- * context this middleware sees after `next()` resolves, and authenticated
- * responses must then be `Cache-Control: no-store`.
- */
-function isAuthenticated(_context: unknown): boolean {
-  return false // Phase 0 placeholder — no session middleware yet.
-}
-
-/**
  * Outermost request middleware: request id → (CSRF → handler) → headers,
  * error mapping, logging. CSRF sits inside so its rejection responses also
  * carry the security headers and appear in the request log.
@@ -125,7 +115,8 @@ const requestHardening = createMiddleware().server(
 
     const { response } = result
     applySecurityHeaders(response.headers)
-    if (isAuthenticated(result.context)) {
+    // Pages and auth API responses can depend on a session cookie.
+    if (handlerType === 'router' || result.pathname.startsWith('/api/auth/')) {
       response.headers.set('Cache-Control', 'no-store')
     }
     logger.request(requestId, result.pathname, performance.now() - startedAtMs)

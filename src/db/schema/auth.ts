@@ -15,8 +15,10 @@
  * the recurring materialiser's repository (Phase 4).
  *
  * UUID generation stays application-side: Better Auth is configured with
- * `advanced.database.generateId: "uuid"` (crypto.randomUUID), so ids are
- * plain `text` primary keys.
+ * `advanced.database.generateId: () => crypto.randomUUID()` (the function
+ * form — the `"uuid"` shorthand means "Postgres generates", which the pg
+ * Drizzle adapter does not honour for these tables), so ids are plain
+ * `text` primary keys.
  */
 import {
   bigint,

@@ -30,8 +30,9 @@ export type OwnedTable = { userId: PgColumn }
 
 /**
  * WHERE clause for select / update / delete: ownership ANDed with the given
- * conditions. Returns undefined only when handed no conditions and an empty
- * scope — callers must never build an unfiltered statement with it.
+ * conditions. The result is always a truthy SQL condition (ownership is
+ * never omitted), so callers cannot accidentally build an unfiltered
+ * statement through this helper.
  */
 export function ownedFilter(
   table: OwnedTable,

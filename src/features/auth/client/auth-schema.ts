@@ -53,12 +53,17 @@ export const resetPasswordFormSchema = z.object({ password: passwordSchema })
 
 /**
  * A redirect target may only be a path inside the app (never `//host`, which
- * browsers treat as protocol-relative, and never an absolute URL). Applied to
- * the `?redirect=` search param of /login; a tampered value simply falls back
- * to the dashboard.
+ * browsers treat as protocol-relative, never an absolute URL, and never the
+ * `/\host` form — WHATWG URL parsers treat a backslash exactly like a slash,
+ * so it is protocol-relative by the same trick). Applied to the `?redirect=`
+ * search param of /login; a tampered value simply falls back to the dashboard.
  */
 export function isSafeRedirectPath(value: string): boolean {
-  return value.startsWith('/') && !value.startsWith('//')
+  return (
+    value.startsWith('/') &&
+    !value.startsWith('//') &&
+    !['\\', '\t', '\n', '\r'].some((character) => value.includes(character))
+  )
 }
 
 const safeRedirectParam = z

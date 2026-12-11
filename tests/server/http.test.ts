@@ -41,6 +41,7 @@ test('GET /api/health returns 200 {"status":"ok"}', async () => {
 test('GET / carries the security headers from src/start.ts', async () => {
   const response = await fetch(`${testServer().baseUrl}/`)
   expect(response.status).toBe(200)
+  expect(response.headers.get('cache-control')).toBe('no-store')
   for (const header of [
     'content-security-policy',
     'x-content-type-options',
@@ -90,10 +91,10 @@ test('the same POST with a same-origin Origin is not CSRF-rejected', async () =>
   // registry is empty in nitro production builds, so resolution itself fails
   // and the wire error surfaces as HTTP 200 + a JSON error body — assert the
   // BODY, not the status. What matters here is the CSRF dimension only: the
-  // failure code must be a function-pipeline error, never a CSRF rejection
-  // (once #23 is fixed this call becomes `code: "UNAUTHORIZED"` — the
-  // cookie-less call hits sessionMiddleware, the 401 shape proven in
-  // auth.http.test.ts).
+  // failure code must be a function-pipeline error, never a CSRF rejection.
+  // The 401 boundary itself is proven by the schema-guard source check (the
+  // middleware is attached) and the sessionMiddleware code, NOT yet over the
+  // wire — once BACKLOG #23 is fixed this call becomes `code: "UNAUTHORIZED"`.
   const body = (await response.json()) as { code?: string; pong?: string }
   expect(body.code).toEqual(expect.any(String))
   expect(['FORBIDDEN', 'CSRF']).not.toContain(body.code)

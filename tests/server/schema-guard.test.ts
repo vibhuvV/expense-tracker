@@ -158,8 +158,12 @@ describe('schema guard: sessionMiddleware source check (Architecture §7)', () =
     expect(source, `${path} writes createServerFn chains`).toContain(
       'createServerFn(',
     )
-    // The literal chain shape the Start compiler requires; a file that drops
-    // the middleware drops the auth boundary and fails this test.
-    expect(source).toMatch(/\.middleware\(\s*\[\s*sessionMiddleware\s*\]\s*\)/)
+    // The literal chain shape the Start compiler requires; the middleware
+    // array must CONTAIN sessionMiddleware but may compose additional
+    // middleware around it (Phase 2+ composed chains must not false-fail).
+    // A file that drops sessionMiddleware drops the boundary and fails here.
+    expect(source).toMatch(
+      /\.middleware\(\s*\[[^\]]*\bsessionMiddleware\b[^\]]*\]/,
+    )
   })
 })

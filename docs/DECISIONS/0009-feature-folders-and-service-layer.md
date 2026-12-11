@@ -37,13 +37,13 @@ application code; `Scope` is built only in `sessionMiddleware` and `requireSessi
 - Income (5, `sort_order` 1–5): Salary, Freelance, Interest/Dividends, Gifts, Other.
 - `is_fixed = true` only for the starred three (Rent, Utilities, Subscriptions).
 - `colour`: 6-digit hex string (`/^#[0-9a-f]{6}$/`), distinct across the 18 seeds.
-- `icon`: lucide icon **name string** (e.g. `"utensils"`), one per seed, 1–40 chars.
+- `icon`: lucide icon **name string** (e.g. `"utensils"`), one per seed, 1–64 chars.
 - `is_seed: true`, `is_archived: false` on all seeds; `sort_order` is the seed list position per kind and becomes
   user data on reorder (Phase 2).
 
 **Zod contracts** (`src/features/categories/schema.ts`, `z.infer` for types per ADR-0010):
 - `createCategoryInput`: `name` string, trimmed, 1–40 chars (AC2.2); `kind` enum `expense | income`; `colour`
-  6-digit hex; `icon` 1–40 chars; `isFixed` boolean optional, default false.
+  6-digit hex; `icon` 1–64 chars (aligned with src/features/categories/schema.ts, task 1.9 review); `isFixed` boolean optional, default false.
 - `categoryDto`: `id`, `name`, `kind`, `colour`, `icon`, `isFixed`, `isArchived`, `isSeed`, `sortOrder`.
 - Uniqueness enforced in the service and by the DB: `unique (user_id, kind, lower(name))` — case-insensitive,
   per kind (AC2.2). `listCategories` / `createCategory` take `Scope` first, per `owned()` above.

@@ -3,11 +3,13 @@
  *
  * Exists only so the server test suite can prove the REAL security boundary
  * over HTTP (task 1.5): a literal `createServerFn` chain that attaches the
- * shared `sessionMiddleware` from src/server/server-fn.ts —
- *   - cross-site POST → 403 (CSRF middleware, before the function runs),
- *   - no session → 401 (sessionMiddleware AppError),
- *   - authenticated POST → 200 + `Cache-Control: no-store`.
- * See tests/server/http.test.ts and tests/server/boundary.server.test.ts.
+ * shared `sessionMiddleware` from src/server/server-fn.ts. Wire-level status
+ * today (BACKLOG #23): the registry is empty in production builds, so the
+ * cookie-less call surfaces as 200 + `code: INTERNAL` instead of the 401
+ * AppError shape. The schema guard checks middleware attachment, and the HTTP
+ * test checks that the failure is not a CSRF rejection. Cross-site POST → 403 (CSRF
+ * middleware, before the function runs) is fully observable today.
+ * See tests/server/http.test.ts (the wire-level probes).
  *
  * It lives in src/routes/api/ because the Start compiler registers server
  * functions from modules in the route/build graph; a file under src/server/

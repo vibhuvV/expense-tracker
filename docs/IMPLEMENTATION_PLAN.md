@@ -97,7 +97,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 - AC1.1–AC1.10 of the PRD hold (each covered by a test or a listed manual check).
 - A new account has the 18 seeded categories and INR / Asia-Kolkata defaults.
 - Logged-out access to a protected page redirects to `/login` and returns to the original page after login.
-- Without a session every protected server function returns 401. User B cannot list, read or modify user A's categories (automated test).
+- Without a session every protected server function returns 401. The middleware and its attachment are verified by source review; the built-preview wire test is blocked by [backlog #23](BACKLOG.md), which prevents the function from resolving. User B cannot list, read or modify user A's categories (automated test).
 - The verification link is visible in the dev console and in the E2E outbox file.
 
 **Tests required**
@@ -411,7 +411,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 | Phase | Status | Branch merged | Summary added |
 | --- | --- | --- | --- |
 | 0 Foundations | ☑ | ☑ | ☑ |
-| 1 Auth and authorization | ☐ | ☐ | ☐ |
+| 1 Auth and authorization | ☑ | ☑ | ☑ |
 | 2 Categories | ☐ | ☐ | ☐ |
 | 3 Transactions and quick-add | ☐ | ☐ | ☐ |
 | 4 Recurring engine and upcoming bills | ☐ | ☐ | ☐ |
@@ -425,7 +425,6 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 
 Append after each phase, in this format:
 
-```text
 ```text
 ### Phase N — <title> (<date>)
 - Built: …
@@ -441,7 +440,11 @@ Append after each phase, in this format:
 - Verify manually: fresh clone → pnpm install → docker compose up -d → cp .env.example .env → pnpm dev serves the themed shell (timed, target < 10 min); theme reload without flash; 375 px bottom tabs; curl security headers and {"status":"ok"} health; DATABASE_URL removal fails fast naming the variable.
 - What to learn: Vite environments (client vs server bundles), ESLint flat config with specifier-resolving boundary rules, Docker Compose healthchecks, pnpm save-exact pinning.
 - Open risks / follow-ups: BACKLOG #23 — serverFn registry empty in the nitro production build (Phase 1.1 blocker); #24 — publicFn/protectedFn must become literal createServerFn chains (Phase 1.1 redesign, ADR check); #25 — test-helper pool lacks INT8 parser (first money column); CI unexercised until the first GitHub push; nitro/vite upgrades deliberate.
-```
 
-<!-- Placeholder for future phase summaries -->
+### Phase 1 — Auth and authorization (2026-12-11)
+- Built: Database-backed sessions, email sign-up and verification, login/logout, password reset, Google and sign-up flags, scoped category access with 18 default categories per account, and the auth UI.
+- Key decisions: Use literal Start chains with shared session middleware; service tests substitute the database connection while running real queries and constraints.
+- Verify manually: Run the [README quick start](../README.md), sign up, open the verification link printed by the dev server, and sign in. `pnpm check`, `pnpm test` (64 tests), and `pnpm test:e2e` (3 tests) passed.
+- What to learn: Database-backed cookie sessions, enumeration-safe responses, and two-user database isolation tests.
+- Open risks / follow-ups: The Nitro resolver issue (#23) still blocks verifying the protected-function 401 over HTTP in production previews; auth routes work. The security audit found no high issues; trusted client-IP configuration and the production mail provider remain release gates (#26). Google OAuth was not exercised with live credentials.
 

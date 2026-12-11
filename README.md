@@ -17,7 +17,8 @@ TypeScript strict. One full-stack TypeScript codebase.
 ```bash
 pnpm install
 docker compose up -d     # Postgres 18; creates expense_tracker + expense_tracker_test
-cp .env.example .env     # defaults work for local dev
+cp .env.example .env     # then set BETTER_AUTH_SECRET (openssl rand -base64 32)
+pnpm db:migrate
 pnpm dev                 # → http://localhost:3000
 ```
 
@@ -36,7 +37,7 @@ pnpm dev                 # → http://localhost:3000
 | `pnpm test:watch` | Same suites in watch mode. |
 | `pnpm test:e2e` | Playwright: builds, serves on port 3100, tests against `expense_tracker_test`. |
 | `pnpm db:generate` | Generate a SQL migration from the Drizzle schema — read the SQL before applying. |
-| `pnpm db:migrate` | Apply pending migrations from `drizzle/` (no-op until the first schema lands). |
+| `pnpm db:migrate` | Apply pending migrations from `drizzle/`. |
 
 ## Testing
 
@@ -52,6 +53,8 @@ Copy `.env.example` to `.env`; env is validated at startup. Groups: `DATABASE_UR
 required) · `TEST_DATABASE_URL` (server tests; commented default) · `APP_ORIGIN` + auth variables
 (`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SIGNUPS_ENABLED`) · `EMAIL_PROVIDER` (`console` or
 `file`) · optional Google OAuth keys · `CRON_SECRET` (recurring-materialiser route, Phase 4).
+`console` prints verification and reset links in development. For local production previews that
+exercise auth, set `EMAIL_PROVIDER=file` and `MAIL_OUTBOX_FILE` to a private, gitignored path.
 
 ## Docs
 
