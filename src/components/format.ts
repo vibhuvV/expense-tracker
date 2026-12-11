@@ -1,14 +1,17 @@
 /**
  * Display-only text formatting for calendar days, timestamps and months
- * (client side). Pure string/integer work plus Temporal parsing of ISO
- * strings — no `Date` objects, no instant→day conversion: every "today"
- * still comes from the server via a route loader (src/lib/dates.ts).
+ * (client side). Pure string/integer work — no `Date` objects, no Temporal
+ * (browsers cannot be assumed to ship it; that assumption caused the Phase 3
+ * error boundary), no instant→day conversion: every "today" still comes from
+ * the server via a route loader. Timestamps are rendered through
+ * `Intl.DateTimeFormat` with an explicit time zone, which every runtime
+ * supports.
  */
 
-/** Mirrors the users.time_zone column default (ADR-0003 appendix): the only
- * zone in use until the Phase 4 settings page lets users change it. */
-export const USER_TIME_ZONE = 'Asia/Kolkata'
+/** Re-exported from src/lib/dates.ts for existing import sites. */
+import { addDays, dayNumberOf } from '../lib/dates'
 
+export { DEFAULT_TIME_ZONE as USER_TIME_ZONE } from '../lib/dates'
 const MONTHS_SHORT = [
   'Jan',
   'Feb',
@@ -39,17 +42,23 @@ const MONTHS_LONG = [
   'December',
 ] as const
 
-/** Temporal.PlainDate week: 1 = Monday … 7 = Sunday. */
+/** ISO civil week: 1 = Monday … 7 = Sunday (matches Temporal's numbering). */
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 
-function pad2(value: number): string {
-  return String(value).padStart(2, '0')
+/** Parses a zero-padded 'YYYY-MM-DD' into numbers (no calendar validation —
+ * values reaching display helpers have already passed `isIsoDate`). */
+function parseDay(date: string): { year: number; month: number; day: number } {
+  return {
+    year: Number(date.slice(0, 4)),
+    month: Number(date.slice(5, 7)),
+    day: Number(date.slice(8, 10)),
+  }
 }
 
 /** '2026-12-11' → '11 Dec 2026'. */
 export function formatDay(date: string): string {
-  const day = Temporal.PlainDate.from(date)
-  return `${day.day} ${MONTHS_SHORT[day.month - 1]} ${day.year}`
+  const { year, month, day } = parseDay(date)
+  return `${day} ${MONTHS_SHORT[month - 1]} ${year}`
 }
 
 /**
@@ -58,20 +67,34 @@ export function formatDay(date: string): string {
  */
 export function formatDayHeading(date: string, today: string): string {
   if (date === today) return 'Today'
-  if (date === addDaysLocal(today, -1)) return 'Yesterday'
-  const day = Temporal.PlainDate.from(date)
-  return `${WEEKDAYS[day.dayOfWeek - 1]}, ${day.day} ${MONTHS_SHORT[day.month - 1]} ${day.year}`
+  if (date === addDays(today, -1)) return 'Yesterday'
+  // 0001-01-01 (proleptic Gregorian) was a Monday, so the day number mod 7
+  // gives the ISO weekday directly (1 = Monday) — no Date/Temporal needed.
+  const isoWeekday = dayNumberOf(date) % 7
+  const { year, month, day } = parseDay(date)
+  return `${WEEKDAYS[isoWeekday]}, ${day} ${MONTHS_SHORT[month - 1]} ${year}`
 }
 
-/** Local wrapper so this module needs no second import for one call site. */
-function addDaysLocal(date: string, days: number): string {
-  return Temporal.PlainDate.from(date).add({ days }).toString()
-}
-
-/** An instant ('2026-12-11T09:30:00.000Z') → '11 Dec 2026, 14:05' in `timeZone`. */
+/**
+ * An instant ('2026-12-11T09:30:00.000Z') → '11 Dec 2026, 14:05' in
+ * `timeZone`, via Intl (every runtime ships the IANA database). Month names
+ * come from our own table so the output is byte-identical on server and
+ * client (no hydration drift).
+ */
 export function formatTimestamp(iso: string, timeZone: string): string {
-  const zoned = Temporal.Instant.from(iso).toZonedDateTimeISO(timeZone)
-  return `${zoned.day} ${MONTHS_SHORT[zoned.month - 1]} ${zoned.year}, ${pad2(zoned.hour)}:${pad2(zoned.minute)}`
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(iso))
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? ''
+  const month = MONTHS_SHORT[Number(get('month')) - 1] ?? ''
+  return `${Number(get('day'))} ${month} ${get('year')}, ${get('hour')}:${get('minute')}`
 }
 
 /** '2026-12' → 'December 2026'. */

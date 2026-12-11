@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import { authClient } from '../../../features/auth/client/auth-client'
 import { TransactionsPage } from '../../../features/transactions/components/transactions-page'
-import { routeToday } from '../../../features/transactions/client/today'
+import { getAppToday } from '../../../features/transactions/server/functions'
 import {
   listQuery,
   transactionKindSchema,
@@ -13,9 +13,10 @@ import { monthOf } from '../../../components/format'
 
 /**
  * Transactions list (AC3.2, AC3.8). The URL is the state: ?month=YYYY-MM
- * (absent = the current month, anchored by the loader's server-computed
- * today) and ?kind= (absent = all). `today` is computed in the loader —
- * on the server during SSR, per src/features/transactions/client/today.ts.
+ * (absent = the current month) and ?kind= (absent = all). `today` comes
+ * from the getAppToday server function so the browser never converts an
+ * instant to a day (ADR-0006) — a local call during SSR, an RPC on client
+ * navigations.
  */
 export const Route = createFileRoute('/_authed/transactions/')({
   validateSearch: zodValidator(
@@ -24,7 +25,7 @@ export const Route = createFileRoute('/_authed/transactions/')({
       kind: transactionKindSchema.optional().catch(undefined),
     }),
   ),
-  loader: () => ({ today: routeToday() }),
+  loader: async () => ({ today: await getAppToday() }),
   component: TransactionsRoute,
 })
 

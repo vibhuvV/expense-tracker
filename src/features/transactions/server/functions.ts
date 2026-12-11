@@ -11,6 +11,7 @@
 import { createServerFn } from '@tanstack/react-start'
 
 import { runProtected, sessionMiddleware } from '../../../server/server-fn'
+import { todayIn } from '../../../lib/dates'
 import {
   listQuery,
   transactionIdInput,
@@ -101,5 +102,20 @@ export const purgeTransaction = createServerFn({ method: 'POST' })
   .handler(({ data, context }) =>
     runProtected(context.requestId, () =>
       purgeTransactionService(context.scope, data),
+    ),
+  )
+
+/**
+ * "Today" in the signed-in user's time zone (AC3.1's date default, the
+ * transactions month view). Computing it HERE keeps ADR-0006's rule intact
+ * on client-side navigations too: the loader awaits this function, which is
+ * a local call during SSR and a tiny RPC in the browser — the browser never
+ * converts an instant to a day, and no Temporal ships to the client.
+ */
+export const getAppToday = createServerFn({ method: 'GET' })
+  .middleware([sessionMiddleware])
+  .handler(({ context }) =>
+    runProtected(context.requestId, () =>
+      Promise.resolve(todayIn(context.timeZone, new Date())),
     ),
   )

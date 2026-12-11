@@ -50,7 +50,12 @@ export const sessionMiddleware = createMiddleware({ type: 'function' }).server(
         // the handler when the user's last run is older than today.
         const scope: Scope = { userId: session.user.id }
         setResponseHeader('Cache-Control', 'no-store')
-        return next({ context: { scope } })
+        return next({
+          context: {
+            scope,
+            timeZone: session.user.timeZone ?? 'Asia/Kolkata',
+          },
+        })
       },
     )
   },

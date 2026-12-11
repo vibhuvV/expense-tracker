@@ -3,19 +3,18 @@ import {
   ChartLine,
   Ellipsis,
   LayoutDashboard,
-  LogOut,
   Repeat,
   Settings,
   Target,
   Wallet,
 } from 'lucide-react'
-import { Link, useRouter } from '@tanstack/react-router'
-import { useRef, useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { useRef } from 'react'
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 
-import { authClient } from '../features/auth/client/auth-client'
-import { ThemeToggle } from './theme-toggle'
+import { ThemeMenu } from './theme-menu'
+import { UserMenu } from './user-menu'
 
 type NavDestination =
   | '/dashboard'
@@ -60,13 +59,14 @@ const MOBILE_OVERFLOW: readonly NavItem[] = [
 function Sidebar() {
   return (
     <aside className="hidden w-60 shrink-0 flex-col border-r border-base-300 bg-base-200 md:sticky md:top-0 md:flex md:h-dvh">
-      <div className="px-5 pb-2 pt-6">
+      <div className="flex items-center justify-between gap-2 px-5 pb-2 pt-5">
         <Link
           to="/dashboard"
           className="text-lg font-semibold tracking-tight text-base-content"
         >
           Expense Tracker
         </Link>
+        <ThemeMenu />
       </div>
       <nav aria-label="Primary" className="flex-1 px-3 py-2">
         <ul className="menu w-full gap-1">
@@ -81,11 +81,7 @@ function Sidebar() {
         </ul>
       </nav>
       <div className="border-t border-base-300 p-4">
-        <div className="space-y-2">
-          <UserMenu />
-          <p className="text-xs font-medium text-base-content/60">Theme</p>
-          <ThemeToggle />
-        </div>
+        <UserMenu />
       </div>
     </aside>
   )
@@ -93,10 +89,11 @@ function Sidebar() {
 
 function MobileTopBar() {
   return (
-    <header className="sticky top-0 z-30 border-b border-base-300 bg-base-100/90 px-4 py-3 backdrop-blur md:hidden">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-base-300 bg-base-100/90 px-4 py-2.5 backdrop-blur md:hidden">
       <span className="text-base font-semibold tracking-tight">
         Expense Tracker
       </span>
+      <ThemeMenu />
     </header>
   )
 }
@@ -104,69 +101,6 @@ function MobileTopBar() {
 /** Name, email and sign-out (AC1.5). The signed-in layout only renders once
  * the session is known, so `undefined` here is just the root pending state —
  * show skeletons, never an empty "signed in as nobody". */
-function UserMenu() {
-  const router = useRouter()
-  const { data: session, isPending } = authClient.useSession()
-  const [signingOut, setSigningOut] = useState(false)
-
-  const signOut = () => {
-    void (async () => {
-      setSigningOut(true)
-      try {
-        await authClient.signOut()
-        await router.navigate({ to: '/login' })
-      } finally {
-        setSigningOut(false)
-      }
-    })()
-  }
-
-  if (isPending || !session) {
-    return (
-      <div className="space-y-2" aria-hidden="true">
-        <div className="skeleton h-9 w-full" />
-        <div className="skeleton h-8 w-24" />
-      </div>
-    )
-  }
-
-  const initials =
-    session.user.name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]!.toUpperCase())
-      .join('') || 'U'
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-medium text-primary-content">
-          {initials}
-        </span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{session.user.name}</p>
-          <p className="truncate text-xs text-base-content/60">
-            {session.user.email}
-          </p>
-        </div>
-      </div>
-      <button
-        type="button"
-        className="btn btn-ghost btn-sm w-full justify-start"
-        onClick={signOut}
-        disabled={signingOut}
-      >
-        {signingOut ? (
-          <span className="loading loading-spinner" aria-hidden="true" />
-        ) : (
-          <LogOut aria-hidden="true" className="size-4" />
-        )}
-        Sign out
-      </button>
-    </div>
-  )
-}
 
 function MobileMoreSheet() {
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -210,10 +144,6 @@ function MobileMoreSheet() {
           </ul>
           <div className="mt-4 border-t border-base-300 pt-4">
             <UserMenu />
-            <p className="mb-2 mt-4 text-sm font-medium text-base-content/70">
-              Theme
-            </p>
-            <ThemeToggle />
           </div>
         </div>
         <form method="dialog" className="modal-backdrop">

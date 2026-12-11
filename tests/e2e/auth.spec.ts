@@ -63,8 +63,12 @@ test.describe('authentication journey', () => {
       page.getByRole('navigation', { name: 'Primary' }),
     ).toBeVisible()
 
-    // 5. Sign out through the user menu.
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    // 5. Sign out through the account menu (avatar → popover → Sign out).
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page
+      .getByRole('menu', { name: 'Account' })
+      .getByRole('menuitem', { name: 'Sign out' })
+      .click()
     await expect(page).toHaveURL(/\/login$/)
 
     // 6. Request a reset — the generic confirmation must appear (AC1.6).

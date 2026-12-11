@@ -78,18 +78,27 @@ test('categories persist through real browser server-function calls', async ({
   await page.setViewportSize({ width: 1280, height: 800 })
   // Regression (Phase 2 review): the sidebar footer's theme toggle once
   // overflowed its 240 px column — the column must never scroll sideways.
+  // The theme control now lives next to the brand as a compact dropdown.
   const sidebar = page.getByRole('complementary')
   await expect(sidebar).toBeVisible()
   const sidebarOverflow = await sidebar.evaluate(
     (element) => element.scrollWidth - element.clientWidth,
   )
   expect(sidebarOverflow).toBeLessThanOrEqual(0)
+  const themeTrigger = sidebar.getByRole('button', { name: /^Theme:/ })
+  await expect(themeTrigger).toBeVisible()
+  await themeTrigger.click()
+  const themeMenu = page.getByRole('menu', { name: 'Theme' })
   await expect(
-    sidebar.getByRole('button', { name: 'Light theme' }),
+    themeMenu.getByRole('menuitemradio', { name: 'Light' }),
   ).toBeVisible()
   await expect(
-    sidebar.getByRole('button', { name: 'System theme' }),
+    themeMenu.getByRole('menuitemradio', { name: 'Dark' }),
   ).toBeVisible()
+  await expect(
+    themeMenu.getByRole('menuitemradio', { name: 'System' }),
+  ).toBeVisible()
+  await page.keyboard.press('Escape')
 
   await active.getByRole('button', { name: 'Edit Food & Dining' }).click()
   const editDialog = page.getByRole('dialog', { name: 'Edit category' })
