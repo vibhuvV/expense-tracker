@@ -1,25 +1,59 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Repeat } from 'lucide-react'
+import { zodValidator } from '@tanstack/zod-adapter'
 
-import { EmptyState } from '../../components/empty-state'
-import { PageHeader } from '../../components/page-header'
+import { authClient } from '../../features/auth/client/auth-client'
+import { recurringSearchSchema } from '../../features/recurring/client/search'
+import { RecurringPage } from '../../features/recurring/components/recurring-page'
+import { getAppToday } from '../../features/transactions/server/functions'
 
+/**
+ * Recurring rules (AC5.5–AC5.10). The URL is the state: ?status= (absent =
+ * every status), ?draft=<transactionId> (AC5.9 "Make recurring" prefill)
+ * and ?rule=<ruleId> (AC6.4 calendar deep link). `today` comes from the
+ * getAppToday server function so the browser never derives a calendar day
+ * (ADR-0006) — a local call during SSR, an RPC on client navigations.
+ */
 export const Route = createFileRoute('/_authed/recurring')({
-  component: RecurringPage,
+  validateSearch: zodValidator(recurringSearchSchema),
+  loader: async () => ({ today: await getAppToday() }),
+  component: RecurringRoute,
 })
 
-function RecurringPage() {
+function RecurringRoute() {
+  const { data: session } = authClient.useSession()
+  const { status, draft, rule } = Route.useSearch()
+  const { today } = Route.useLoaderData()
+  const navigate = Route.useNavigate()
+
+  if (!session) return null // The protected parent handles session loading.
+
   return (
-    <>
-      <PageHeader
-        title="Recurring"
-        description="Bills and income that repeat."
-      />
-      <EmptyState
-        icon={Repeat}
-        title="No rules yet"
-        body="Recurring rules and the upcoming-bills view arrive in Phase 4."
-      />
-    </>
+    <RecurringPage
+      userId={session.user.id}
+      today={today}
+      status={status}
+      onStatusChange={(next) => {
+        if (next === status) return
+        void navigate({
+          // "All" clears the param: the default IS the URL default.
+          search: (previous) => ({ ...previous, status: next }),
+          resetScroll: false,
+        })
+      }}
+      draftTransactionId={draft}
+      onDraftConsumed={() => {
+        void navigate({
+          search: (previous) => ({ ...previous, draft: undefined }),
+          resetScroll: false,
+        })
+      }}
+      openRuleId={rule}
+      onOpenRuleConsumed={() => {
+        void navigate({
+          search: (previous) => ({ ...previous, rule: undefined }),
+          resetScroll: false,
+        })
+      }}
+    />
   )
 }

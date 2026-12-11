@@ -53,6 +53,7 @@ Sign up in the app first, then seed that account. Re-running is refused unless y
 | `pnpm db:generate` | Generate a SQL migration from the Drizzle schema — read the SQL before applying. |
 | `pnpm db:migrate` | Apply pending migrations from `drizzle/`. |
 | `pnpm db:seed` | Load six months of demo transactions into an existing account (`--email=…`, `--force`; dev only). |
+| `pnpm recurring:run` | Run the recurring materialiser once for every user with active rules — what the lazy freshness guard does per user per day. |
 
 ## Testing
 
@@ -78,6 +79,10 @@ exercise auth, set `EMAIL_PROVIDER=file` and `MAIL_OUTBOX_FILE` to a private, gi
   the error (`kill <pid>`), then run `pnpm dev` again. Find strays with
   `ps aux | grep "vite dev"`.
 - **Tests or e2e complain about Docker** — start the database first: `docker compose up -d`.
+- **Client tests die in the Vite dep optimizer on `@tanstack/start-server-core`** — known upstream beta
+  skew (`@tanstack/react-start` pins a `start-server-core` whose imports map lacks
+  `#tanstack-start-entry`); the `client` project's `optimizeDeps.exclude` in `vitest.config.ts` works
+  around it. Leave that exclude in place until upstream aligns (see the comment there for the check).
 
 ## Docs
 

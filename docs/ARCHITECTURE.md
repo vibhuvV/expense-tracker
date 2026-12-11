@@ -17,11 +17,16 @@ Versions below were checked against npm and the official docs on 2026-12-11.
 | Server state, forms | TanStack Query 5, TanStack Form 1, `@tanstack/zod-adapter` | | Same family as the framework; SSR dehydration built in. |
 | UI | Tailwind CSS 4 + daisyUI 5, lucide-react | | Accessible themed components (ADR-0011). |
 | Charts | Recharts | 3.x | Declarative React; colours bound to daisyUI CSS variables. |
-| Dates and time zones | Native `Temporal` | — | No date library (ADR-0006). |
+| Dates and time zones | Native `Temporal` (engine, services), `date-fns` 4.4.0 (display helpers) | exact | Calendar days are ISO strings; recurrence math stays `Temporal`, with `date-fns` inside `src/lib/dates.ts` (ADR-0006 as amended). |
+| Dialogs, popovers, date picker | focus-trap-react 12, @floating-ui/react-dom 2, react-day-picker 10 | exact | Shared `Modal` primitive (`src/components/modal.tsx`); the picker speaks ISO strings at its boundaries, never `Date` days. |
 | Tests | Vitest 5 (`@vitest/browser-playwright`), Playwright, Testing Library | | ADR-0013. |
 | Tooling | pnpm, ESLint 10 (`@tanstack/eslint-config`), Prettier 3, lefthook + lint-staged, GitHub Actions | | |
 
-Exact versions live in `package.json` (pnpm `save-exact`). Upgrades are deliberate tasks with an ADR update.
+Exact versions live in `package.json` (pnpm `save-exact`). Dependency policy (owner, 2026-12 — ADR-0012
+as amended): prefer a well-tested package over hand-rolled logic, adopted pinned exactly; swapping the
+core stack still needs owner sign-off, as does auth or a destructive migration. Adopted under this
+policy in Phase 4: `focus-trap-react`, `date-fns`, `react-day-picker`. Upgrades remain deliberate
+tasks with an ADR update.
 
 ## 2. How a request flows
 
@@ -263,6 +268,13 @@ Every amount is a `(amount_minor, currency)` pair. Every aggregate groups by cur
 - Month ranges are calendar ranges in SQL (`date >= '2026-12-01' and date < '2027-01-01'`). `date_trunc('month', date)` groups by month without any time zone.
 - Every time-dependent service takes `now` as a parameter, so tests time-travel instead of waiting.
 
+**Display dates** (owner feature). Calendar days render only through `src/components/format.ts`
+(`formatDay`, `formatDayHeading`) in the user's chosen style — `users.date_format` (`DD_MMM_YYYY`
+default; `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`), carried on the session and edited in Settings
+with a live preview. The formatters are pure string composition, so the server and the browser render
+byte-identical text — no `Intl` for days, no hydration drift. Timestamps are the exception:
+`formatTimestamp` uses `Intl.DateTimeFormat` with an explicit zone.
+
 ## 6. Recurring transaction engine
 
 Design goals: deterministic, idempotent, accurate history, no background worker required (ADR-0007, ADR-0008).
@@ -304,12 +316,12 @@ sequenceDiagram
 ```
 
 - **Idempotency.** `recurring_occurrences (rule_id, due_date)` is unique. The ledger row is inserted first with `on conflict do nothing`; only a returned row triggers the transaction insert, in the same database transaction. Re-running, or two requests racing at midnight, can only ever produce one row per due date.
-- **History stays accurate.** A generated transaction is a snapshot (amount, category, date). Editing or deleting it later never causes regeneration because the ledger row remains.
+- **History stays accurate.** A generated transaction is a snapshot (amount, category, date). Editing or deleting it later never causes regeneration because the ledger row remains. Purging a generated transaction clears the ledger link in the same transaction (the RESTRICT foreign key would otherwise refuse the delete), but the ledger row stays — the occurrence survives and is never regenerated (ADR-0007).
 - **Isolation.** Each rule is materialised in its own transaction. A rule that throws is logged (rule id and error only) and skipped, so one bad rule cannot lock a user out of the app; it is retried the next day.
-- **Freshness guard.** `users.last_recurring_run_on` makes the check free after the first request of a user's day (the value arrives with the session). It runs inside `sessionMiddleware` (§7), so no protected read can forget it.
+- **Freshness guard.** `users.last_recurring_run_on` makes the check free after the first request of a user's day (the value arrives with the session). It runs inside `sessionMiddleware` (§7), so no protected read can forget it. Rule mutations that change what is due today also clear the stamp inside their write transaction (`clearRunStamp`): a rule created or resumed with today's first occurrence, and schedule edits (frequency, start or end date). NULL reads as "not run today", so the user's next request re-runs the materialiser — a rule starting today posts on the next request, not tomorrow; the ledger's unique key keeps the extra run duplicate-free (ADR-0008).
 - **Optional cron.** `POST /api/cron/recurring` with `Authorization: Bearer <CRON_SECRET>` runs the materialiser for every user with active rules, still one user scope at a time. It is disabled (404) when the secret is unset. `pnpm recurring:run` does the same in development.
 
-**Upcoming bills** are a projection, never stored: `occurrencesBetween` over active rules for `[today, today + 30 days]`.
+**Upcoming bills and the calendar** are a projection, never stored: `occurrencesBetween` over active rules for `[today, today + 30 days]`, shared by the 30-day list, the month grid and the day sheet ([ADR-0016](DECISIONS/0016-calendar-day-grid-read-model.md)).
 
 **Editing rules.** Amount, category and title edits affect future occurrences only. A change of frequency or start date also sets `generate_from_date = max(generate_from_date, today)` so a schedule edit never backfills. Pause sets `status = 'paused'`; Resume sets `status = 'active'` and `generate_from_date = today`; Cancel is terminal.
 
@@ -367,7 +379,7 @@ The Phase 0 `publicFn()`/`protectedFn()` factories are therefore retired (BACKLO
 
 **Request hardening.** Global request middleware in `src/start.ts`: `createCsrfMiddleware({ filter: ctx => ctx.handlerType === 'serverFn' })` (required once `src/start.ts` exists), `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, HSTS in production, and `Cache-Control: no-store` on authenticated responses. Mutations are always POST.
 
-## 8. Read models: dashboard, insights, health score
+## 8. Read models: dashboard, insights, calendar, health score
 
 Aggregates are computed in SQL, never in JavaScript loops (ADR-0002). Read models live in `features/<f>/server/queries.ts` and return DTOs shaped by Zod.
 
@@ -375,6 +387,7 @@ Aggregates are computed in SQL, never in JavaScript loops (ADR-0002). Read model
 - **Fixed vs variable.** Fixed = generated by a recurring rule **or** in a category with `is_fixed`.
 - **Budgets.** Spent per category for a month, joined to the budget row with the greatest `effective_from` ≤ the first of that month.
 - **Insight rules** (`features/insights/rules/`) are pure functions over a read model, each returning `{ id, severity, title, body, reason, link }`. Thresholds are constants in one file. Initial rules: category spike (≥ 20 % and ≥ ₹500 vs. last month), budget at 80 % / 100 %, unusually large transaction (z-score > 3 with ≥ 5 prior transactions in the category), fastest-growing categories (3-month slope), savings-rate drop, subscription audit.
+- **Calendar** ([ADR-0016](DECISIONS/0016-calendar-day-grid-read-model.md)). `calendarMonth(scope, { month, today })` and `calendarDay(scope, { date, today })` in `features/recurring/server/queries.ts`. The month grid is one grouped SQL sum over the half-open month range (`sum(amount_minor)::bigint` grouped by day, kind, currency; live transactions only, future-dated included) merged with engine projections for days ≥ today. The dedupe is ledger-truth per day: past days never project; on today a projection appears only while `recurring_occurrences` has no POSTED transaction for `(rule, due_date)` — a generated transaction later trashed still counts as posted and is never resurrected as a projection. Totals are per currency, never summed across. `calendarDay` returns posted transactions first (income before expense), then the day's projections.
 - **Health score** (`features/health-score/`) is a pure function: savings rate 40, budget discipline 20, fixed-cost burden 15, subscription load 10, net-worth momentum 15. Missing data gives a neutral score for that component, explained in the UI.
 - **Net worth.** Current balances = latest snapshot per account (`distinct on (account_id) … order by as_of_date desc`). History = monthly points from a `generate_series` date axis joined to each account's latest snapshot on or before the date.
 
@@ -397,7 +410,7 @@ Aggregates are computed in SQL, never in JavaScript loops (ADR-0002). Read model
 
 - Each test process gets its own PostgreSQL schema through `search_path` (a pool `connect` hook), so any number of agents can run tests concurrently.
 - TanStack Start's test-runner support is experimental, so services import no framework code and run under a plain Vitest project.
-- CI (`.github/workflows/ci.yml`): Postgres service → `pnpm install --frozen-lockfile` → `db:migrate` → typecheck → lint → unit + server tests → build → client tests and E2E → `pnpm audit --audit-level high`.
+- CI (`.github/workflows/ci.yml`): Postgres service → `pnpm install --frozen-lockfile` → create (if missing) and migrate both `expense_tracker` and `expense_tracker_test` (the e2e preview boots against the test database) → typecheck → lint → unit + server tests → build → client tests and E2E → `pnpm audit --audit-level high`.
 
 ## 11. Deployment
 

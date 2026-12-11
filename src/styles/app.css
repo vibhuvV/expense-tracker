@@ -94,11 +94,11 @@
 }
 
 /*
- * Auth screens: three tiny entrance animations. `auth-rise` slides the card
- * in, `auth-pop` scales the status badge in, `auth-fade` eases field messages
- * in; all use `both` fill so elements start invisible and end settled.
- * Reduced-motion users get the static end state immediately — no motion, no
- * flash.
+ * Auth screens: two tiny entrance animations. `auth-rise` slides the card
+ * in and `auth-pop` scales the status badge in; both use `both` fill so
+ * elements start invisible and end settled. Reduced-motion users get the
+ * static end state immediately — no motion, no flash. (Field messages have
+ * their app-wide class below, not an auth-scoped one.)
  */
 @keyframes auth-rise {
   from {
@@ -134,11 +134,13 @@
 }
 
 /*
- * Field messages (hints and validation errors) live in a slot that always
+ * Field messages (hints and validation errors) ease in app-wide via the
+ * domain-neutral `.field-msg-fade`: every input's message slot always
  * reserves its line height, so showing or clearing one never shifts the
- * layout — the text itself just fades in.
+ * layout — the text itself just fades in. The auth screens' alert rows
+ * predate the rename and still use `.auth-fade`; it is the same animation.
  */
-@keyframes auth-fade {
+@keyframes field-msg-fade {
   from {
     opacity: 0;
     transform: translateY(-2px);
@@ -149,14 +151,127 @@
   }
 }
 
+.field-msg-fade,
 .auth-fade {
-  animation: auth-fade 0.16s ease-out both;
+  animation: field-msg-fade 0.16s ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .auth-rise,
   .auth-pop,
-  .auth-fade {
+  .auth-fade,
+  .field-msg-fade {
     animation: none;
   }
+}
+
+/*
+ * Date picker popover (react-day-picker + floating-ui, owner redesign):
+ * the component imports the library's layout stylesheet; everything below
+ * is scoped under .date-picker-popover so it beats the defaults regardless
+ * of CSS order, and is driven by daisyUI palette variables so BOTH themes
+ * track the app automatically. shadcn/ui is the visual reference: one
+ * header row (‹ [Month ▾] [Year ▾] ›), ~40 px day cells, hover states, a
+ * filled selected day, a ringed today accent, and dimmed min/max-disabled
+ * days.
+ */
+.date-picker-popover .rdp-root {
+  --rdp-accent-color: var(--color-primary);
+  --rdp-accent-background-color: color-mix(
+    in oklab,
+    var(--color-primary) 15%,
+    transparent
+  );
+  --rdp-day-height: 40px;
+  --rdp-day-width: 40px;
+  --rdp-day_button-height: 38px;
+  --rdp-day_button-width: 38px;
+  --rdp-day_button-border-radius: var(--radius-field);
+  --rdp-nav_button-height: 2.25rem;
+  --rdp-nav_button-width: 2.25rem;
+  --rdp-nav-height: 2.75rem;
+  --rdp-weekday-opacity: 0.6;
+  --rdp-weekday-padding: 0.375rem 0;
+  --rdp-disabled-opacity: 0.4;
+  --rdp-outside-opacity: 0.4;
+  --rdp-months-gap: 1rem;
+  color: var(--color-base-content);
+  font-size: 0.875rem;
+}
+
+/* One header row: ‹ at the left edge, dropdowns centred, › at the right. */
+.date-picker-popover .rdp-nav {
+  inset-inline: 0;
+  justify-content: space-between;
+}
+
+.date-picker-popover .rdp-button_previous,
+.date-picker-popover .rdp-button_next {
+  color: var(--color-base-content);
+  opacity: 0.7;
+  border-radius: var(--radius-field);
+}
+
+.date-picker-popover .rdp-button_previous:not([aria-disabled='true']):hover,
+.date-picker-popover .rdp-button_next:not([aria-disabled='true']):hover {
+  background-color: var(--color-base-200);
+}
+
+.date-picker-popover .rdp-chevron {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+}
+
+/* Centre the month/year dropdowns between the edge chevrons. */
+.date-picker-popover .rdp-month_caption {
+  justify-content: center;
+}
+
+.date-picker-popover .rdp-caption_label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.date-picker-popover .rdp-dropdowns .rdp-chevron {
+  width: 0.75rem;
+  height: 0.75rem;
+  opacity: 0.6;
+}
+
+.date-picker-popover .rdp-dropdown {
+  cursor: pointer;
+}
+
+.date-picker-popover .rdp-weekday {
+  color: var(--color-base-content);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+/* Days: hover affordance, filled selected day, ringed today accent. */
+.date-picker-popover .rdp-day_button:hover:not(:disabled) {
+  background-color: var(--color-base-200);
+}
+
+.date-picker-popover .rdp-selected .rdp-day_button {
+  background-color: var(--color-primary);
+  color: var(--color-primary-content);
+  border: none;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.date-picker-popover .rdp-selected .rdp-day_button:hover {
+  background-color: color-mix(
+    in oklab,
+    var(--color-primary) 85%,
+    var(--color-base-content)
+  );
+}
+
+.date-picker-popover .rdp-today:not(.rdp-selected) .rdp-day_button {
+  box-shadow: inset 0 0 0 1.5px var(--color-primary);
+  color: var(--color-primary);
+  font-weight: 600;
 }

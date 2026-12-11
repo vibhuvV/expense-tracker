@@ -53,6 +53,23 @@ export default defineConfig({
             instances: [{ browser: 'chromium' }],
           },
         },
+        // Beta-channel skew (upstream): @tanstack/react-start@1.170.1 pins
+        // @tanstack/start-server-core@1.169.46 EXACTLY, and no 1.170.x of
+        // server-core exists (npm latest = 1.169.46) — so the pin cannot be
+        // aligned away. 1.169.46's createStartHandler.js does a lazy
+        // import('#tanstack-start-entry') that its own package.json imports
+        // map does not declare (the specifier only exists in the newer
+        // channel), and the Vite dep optimizer's full-graph scan of
+        // react-start (pulled in by the feature functions.ts createServerFn
+        // imports) dies on it. Excluded, the browser loads react-start's
+        // real ESM and the client tests exercise only its client core, so
+        // the server handler is never requested.
+        // DELETE THIS when react-start ships with a start-server-core whose
+        // imports map declares #tanstack-start-entry (verify with
+        // `node -e "console.log(require('@tanstack/start-server-core/package.json').imports)"`).
+        optimizeDeps: {
+          exclude: ['@tanstack/react-start', '@tanstack/start-server-core'],
+        },
       }),
     ],
   },

@@ -1,19 +1,20 @@
-import { ChevronDown, LogOut, Settings } from 'lucide-react'
+import { ChevronDown, LogOut } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 
 import { authClient } from '../features/auth/client/auth-client'
 import { usePopover } from '../hooks/use-popover'
 
 /**
- * The signed-in user's avatar card (initials, name, email) with a popover
- * offering Account (settings) and Sign out. Works in the desktop sidebar
- * footer and inside the mobile "More" sheet alike.
+ * The signed-in user's avatar card (initials, name, email) with a Sign out
+ * popover. Works in the desktop sidebar footer and inside the mobile "More"
+ * sheet alike. No settings/account entry here: the sidebar and the More
+ * sheet already link to /settings, so this menu is sign-out only.
  */
 export function UserMenu() {
   const { data: session, isPending } = authClient.useSession()
   const navigate = useNavigate()
-  const { open, toggle, close, ref } = usePopover()
+  const { open, toggle, ref } = usePopover()
   const [signingOut, setSigningOut] = useState(false)
 
   const signOut = () => {
@@ -83,15 +84,6 @@ export function UserMenu() {
               {session.user.email}
             </p>
           </div>
-          <Link
-            to="/settings"
-            role="menuitem"
-            className="mt-1 flex w-full items-center gap-2 rounded-field px-3 py-2 text-sm hover:bg-base-200"
-            onClick={close}
-          >
-            <Settings aria-hidden="true" className="size-4" />
-            Account
-          </Link>
           <button
             type="button"
             role="menuitem"

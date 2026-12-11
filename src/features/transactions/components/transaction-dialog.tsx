@@ -11,7 +11,9 @@ import { z } from 'zod'
 
 import { getCategoryIcon } from '../../categories/client/appearance'
 import type { CategoryDto } from '../../categories/schema'
+import { DatePicker } from '../../../components/date-picker'
 import { Money } from '../../../components/money'
+import { Modal } from '../../../components/modal'
 import { formatMoney, parseAmount } from '../../../lib/money'
 import {
   formValuesFor,
@@ -70,7 +72,9 @@ interface TransactionDialogProps {
 }
 
 export interface TransactionDialogHandle {
-  openCreate: () => void
+  /** Opens blank-create; `kind` preselects the kind radio (URL filter — the
+   * empty state's "Add your first expense/income" opens the matching kind). */
+  openCreate: (options?: { kind?: TransactionKind }) => void
   openEdit: (transaction: TransactionDto) => void
 }
 
@@ -90,14 +94,15 @@ function fieldError(errors: readonly unknown[]): string | undefined {
 }
 
 function ErrorText({ id, message }: { id: string; message?: string }) {
-  // The slot always keeps its line height: a popped-in error paragraph would
-  // re-centre the modal and shift every field mid-interaction (it also makes
-  // pointer clicks land on the wrong element in tests).
+  // The slot always keeps its line height and eases the text in
+  // (field-msg-fade): a popped-in error paragraph would re-centre the modal
+  // and shift every field mid-interaction (it also makes pointer clicks land
+  // on the wrong element in tests).
   return (
     <p
       id={message ? id : undefined}
       role={message ? 'alert' : undefined}
-      className="min-h-5 text-sm text-error"
+      className="field-msg-fade min-h-5 text-sm text-error"
     >
       {message}
     </p>
@@ -175,6 +180,13 @@ export const TransactionDialog = forwardRef<
 
   const form = useForm({
     defaultValues: initialDraft,
+    // A submit click must always revalidate fresh: a field-level onBlur
+    // validation can latch a stale error (the field's derived value briefly
+    // trails a just-committed change), which would flip canSubmit false and
+    // make TanStack's handleSubmit early-return on the FIRST attempt — the
+    // submit silently does nothing. With this, every click runs the full
+    // validation; onSubmit still only fires when the draft is valid.
+    canSubmitWhenInvalid: true,
     validators: {
       // Validates the RAW draft minus kind (kind lives in dialog state);
       // parsing happens on the server, where the transform runs exactly once.
@@ -267,8 +279,11 @@ export const TransactionDialog = forwardRef<
   useImperativeHandle(
     ref,
     () => ({
-      openCreate() {
+      openCreate(options) {
         setEditTarget(null)
+        // Preselect the URL's kind filter so the picker starts consistent
+        // with what the user is looking at; blank-create resets the category.
+        setKind(options?.kind ?? 'expense')
         openDialog(null)
       },
       openEdit(transaction) {
@@ -291,426 +306,413 @@ export const TransactionDialog = forwardRef<
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="modal modal-bottom sm:modal-middle"
-      aria-labelledby={`${id}-title`}
+    <Modal
+      dialogRef={dialogRef}
+      title={editing ? 'Edit transaction' : 'Add transaction'}
+      className="modal-bottom sm:modal-middle"
       onClose={handleNativeClose}
-    >
-      <div className="modal-box">
-        <h2 id={`${id}-title`} className="text-lg font-semibold">
-          {editing ? 'Edit transaction' : 'Add transaction'}
-        </h2>
-        <form
-          className="mt-4 space-y-4"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault()
-            void form.handleSubmit()
-          }}
-        >
-          {message && (
-            <div role="alert" className="alert alert-error text-sm">
-              {message}
-            </div>
-          )}
+      form={{
+        id: `${id}-form`,
+        noValidate: true,
+        onSubmit: (event) => {
+          event.preventDefault()
+          void form.handleSubmit()
+        },
+      }}
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={close}>
+            Cancel
+          </button>
           <form.Subscribe selector={(state) => state.isSubmitting}>
             {(submitting) => (
-              <fieldset disabled={submitting} className="min-w-0 space-y-4">
-                <fieldset className="space-y-1">
-                  <legend className="block text-sm font-medium">Type</legend>
-                  <div className="flex gap-2">
-                    {KIND_OPTIONS.map((option) => (
-                      <label
-                        key={option}
-                        className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-field border px-3 text-sm capitalize ${
-                          kind === option
-                            ? 'border-primary bg-primary/10 font-medium'
-                            : 'border-base-300'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name={`${id}-kind`}
-                          value={option}
-                          className="radio radio-xs radio-primary"
-                          checked={kind === option}
-                          disabled={editing}
-                          onChange={() => {
-                            // Category IDs belong to one kind; a kind switch
-                            // must not keep a foreign selection.
-                            clearField('categoryId')
-                            form.setFieldValue('categoryId', '')
-                            setKind(option)
-                          }}
-                        />
-                        {option}
-                      </label>
-                    ))}
-                  </div>
-                  {editing && (
-                    <p className="text-xs text-base-content/60">
-                      The type of a saved transaction cannot change.
-                    </p>
-                  )}
-                </fieldset>
-
-                <form.Field
-                  name="amount"
-                  validators={{
-                    onBlur: createTransactionInput.shape.amount.in,
-                  }}
-                >
-                  {(field) => {
-                    const error =
-                      fields.amount || fieldError(field.state.meta.errors)
-                    let preview: string | undefined
-                    try {
-                      preview = formatMoney(
-                        parseAmount(field.state.value),
-                        'INR',
-                      )
-                    } catch {
-                      // Instant-feedback preview only; the schema reports why.
-                    }
-                    return (
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={`${id}-amount`}
-                          className="block text-sm font-medium"
-                        >
-                          Amount
-                        </label>
-                        <div className="relative">
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-sm text-base-content/60"
-                          >
-                            ₹
-                          </span>
-                          <input
-                            ref={amountRef}
-                            id={`${id}-amount`}
-                            className="input w-full pl-8 tabular-nums"
-                            inputMode="decimal"
-                            autoComplete="off"
-                            placeholder="e.g. 1,250.50"
-                            value={field.state.value}
-                            aria-invalid={!!error}
-                            aria-describedby={
-                              error ? `${id}-amount-error` : undefined
-                            }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              clearField('amount')
-                              field.handleChange(event.target.value)
-                            }}
-                          />
-                        </div>
-                        {preview && !error && (
-                          <p className="text-sm text-base-content/60">
-                            Records as{' '}
-                            <Money value={preview} className="font-medium" />
-                          </p>
-                        )}
-                        <ErrorText id={`${id}-amount-error`} message={error} />
-                      </div>
-                    )
-                  }}
-                </form.Field>
-
-                <form.Field
-                  name="date"
-                  validators={{ onBlur: createTransactionInput.shape.date }}
-                >
-                  {(field) => {
-                    const error =
-                      fields.date || fieldError(field.state.meta.errors)
-                    return (
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={`${id}-date`}
-                          className="block text-sm font-medium"
-                        >
-                          Date
-                        </label>
-                        <input
-                          id={`${id}-date`}
-                          type="date"
-                          className="input w-full tabular-nums"
-                          value={field.state.value}
-                          aria-invalid={!!error}
-                          aria-describedby={
-                            error ? `${id}-date-error` : undefined
-                          }
-                          onBlur={field.handleBlur}
-                          onChange={(event) => {
-                            clearField('date')
-                            field.handleChange(event.target.value)
-                          }}
-                        />
-                        <ErrorText id={`${id}-date-error`} message={error} />
-                      </div>
-                    )
-                  }}
-                </form.Field>
-
-                <form.Field
-                  name="categoryId"
-                  validators={{ onBlur: z.uuid('Choose a category.') }}
-                >
-                  {(field) => {
-                    const error =
-                      fields.categoryId || fieldError(field.state.meta.errors)
-                    const selected = categoryList.find(
-                      (category) => category.id === field.state.value,
-                    )
-                    return (
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={`${id}-category`}
-                          className="block text-sm font-medium"
-                        >
-                          Category
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <select
-                            id={`${id}-category`}
-                            className="select w-full min-w-0"
-                            value={field.state.value}
-                            disabled={categoriesPending}
-                            aria-invalid={!!error}
-                            aria-describedby={
-                              error ? `${id}-category-error` : undefined
-                            }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              clearField('categoryId')
-                              field.handleChange(event.target.value)
-                            }}
-                          >
-                            <option value="" disabled>
-                              {categoriesPending
-                                ? 'Loading categories…'
-                                : 'Choose a category…'}
-                            </option>
-                            {recentCategories.length > 0 && (
-                              <optgroup label="Recently used">
-                                {recentCategories.map((category) => (
-                                  <option key={category.id} value={category.id}>
-                                    {category.name}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )}
-                            {otherCategories.length > 0 && (
-                              <optgroup label="All categories">
-                                {otherCategories.map((category) => (
-                                  <option key={category.id} value={category.id}>
-                                    {category.name}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )}
-                          </select>
-                          {selected && <CategorySwatch category={selected} />}
-                        </div>
-                        {categoriesError && (
-                          <div className="flex items-center justify-between gap-2 text-sm">
-                            <p role="alert" className="text-error">
-                              {categoriesError}
-                            </p>
-                            {onCategoriesRetry && (
-                              <button
-                                type="button"
-                                className="btn btn-xs"
-                                onClick={onCategoriesRetry}
-                              >
-                                Try again
-                              </button>
-                            )}
-                          </div>
-                        )}
-                        <ErrorText
-                          id={`${id}-category-error`}
-                          message={error}
-                        />
-                      </div>
-                    )
-                  }}
-                </form.Field>
-
-                <form.Field name="tags">
-                  {(field) => {
-                    const error =
-                      fields.tags || fieldError(field.state.meta.errors)
-                    const suggestions = tagSuggestions.filter(
-                      (tag) =>
-                        !field.state.value.some(
-                          (chosen) =>
-                            chosen.toLowerCase() === tag.toLowerCase(),
-                        ),
-                    )
-                    const commit = () => {
-                      const tags = parseTagText(tagDraft)
-                      if (tags.length === 0) return
-                      clearField('tags')
-                      field.setValue([...field.state.value, ...tags])
-                      setTagDraft('')
-                    }
-                    return (
-                      <div className="space-y-2">
-                        <label
-                          htmlFor={`${id}-tags`}
-                          className="block text-sm font-medium"
-                        >
-                          Tags
-                        </label>
-                        {field.state.value.length > 0 && (
-                          <ul
-                            className="flex flex-wrap gap-1.5"
-                            aria-label="Tags on this transaction"
-                          >
-                            {field.state.value.map((tag, index) => (
-                              <li key={`${tag}-${index}`}>
-                                <span className="badge badge-ghost badge-sm gap-0.5">
-                                  {tag}
-                                  <button
-                                    type="button"
-                                    className="ml-0.5 text-base-content/60 hover:text-error"
-                                    aria-label={`Remove tag ${tag}`}
-                                    onClick={() =>
-                                      field.setValue(
-                                        field.state.value.filter(
-                                          (_, at) => at !== index,
-                                        ),
-                                      )
-                                    }
-                                  >
-                                    ×
-                                  </button>
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        <input
-                          id={`${id}-tags`}
-                          className="input w-full"
-                          list={`${id}-tag-options`}
-                          autoComplete="off"
-                          placeholder="Add a tag — comma or Enter adds it"
-                          value={tagDraft}
-                          aria-invalid={!!error}
-                          aria-describedby={
-                            error ? `${id}-tags-error` : undefined
-                          }
-                          onBlur={() => commit()}
-                          onChange={(event) => {
-                            const next = event.target.value
-                            if (/[,\n]$/.test(next)) {
-                              clearField('tags')
-                              field.setValue([
-                                ...field.state.value,
-                                ...parseTagText(next),
-                              ])
-                              setTagDraft('')
-                            } else {
-                              setTagDraft(next)
-                            }
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key !== 'Enter') return
-                            if (tagDraft.trim() === '') return
-                            // Enter commits the pending tag INSTEAD of
-                            // submitting the form (that is what the save
-                            // button is for) — the standard tag-composer
-                            // behaviour.
-                            event.preventDefault()
-                            commit()
-                          }}
-                        />
-                        <datalist id={`${id}-tag-options`}>
-                          {suggestions.map((tag) => (
-                            <option key={tag} value={tag} />
-                          ))}
-                        </datalist>
-                        <ErrorText id={`${id}-tags-error`} message={error} />
-                      </div>
-                    )
-                  }}
-                </form.Field>
-
-                <form.Field name="notes">
-                  {(field) => {
-                    const error =
-                      fields.notes || fieldError(field.state.meta.errors)
-                    return (
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={`${id}-notes`}
-                          className="block text-sm font-medium"
-                        >
-                          Notes
-                        </label>
-                        <textarea
-                          id={`${id}-notes`}
-                          className="textarea w-full"
-                          rows={2}
-                          maxLength={500}
-                          placeholder="Optional — up to 500 characters"
-                          value={field.state.value}
-                          aria-invalid={!!error}
-                          aria-describedby={
-                            error
-                              ? `${id}-notes-error ${id}-notes-count`
-                              : `${id}-notes-count`
-                          }
-                          onBlur={field.handleBlur}
-                          onChange={(event) => {
-                            clearField('notes')
-                            field.handleChange(event.target.value)
-                          }}
-                        />
-                        <p
-                          id={`${id}-notes-count`}
-                          className="text-right text-xs text-base-content/60 tabular-nums"
-                        >
-                          {field.state.value.length}/500
-                        </p>
-                        <ErrorText id={`${id}-notes-error`} message={error} />
-                      </div>
-                    )
-                  }}
-                </form.Field>
-              </fieldset>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submitting}
+                // Keep focus where it is while submitting: a blur here
+                // would run the focused field's onBlur validation in the
+                // same tick as the submit validation, and TanStack drops
+                // the other fields' submit errors when they race — an
+                // empty submit then silently does nothing.
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                {submitting && (
+                  <span
+                    className="loading loading-spinner size-4"
+                    aria-hidden="true"
+                  />
+                )}
+                {editing ? 'Save changes' : 'Add transaction'}
+              </button>
             )}
           </form.Subscribe>
-
-          <div className="modal-action mt-0 flex-wrap">
-            <button type="button" className="btn btn-ghost" onClick={close}>
-              Cancel
-            </button>
-            <form.Subscribe selector={(state) => state.isSubmitting}>
-              {(submitting) => (
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                >
-                  {submitting && (
-                    <span
-                      className="loading loading-spinner size-4"
-                      aria-hidden="true"
-                    />
-                  )}
-                  {editing ? 'Save changes' : 'Add transaction'}
-                </button>
-              )}
-            </form.Subscribe>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {message && (
+          <div role="alert" className="alert alert-error text-sm">
+            {message}
           </div>
-        </form>
+        )}
+        <form.Subscribe selector={(state) => state.isSubmitting}>
+          {(submitting) => (
+            <fieldset disabled={submitting} className="min-w-0 space-y-4">
+              <fieldset className="space-y-1">
+                <legend className="block text-sm font-medium">Type</legend>
+                <div className="flex gap-2">
+                  {KIND_OPTIONS.map((option) => (
+                    <label
+                      key={option}
+                      className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-field border px-3 text-sm capitalize ${
+                        kind === option
+                          ? 'border-primary bg-primary/10 font-medium'
+                          : 'border-base-300'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name={`${id}-kind`}
+                        value={option}
+                        className="radio radio-xs radio-primary"
+                        checked={kind === option}
+                        disabled={editing}
+                        onChange={() => {
+                          // Category IDs belong to one kind; a kind switch
+                          // must not keep a foreign selection.
+                          clearField('categoryId')
+                          form.setFieldValue('categoryId', '')
+                          setKind(option)
+                        }}
+                      />
+                      {option}
+                    </label>
+                  ))}
+                </div>
+                {editing && (
+                  <p className="text-xs text-base-content/60">
+                    The type of a saved transaction cannot change.
+                  </p>
+                )}
+              </fieldset>
+
+              <form.Field
+                name="amount"
+                validators={{
+                  onBlur: createTransactionInput.shape.amount.in,
+                }}
+              >
+                {(field) => {
+                  const error =
+                    fields.amount || fieldError(field.state.meta.errors)
+                  let preview: string | undefined
+                  try {
+                    preview = formatMoney(parseAmount(field.state.value), 'INR')
+                  } catch {
+                    // Instant-feedback preview only; the schema reports why.
+                  }
+                  return (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={`${id}-amount`}
+                        className="block text-sm font-medium"
+                      >
+                        Amount
+                      </label>
+                      <div className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-sm text-base-content/60"
+                        >
+                          ₹
+                        </span>
+                        <input
+                          ref={amountRef}
+                          id={`${id}-amount`}
+                          className="input w-full pl-8 tabular-nums"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          placeholder="e.g. 1,250.50"
+                          value={field.state.value}
+                          aria-invalid={!!error}
+                          aria-describedby={
+                            error ? `${id}-amount-error` : undefined
+                          }
+                          onBlur={field.handleBlur}
+                          onChange={(event) => {
+                            clearField('amount')
+                            field.handleChange(event.target.value)
+                          }}
+                        />
+                      </div>
+                      {preview && !error && (
+                        <p className="text-sm text-base-content/60">
+                          Records as{' '}
+                          <Money value={preview} className="font-medium" />
+                        </p>
+                      )}
+                      <ErrorText id={`${id}-amount-error`} message={error} />
+                    </div>
+                  )
+                }}
+              </form.Field>
+
+              <form.Field
+                name="date"
+                validators={{ onBlur: createTransactionInput.shape.date }}
+              >
+                {(field) => {
+                  const error =
+                    fields.date || fieldError(field.state.meta.errors)
+                  return (
+                    <div>
+                      <DatePicker
+                        id={`${id}-date`}
+                        label="Date"
+                        value={field.state.value}
+                        onChange={(iso) => {
+                          clearField('date')
+                          field.handleChange(iso)
+                        }}
+                        onBlur={field.handleBlur}
+                        today={today}
+                        describedBy={error ? `${id}-date-error` : undefined}
+                      />
+                      <ErrorText id={`${id}-date-error`} message={error} />
+                    </div>
+                  )
+                }}
+              </form.Field>
+
+              <form.Field
+                name="categoryId"
+                validators={{ onBlur: z.uuid('Choose a category.') }}
+              >
+                {(field) => {
+                  const error =
+                    fields.categoryId || fieldError(field.state.meta.errors)
+                  const selected = categoryList.find(
+                    (category) => category.id === field.state.value,
+                  )
+                  return (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={`${id}-category`}
+                        className="block text-sm font-medium"
+                      >
+                        Category
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <select
+                          id={`${id}-category`}
+                          className="select w-full min-w-0"
+                          value={field.state.value}
+                          disabled={categoriesPending}
+                          aria-invalid={!!error}
+                          aria-describedby={
+                            error ? `${id}-category-error` : undefined
+                          }
+                          onBlur={field.handleBlur}
+                          onChange={(event) => {
+                            clearField('categoryId')
+                            field.handleChange(event.target.value)
+                          }}
+                        >
+                          <option value="" disabled>
+                            {categoriesPending
+                              ? 'Loading categories…'
+                              : 'Choose a category…'}
+                          </option>
+                          {recentCategories.length > 0 && (
+                            <optgroup label="Recently used">
+                              {recentCategories.map((category) => (
+                                <option key={category.id} value={category.id}>
+                                  {category.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {otherCategories.length > 0 && (
+                            <optgroup label="All categories">
+                              {otherCategories.map((category) => (
+                                <option key={category.id} value={category.id}>
+                                  {category.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </select>
+                        {selected && <CategorySwatch category={selected} />}
+                      </div>
+                      {categoriesError && (
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <p role="alert" className="text-error">
+                            {categoriesError}
+                          </p>
+                          {onCategoriesRetry && (
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={onCategoriesRetry}
+                            >
+                              Try again
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <ErrorText id={`${id}-category-error`} message={error} />
+                    </div>
+                  )
+                }}
+              </form.Field>
+
+              <form.Field name="tags">
+                {(field) => {
+                  const error =
+                    fields.tags || fieldError(field.state.meta.errors)
+                  const suggestions = tagSuggestions.filter(
+                    (tag) =>
+                      !field.state.value.some(
+                        (chosen) => chosen.toLowerCase() === tag.toLowerCase(),
+                      ),
+                  )
+                  const commit = () => {
+                    const tags = parseTagText(tagDraft)
+                    if (tags.length === 0) return
+                    clearField('tags')
+                    field.setValue([...field.state.value, ...tags])
+                    setTagDraft('')
+                  }
+                  return (
+                    <div className="space-y-2">
+                      <label
+                        htmlFor={`${id}-tags`}
+                        className="block text-sm font-medium"
+                      >
+                        Tags
+                      </label>
+                      {field.state.value.length > 0 && (
+                        <ul
+                          className="flex flex-wrap gap-1.5"
+                          aria-label="Tags on this transaction"
+                        >
+                          {field.state.value.map((tag, index) => (
+                            <li key={`${tag}-${index}`}>
+                              <span className="badge badge-ghost badge-sm gap-0.5">
+                                {tag}
+                                <button
+                                  type="button"
+                                  className="ml-0.5 text-base-content/60 hover:text-error"
+                                  aria-label={`Remove tag ${tag}`}
+                                  onClick={() =>
+                                    field.setValue(
+                                      field.state.value.filter(
+                                        (_, at) => at !== index,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <input
+                        id={`${id}-tags`}
+                        className="input w-full"
+                        list={`${id}-tag-options`}
+                        autoComplete="off"
+                        placeholder="Add a tag — comma or Enter adds it"
+                        value={tagDraft}
+                        aria-invalid={!!error}
+                        aria-describedby={
+                          error ? `${id}-tags-error` : undefined
+                        }
+                        onBlur={() => commit()}
+                        onChange={(event) => {
+                          const next = event.target.value
+                          if (/[,\n]$/.test(next)) {
+                            clearField('tags')
+                            field.setValue([
+                              ...field.state.value,
+                              ...parseTagText(next),
+                            ])
+                            setTagDraft('')
+                          } else {
+                            setTagDraft(next)
+                          }
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Enter') return
+                          if (tagDraft.trim() === '') return
+                          // Enter commits the pending tag INSTEAD of
+                          // submitting the form (that is what the save
+                          // button is for) — the standard tag-composer
+                          // behaviour.
+                          event.preventDefault()
+                          commit()
+                        }}
+                      />
+                      <datalist id={`${id}-tag-options`}>
+                        {suggestions.map((tag) => (
+                          <option key={tag} value={tag} />
+                        ))}
+                      </datalist>
+                      <ErrorText id={`${id}-tags-error`} message={error} />
+                    </div>
+                  )
+                }}
+              </form.Field>
+
+              <form.Field name="notes">
+                {(field) => {
+                  const error =
+                    fields.notes || fieldError(field.state.meta.errors)
+                  return (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={`${id}-notes`}
+                        className="block text-sm font-medium"
+                      >
+                        Notes
+                      </label>
+                      <textarea
+                        id={`${id}-notes`}
+                        className="textarea w-full"
+                        rows={2}
+                        maxLength={500}
+                        placeholder="Optional — up to 500 characters"
+                        value={field.state.value}
+                        aria-invalid={!!error}
+                        aria-describedby={
+                          error
+                            ? `${id}-notes-error ${id}-notes-count`
+                            : `${id}-notes-count`
+                        }
+                        onBlur={field.handleBlur}
+                        onChange={(event) => {
+                          clearField('notes')
+                          field.handleChange(event.target.value)
+                        }}
+                      />
+                      <p
+                        id={`${id}-notes-count`}
+                        className="text-right text-xs text-base-content/60 tabular-nums"
+                      >
+                        {field.state.value.length}/500
+                      </p>
+                      <ErrorText id={`${id}-notes-error`} message={error} />
+                    </div>
+                  )
+                }}
+              </form.Field>
+            </fieldset>
+          )}
+        </form.Subscribe>
       </div>
-    </dialog>
+    </Modal>
   )
 })

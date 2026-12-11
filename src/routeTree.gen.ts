@@ -17,6 +17,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AuthedBudgetsRouteImport } from './routes/_authed/budgets'
+import { Route as AuthedCalendarRouteImport } from './routes/_authed/calendar'
 import { Route as AuthedDashboardRouteImport } from './routes/_authed/dashboard'
 import { Route as AuthedGoalsRouteImport } from './routes/_authed/goals'
 import { Route as AuthedNetWorthRouteImport } from './routes/_authed/net-worth'
@@ -28,6 +29,7 @@ import { Route as AuthedSettingsCategoriesRouteImport } from './routes/_authed/s
 import { Route as AuthedTransactionsIndexRouteImport } from './routes/_authed/transactions/index'
 import { Route as AuthedTransactionsTrashRouteImport } from './routes/_authed/transactions/trash'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiCronRecurringRouteImport } from './routes/api/cron/recurring'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -66,6 +68,11 @@ const VerifyEmailRoute = VerifyEmailRouteImport.update({
 const AuthedBudgetsRoute = AuthedBudgetsRouteImport.update({
   id: '/budgets',
   path: '/budgets',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedCalendarRoute = AuthedCalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedDashboardRoute = AuthedDashboardRouteImport.update({
@@ -124,6 +131,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCronRecurringRoute = ApiCronRecurringRouteImport.update({
+  id: '/api/cron/recurring',
+  path: '/api/cron/recurring',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -133,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
   '/budgets': typeof AuthedBudgetsRoute
+  '/calendar': typeof AuthedCalendarRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/goals': typeof AuthedGoalsRoute
   '/net-worth': typeof AuthedNetWorthRoute
@@ -143,6 +156,7 @@ export interface FileRoutesByFullPath {
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/recurring': typeof ApiCronRecurringRoute
   '/transactions/': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -153,6 +167,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
   '/budgets': typeof AuthedBudgetsRoute
+  '/calendar': typeof AuthedCalendarRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/goals': typeof AuthedGoalsRoute
   '/net-worth': typeof AuthedNetWorthRoute
@@ -163,6 +178,7 @@ export interface FileRoutesByTo {
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/recurring': typeof ApiCronRecurringRoute
   '/transactions': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRoutesById {
@@ -175,6 +191,7 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
   '/_authed/budgets': typeof AuthedBudgetsRoute
+  '/_authed/calendar': typeof AuthedCalendarRoute
   '/_authed/dashboard': typeof AuthedDashboardRoute
   '/_authed/goals': typeof AuthedGoalsRoute
   '/_authed/net-worth': typeof AuthedNetWorthRoute
@@ -185,6 +202,7 @@ export interface FileRoutesById {
   '/_authed/settings_/categories': typeof AuthedSettingsCategoriesRoute
   '/_authed/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/recurring': typeof ApiCronRecurringRoute
   '/_authed/transactions/': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRouteTypes {
@@ -197,6 +215,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/verify-email'
     | '/budgets'
+    | '/calendar'
     | '/dashboard'
     | '/goals'
     | '/net-worth'
@@ -207,6 +226,7 @@ export interface FileRouteTypes {
     | '/settings/categories'
     | '/transactions/trash'
     | '/api/auth/$'
+    | '/api/cron/recurring'
     | '/transactions/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -217,6 +237,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/verify-email'
     | '/budgets'
+    | '/calendar'
     | '/dashboard'
     | '/goals'
     | '/net-worth'
@@ -227,6 +248,7 @@ export interface FileRouteTypes {
     | '/settings/categories'
     | '/transactions/trash'
     | '/api/auth/$'
+    | '/api/cron/recurring'
     | '/transactions'
   id:
     | '__root__'
@@ -238,6 +260,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/verify-email'
     | '/_authed/budgets'
+    | '/_authed/calendar'
     | '/_authed/dashboard'
     | '/_authed/goals'
     | '/_authed/net-worth'
@@ -248,6 +271,7 @@ export interface FileRouteTypes {
     | '/_authed/settings_/categories'
     | '/_authed/transactions/trash'
     | '/api/auth/$'
+    | '/api/cron/recurring'
     | '/_authed/transactions/'
   fileRoutesById: FileRoutesById
 }
@@ -262,6 +286,7 @@ export interface RootRouteChildren {
   ApiConfigRoute: typeof ApiConfigRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiCronRecurringRoute: typeof ApiCronRecurringRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -320,6 +345,13 @@ declare module '@tanstack/react-router' {
       path: '/budgets'
       fullPath: '/budgets'
       preLoaderRoute: typeof AuthedBudgetsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/calendar': {
+      id: '/_authed/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof AuthedCalendarRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/dashboard': {
@@ -399,11 +431,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/recurring': {
+      id: '/api/cron/recurring'
+      path: '/api/cron/recurring'
+      fullPath: '/api/cron/recurring'
+      preLoaderRoute: typeof ApiCronRecurringRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 interface AuthedRouteChildren {
   AuthedBudgetsRoute: typeof AuthedBudgetsRoute
+  AuthedCalendarRoute: typeof AuthedCalendarRoute
   AuthedDashboardRoute: typeof AuthedDashboardRoute
   AuthedGoalsRoute: typeof AuthedGoalsRoute
   AuthedNetWorthRoute: typeof AuthedNetWorthRoute
@@ -416,6 +456,7 @@ interface AuthedRouteChildren {
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedBudgetsRoute: AuthedBudgetsRoute,
+  AuthedCalendarRoute: AuthedCalendarRoute,
   AuthedDashboardRoute: AuthedDashboardRoute,
   AuthedGoalsRoute: AuthedGoalsRoute,
   AuthedNetWorthRoute: AuthedNetWorthRoute,
@@ -440,6 +481,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiConfigRoute: ApiConfigRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiCronRecurringRoute: ApiCronRecurringRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

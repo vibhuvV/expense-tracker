@@ -4,17 +4,17 @@ import {
   useQueries,
   useQueryClient,
 } from '@tanstack/react-query'
-import { ArrowLeftRight, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { MonthNav } from '../../../components/month-nav'
-import { EmptyState } from '../../../components/empty-state'
 import { PageHeader } from '../../../components/page-header'
 import { SkeletonList } from '../../../components/loading-skeleton'
 import { useFlash } from '../../../hooks/use-flash'
+import { useDateFormat } from '../../../hooks/use-date-format'
 import { useHotkey } from '../../../hooks/use-hotkey'
-import { monthOf } from '../../../components/format'
+import { formatDay, monthOf } from '../../../components/format'
 import { formatMoney } from '../../../lib/money'
 import { categoriesQuery } from '../../categories/client/queries'
 import {
@@ -38,6 +38,7 @@ import {
 } from './transaction-dialog'
 import { TransactionDetailDialog } from './transaction-detail-dialog'
 import { TransactionList } from './transaction-list'
+import { TransactionsEmptyState } from './transactions-empty-state'
 
 const KIND_TABS = [
   { value: undefined, label: 'All' },
@@ -57,6 +58,8 @@ interface TransactionsPageProps {
   onKindChange: (kind: TransactionKind | undefined) => void
   /** Router links supplied by the route (features stay router-free). */
   trashSlot?: ReactNode
+  /** AC5.9 "Make recurring" — the route navigates to /recurring?draft=. */
+  onMakeRecurring?: (transaction: TransactionDto) => void
 }
 
 /**
@@ -71,8 +74,10 @@ export function TransactionsPage({
   onMonthChange,
   onKindChange,
   trashSlot,
+  onMakeRecurring,
 }: TransactionsPageProps) {
   const client = useQueryClient()
+  const style = useDateFormat()
   const dialog = useRef<TransactionDialogHandle>(null)
   // Mirrors the dialog's open state (the dialog reports transitions) so the
   // `n` hotkey stands down while it is up and the pickers load on demand.
@@ -128,7 +133,7 @@ export function TransactionsPage({
     onSuccess: async (created) => {
       await refresh()
       flash(
-        `Added ${formatMoney(created.amountMinor, created.currency)} on ${created.date}.`,
+        `Added ${formatMoney(created.amountMinor, created.currency)} on ${formatDay(created.date, style)}.`,
       )
     },
   })
@@ -250,18 +255,13 @@ export function TransactionsPage({
       )}
 
       {query.data && items.length === 0 && (
-        <EmptyState
-          icon={ArrowLeftRight}
-          title="No transactions yet"
-          body="Add your first expense to start tracking where your money goes."
-          action={
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={openCreate}
-            >
-              Add your first expense
-            </button>
+        <TransactionsEmptyState
+          kind={kind}
+          month={month}
+          onAdd={(filtered) =>
+            dialog.current?.openCreate(
+              filtered ? { kind: filtered } : undefined,
+            )
           }
         />
       )}
@@ -340,6 +340,7 @@ export function TransactionsPage({
             if (!open) setDetailTransaction(null)
           }}
           onEdit={(target) => dialog.current?.openEdit(target)}
+          onMakeRecurring={onMakeRecurring}
           onDelete={async () => {
             try {
               await softDelete.mutateAsync(detailTransaction.id)

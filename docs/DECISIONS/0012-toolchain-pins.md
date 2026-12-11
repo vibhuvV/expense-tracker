@@ -1,6 +1,6 @@
 # ADR-0012 · Exact toolchain pins
 
-_Status: accepted (2026-12-11)_
+_Status: accepted (2026-12-11); amended 2026-12-11 — dependency freeze lifted, prefer-tested-packages policy._
 
 ## Context
 The ecosystem moved during 2026. TypeScript `latest` is 7.0 (the native compiler), Drizzle v1 is a release candidate, and TanStack Start 1.x minors can include breaking changes.
@@ -21,3 +21,4 @@ typescript-eslint declares `typescript <6.1.0`, so installing `latest` would bre
 - Known follow-ups tracked in the backlog: Drizzle v1 when it becomes `latest`; TypeScript 7 when typescript-eslint supports it.
 - The Drizzle website currently documents v1 syntax; the installed package's types are the reference.
 - Pins resolved at Phase 0 scaffold time: @tanstack/react-start 1.170.1, @tanstack/react-router 1.171.0, nitro 3.0.260610-beta (the official template pin), vite 8.4.2, tailwindcss 4.3.5 and daisyui 5.8.3.
+- Amended 2026-12-11 (Phase 4, owner): the dependency freeze is **lifted** — "packages are always better tested; if a package does something efficiently, install it." New policy: prefer a well-tested package over hand-rolled logic, but every addition is still pinned EXACT (`save-exact`) and upgrades stay deliberate tasks. Core-stack swaps (framework, database/ORM, auth) are unaffected and still need owner sign-off. First adopters: focus-trap-react@12.0.4 (modal focus trap), date-fns@4.4.0 (calendar-day arithmetic, ADR-0006 amendment), react-day-picker@10.0.2 (calendar picker UI).

@@ -5,7 +5,8 @@ net worth, with rule-based insights. Iteration 1 is manual data entry only (no b
 One full-stack TypeScript codebase: TanStack Start + PostgreSQL (Drizzle ORM) + daisyUI on Tailwind CSS.
 
 **Status:** Phases 0–3 (foundations, auth, categories, transactions) are merged to `main`; Phase 4
-(recurring engine) is next. Commands below all exist except `pnpm recurring:run` (Phase 4).
+(recurring engine, calendar day grid, date-format preference) is code-complete and in review on
+`phase/4-recurring` — every command below exists.
 Order of work: [Implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
 Read next: [PRD](docs/PRD.md) (what to build) → [Architecture](docs/ARCHITECTURE.md) (how it fits together)
@@ -25,7 +26,7 @@ Sub-agent roster and handoff rules: [docs/AGENTS.md](docs/AGENTS.md). Unschedule
 | Tests (unit + server + client) / watch | `pnpm test` · `pnpm test:watch` |
 | End-to-end (Playwright) | `pnpm test:e2e` |
 | New migration after a schema change | `pnpm db:generate` → read the SQL → `pnpm db:migrate` |
-| Demo data for your dev user (`--email=…`; add `--force` to replace) / run the recurring engine once (Phase 4, not yet implemented) | `pnpm db:seed` · `pnpm recurring:run` |
+| Demo data for your dev user (`--email=…`; add `--force` to replace) / run the recurring engine once | `pnpm db:seed` · `pnpm recurring:run` |
 
 Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typecheck; pre-push runs tests.
 
@@ -64,7 +65,7 @@ Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typeche
 - Secrets only via env (`.env.example` committed, `.env` ignored); env is validated at startup (`src/lib/env.ts`).
 - Never log amounts, notes, emails, tokens or passwords; log user id, action and a request id only.
 - Authenticated responses send `Cache-Control: no-store`. Mutating server functions use POST.
-- Adding a dependency, changing auth, or any destructive migration needs owner approval first.
+- Prefer a well-tested package over hand-rolled logic and pin it exactly (ADR-0012 as amended); swapping the core stack, changing auth, or any destructive migration needs owner approval first.
 
 ## Money rules
 
@@ -73,7 +74,9 @@ Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typeche
 - Parse input only with `parseAmount()`; format only with `formatMoney()` (`src/lib/money.ts`).
 - Aggregate in SQL and cast (`SUM(amount_minor)::bigint`); check `Number.isSafeInteger` on results.
 - Dates are ISO `YYYY-MM-DD` strings (Postgres `date`); "today" is computed on the server in the user's
-  timezone with `src/lib/dates.ts`. Never use JS `Date` for calendar days.
+  timezone with `src/lib/dates.ts`. Never use JS `Date` for calendar days. Render days only through
+  `formatDay` / `formatDayHeading` (`src/components/format.ts`) in the user's `date_format` — no `Intl`
+  for calendar days.
 
 ## Testing
 

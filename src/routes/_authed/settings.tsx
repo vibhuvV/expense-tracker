@@ -1,23 +1,61 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { Tag } from 'lucide-react'
 
-import { PageHeader } from '../../components/page-header'
+import { SettingsPage } from '../../components/settings-page'
+import { authClient } from '../../features/auth/client/auth-client'
+import {
+  DATE_FORMATS,
+  DEFAULT_DATE_FORMAT,
+} from '../../features/auth/contracts'
+import { updateProfile } from '../../features/auth/server/functions'
 
+/**
+ * Settings (AC17.1–AC17.2): thin composition — the session supplies the
+ * current values, the auth feature's updateProfile persists them, and the
+ * session is refetched afterwards so the new name shows up immediately
+ * (Better Auth re-reads the user row per request). The time zone and date
+ * format live on the user row but are not part of the default client
+ * session type, so they are read defensively with the database defaults
+ * as fallback.
+ */
 export const Route = createFileRoute('/_authed/settings')({
-  component: SettingsPage,
+  component: SettingsRoute,
 })
 
-function SettingsPage() {
+function SettingsRoute() {
+  const { data: session, refetch } = authClient.useSession()
+  if (!session) return null // The protected parent handles session loading.
+
+  const user = session.user as {
+    timeZone?: string
+    dateFormat?: string
+  }
+  const timeZone = user.timeZone || 'Asia/Kolkata'
+  // Narrow defensively like useDateFormat: a stale session payload with a
+  // value outside the tuple must never reach the typed profile prop.
+  const dateFormat = (DATE_FORMATS as readonly string[]).includes(
+    user.dateFormat ?? '',
+  )
+    ? (user.dateFormat as (typeof DATE_FORMATS)[number])
+    : DEFAULT_DATE_FORMAT
+
   return (
-    <>
-      <PageHeader
-        title="Settings"
-        description="Preferences for your account."
-      />
-      <nav aria-label="Settings">
+    <SettingsPage
+      profile={{
+        name: session.user.name,
+        email: session.user.email,
+        timeZone,
+        dateFormat,
+      }}
+      onSave={async (input) => {
+        const updated = await updateProfile({ data: input })
+        await refetch()
+        return updated
+      }}
+      categoriesSlot={
         <Link
           to="/settings/categories"
-          className="card w-full max-w-md border border-base-300 bg-base-200/40 hover:bg-base-200"
+          className="card w-full border border-base-300 bg-base-200/40 hover:bg-base-200"
         >
           <div className="card-body gap-1 p-4">
             <h2 className="card-title text-base">
@@ -29,7 +67,7 @@ function SettingsPage() {
             </p>
           </div>
         </Link>
-      </nav>
-    </>
+      }
+    />
   )
 }

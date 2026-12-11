@@ -24,6 +24,15 @@ export const revisionActionEnum = pgEnum('revision_action', [
   'restore',
 ])
 
+/**
+ * Entity-type discriminators that more than one feature writes (ADR-0015).
+ * Feature-private ones live with their feature (e.g. TRANSACTION_ENTITY =
+ * 'transaction' in features/transactions/server/service.ts); this shared
+ * constant is imported by the recurring service so every writer spells the
+ * recurring-rule discriminator identically.
+ */
+export const RECURRING_RULE_ENTITY = 'recurring_rule'
+
 /** One field's before/after pair inside a revision diff. */
 export interface RevisionFieldDiff {
   before: unknown

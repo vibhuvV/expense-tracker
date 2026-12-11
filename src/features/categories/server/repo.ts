@@ -117,29 +117,29 @@ export async function updateById(
   return row
 }
 
-/** Count trashed transactions too (real count since Phase 3, task 3.3). */
+/**
+ * Counts the rows that physically reference the category. Transactions
+ * (including trash) and budgets (Phase 6 — still zero) are counted HERE;
+ * recurring rules are counted cross-feature through the recurring service's
+ * countRulesForCategory (Architecture §3: other features through their
+ * service, never their repo) and merged in the service layer.
+ */
 export async function countReferences(
   scope: Scope,
   id: string,
   tx: CategoryTransaction,
 ): Promise<{
   transactions: number
-  recurringRules: number
   budgets: number
-  activeRecurringRules: number
   activeBudgets: number
 }> {
-  // Transactions (including trash) are counted for real; recurring rules
-  // (Phase 4) and budgets (Phase 6) stay at zero until those tables exist.
   const [row] = await tx
     .select({ count: sql<number>`count(*)::integer` })
     .from(transactions)
     .where(ownedFilter(transactions, scope, eq(transactions.categoryId, id)))
   return {
     transactions: row?.count ?? 0,
-    recurringRules: 0,
     budgets: 0,
-    activeRecurringRules: 0,
     activeBudgets: 0,
   }
 }

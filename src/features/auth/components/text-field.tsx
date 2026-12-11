@@ -99,7 +99,7 @@ export function TextField({
           <p
             key="hint"
             id={`${id}-hint`}
-            className="auth-fade text-xs leading-5 text-base-content/60"
+            className="field-msg-fade text-xs leading-5 text-base-content/60"
           >
             {hint}
           </p>
@@ -109,7 +109,7 @@ export function TextField({
             key="error"
             id={`${id}-error`}
             role="alert"
-            className="auth-fade text-sm leading-5 text-error"
+            className="field-msg-fade text-sm leading-5 text-error"
           >
             {error}
           </p>

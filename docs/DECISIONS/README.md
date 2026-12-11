@@ -20,7 +20,10 @@ To add one: copy the template, use the next number, link it from the table, and 
 | [0013](0013-test-strategy.md) | Test strategy: real PostgreSQL, isolated schemas, three Vitest projects | accepted |
 | [0014](0014-pluggable-mailer.md) | Pluggable mailer | accepted |
 | [0015](0015-soft-delete-and-revisions.md) | Soft delete and a revision log | accepted |
+| [0016](0016-calendar-day-grid-read-model.md) | /calendar day-grid read model | accepted |
 
 **Amended 2026-12-11:** [0009](0009-feature-folders-and-service-layer.md) appendix — testing seam (signatures unchanged; connection substitution); [0013](0013-test-strategy.md) — the `vi.mock` idiom binding server tests to the harness pool (task 1.7).
+
+**Amended 2026-12-11 (Phase 4):** [0006](0006-calendar-dates-and-temporal.md) — date-fns owns calendar-day arithmetic inside `src/lib/dates.ts` (internals only; Temporal keeps `todayIn`); [0012](0012-toolchain-pins.md) — dependency freeze lifted: prefer well-tested packages, still pinned EXACT, core-stack swaps still need owner sign-off (first adopters: focus-trap-react@12.0.4, date-fns@4.4.0, react-day-picker@10.0.2).
 
 **Open decisions (made later, each gets an ADR):** deployment provider and database host (Phase 9), email provider (Phase 9), Drizzle v1 upgrade (when `latest` changes).

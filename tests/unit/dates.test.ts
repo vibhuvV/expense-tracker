@@ -1,13 +1,17 @@
 /**
  * Calendar-day foundations (task 3.2, ADR-0006): "today" in a time zone,
- * month ranges, month-end clamping and ISO-day validation — all through
- * native Temporal, all pure string-in/string-out.
+ * month ranges, month-end clamping and ISO-day validation — all pure
+ * string-in/string-out. `todayIn` runs on native Temporal (zoned
+ * conversion); the calendar arithmetic now runs on date-fns (ADR-0006
+ * owner decision), with the original values as the safety net.
  */
 import { describe, expect, test } from 'vitest'
 
 import {
   addDays,
   addMonths,
+  dateFromDayNumber,
+  dayNumberOf,
   isIsoDate,
   monthRange,
   todayIn,
@@ -201,5 +205,36 @@ describe('isIsoDate', () => {
     expect(isIsoDate(undefined)).toBe(false)
     expect(isIsoDate(null)).toBe(false)
     expect(isIsoDate(20_260_615)).toBe(false)
+  })
+})
+
+describe('dayNumberOf / dateFromDayNumber (previously untested internals)', () => {
+  test('counts days since 0001-01-01 proleptic Gregorian (a Monday)', () => {
+    expect(dayNumberOf('0001-01-01')).toBe(0)
+    expect(dayNumberOf('0001-01-02')).toBe(1)
+    expect(dayNumberOf('0002-01-01')).toBe(365) // year 1 is not leap
+    expect(dayNumberOf('0005-01-01')).toBe(1461) // 365×4 + 1 leap day (year 4)
+    // Hand-computed: years 1..2025 hold 491 leap days (506 − 20 + 5); Jul 15
+    // is day-of-year 196.
+    expect(dayNumberOf('2026-07-15')).toBe(739_811)
+    // The week anchor formatDayHeading relies on: epoch day ≡ 0 (mod 7).
+    expect(dayNumberOf('0001-01-01') % 7).toBe(0)
+    expect(dayNumberOf('2026-07-15') % 7).toBe(2) // a Wednesday
+  })
+
+  test('inverts dayNumberOf exactly, across leap and century edges', () => {
+    expect(dateFromDayNumber(0)).toBe('0001-01-01')
+    expect(dateFromDayNumber(365)).toBe('0002-01-01')
+    expect(dateFromDayNumber(1461)).toBe('0005-01-01')
+    for (const date of [
+      '0001-01-01',
+      '1900-02-28', // century, non-leap
+      '2000-02-29', // 400s century, leap
+      '2024-02-29',
+      '2100-02-28', // century, non-leap
+      '9999-12-31',
+    ]) {
+      expect(dateFromDayNumber(dayNumberOf(date))).toBe(date)
+    }
   })
 })

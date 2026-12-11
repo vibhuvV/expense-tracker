@@ -8,11 +8,12 @@
  * model names (`usePlural: true`): users, sessions, accounts, verifications,
  * rateLimits.
  *
- * The three `users` extras (default_currency, time_zone, last_recurring_run_on)
- * are declared in src/server/auth.ts as user.additionalFields with
- * `input: false`: Better Auth never accepts them from client input and the
- * database defaults below are authoritative. The run stamp is written only by
- * the recurring materialiser's repository (Phase 4).
+ * The `users` extras (default_currency, time_zone, date_format,
+ * last_recurring_run_on) are declared in src/server/auth.ts as
+ * user.additionalFields with `input: false`: Better Auth never accepts them
+ * from client input and the database defaults below are authoritative. The
+ * run stamp is written only by the recurring materialiser's repository
+ * (Phase 4).
  *
  * UUID generation stays application-side: Better Auth is configured with
  * `advanced.database.generateId: () => crypto.randomUUID()` (the function
@@ -32,6 +33,8 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
+
+import { DEFAULT_DATE_FORMAT } from '../../features/auth/contracts'
 
 export const users = pgTable(
   'users',
@@ -53,6 +56,10 @@ export const users = pgTable(
       .notNull()
       .default('INR'),
     timeZone: text('time_zone').notNull().default('Asia/Kolkata'),
+    /** Display format for calendar days; the allowed values are the
+     * DATE_FORMATS tuple (src/features/auth/contracts.ts), validated at the
+     * boundary — the column stays free text like time_zone (no DB check). */
+    dateFormat: text('date_format').notNull().default(DEFAULT_DATE_FORMAT),
     /** Last day the recurring engine materialised for this user; ISO YYYY-MM-DD. */
     lastRecurringRunOn: date('last_recurring_run_on', { mode: 'string' }),
   },

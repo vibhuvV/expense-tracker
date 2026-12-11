@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  CalendarDays,
   ChartLine,
   Ellipsis,
   LayoutDashboard,
@@ -15,11 +16,13 @@ import type { LucideIcon } from 'lucide-react'
 
 import { ThemeMenu } from './theme-menu'
 import { UserMenu } from './user-menu'
+import { Modal } from './modal'
 
 type NavDestination =
   | '/dashboard'
   | '/transactions'
   | '/recurring'
+  | '/calendar'
   | '/budgets'
   | '/goals'
   | '/net-worth'
@@ -35,6 +38,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { to: '/recurring', label: 'Recurring', icon: Repeat },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays },
   { to: '/budgets', label: 'Budgets', icon: Wallet },
   { to: '/goals', label: 'Goals', icon: Target },
   { to: '/net-worth', label: 'Net worth', icon: ChartLine },
@@ -46,12 +50,13 @@ const NAV_ITEMS: readonly NavItem[] = [
 const MOBILE_TABS: readonly NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-  { to: '/budgets', label: 'Budgets', icon: Wallet },
-  { to: '/goals', label: 'Goals', icon: Target },
+  { to: '/recurring', label: 'Recurring', icon: Repeat },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays },
 ]
 
 const MOBILE_OVERFLOW: readonly NavItem[] = [
-  { to: '/recurring', label: 'Recurring', icon: Repeat },
+  { to: '/budgets', label: 'Budgets', icon: Wallet },
+  { to: '/goals', label: 'Goals', icon: Target },
   { to: '/net-worth', label: 'Net worth', icon: ChartLine },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
@@ -121,13 +126,13 @@ function MobileMoreSheet() {
         <Ellipsis aria-hidden="true" className="size-5" />
         More
       </button>
-      <dialog
-        ref={dialogRef}
-        className="modal modal-bottom md:hidden"
+      <Modal
+        dialogRef={dialogRef}
+        title="More"
+        className="modal-bottom md:hidden"
         onClose={returnFocusToTrigger}
       >
-        <div className="modal-box">
-          <p className="mb-2 text-sm font-medium text-base-content/70">More</p>
+        <nav aria-label="More destinations">
           <ul className="menu w-full gap-1">
             {MOBILE_OVERFLOW.map((item) => (
               <li key={item.to}>
@@ -142,14 +147,11 @@ function MobileMoreSheet() {
               </li>
             ))}
           </ul>
-          <div className="mt-4 border-t border-base-300 pt-4">
-            <UserMenu />
-          </div>
+        </nav>
+        <div className="mt-4 border-t border-base-300 pt-4">
+          <UserMenu />
         </div>
-        <form method="dialog" className="modal-backdrop">
-          <button aria-label="Close menu">close</button>
-        </form>
-      </dialog>
+      </Modal>
     </div>
   )
 }
