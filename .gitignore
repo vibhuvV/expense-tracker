@@ -17,6 +17,7 @@ build/
 # Test and coverage artifacts
 coverage/
 test-results/
+.vitest/
 playwright-report/
 blob-report/
 playwright/.cache/
