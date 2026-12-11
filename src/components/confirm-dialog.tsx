@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 interface ConfirmDialogProps {
@@ -10,8 +10,10 @@ interface ConfirmDialogProps {
   cancelLabel?: string
   /** Styles the confirm action as destructive (error colour). */
   destructive?: boolean
-  /** Runs when the confirm button is pressed. The dialog closes after it settles. */
-  onConfirm: () => void | Promise<void>
+  /** Return a user-facing error to keep the dialog open. */
+  onConfirm: () => void | string | Promise<void | string>
+  /** Called after a successful confirmation. Choose a new focus target if the trigger is removed. */
+  onConfirmed?: (dialogWasOpen: boolean) => void
 }
 
 const FOCUSABLE =
@@ -31,43 +33,76 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = false,
   onConfirm,
+  onConfirmed,
 }: ConfirmDialogProps) {
-  const wrapperRef = useRef<HTMLSpanElement>(null)
+  const id = useId()
+  const wrapperRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [pending, setPending] = useState(false)
+  const [message, setMessage] = useState<string>()
+  const confirmed = useRef(false)
 
   const close = () => dialogRef.current?.close()
 
   const returnFocusToTrigger = () => {
+    if (confirmed.current && onConfirmed) return
     const focusable = wrapperRef.current?.querySelector<HTMLElement>(FOCUSABLE)
     focusable?.focus()
   }
 
-  const handleWrapperClick = (event: React.MouseEvent<HTMLSpanElement>) => {
+  const handleWrapperClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const dialog = dialogRef.current
-    if (dialog?.open) return
+    if (!dialog || dialog.open || pending) return
     const target = event.target as HTMLElement
-    if (!target.closest(FOCUSABLE)) return
-    dialog?.showModal()
+    if (dialog.contains(target)) return
+    const control = target.closest(FOCUSABLE)
+    if (!control || control.getAttribute('aria-disabled') === 'true') return
+    confirmed.current = false
+    setMessage(undefined)
+    dialog.showModal()
   }
 
   const handleConfirm = async () => {
     try {
       setPending(true)
-      await onConfirm()
+      const error = await onConfirm()
+      if (typeof error === 'string') {
+        setMessage(error)
+        return
+      }
+      const wasOpen = dialogRef.current?.open === true
+      confirmed.current = true
       close()
+      onConfirmed?.(wasOpen)
+    } catch {
+      setMessage('Could not complete the action. Try again.')
     } finally {
       setPending(false)
     }
   }
 
   return (
-    <span ref={wrapperRef} onClick={handleWrapperClick}>
+    <div ref={wrapperRef} className="inline-block" onClick={handleWrapperClick}>
       {trigger}
-      <dialog ref={dialogRef} className="modal" onClose={returnFocusToTrigger}>
+      <dialog
+        ref={dialogRef}
+        className="modal"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-body`}
+        onClose={returnFocusToTrigger}
+      >
         <div className="modal-box max-w-sm">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <p className="mt-2 text-sm text-base-content/70">{body}</p>
+          <h2 id={`${id}-title`} className="text-lg font-semibold">
+            {title}
+          </h2>
+          <p id={`${id}-body`} className="mt-2 text-sm text-base-content/70">
+            {body}
+          </p>
+          {message && (
+            <p role="alert" className="mt-2 text-sm text-error">
+              {message}
+            </p>
+          )}
           <div className="mt-6 flex justify-end gap-2">
             <form method="dialog">
               <button className="btn btn-ghost" disabled={pending}>
@@ -96,6 +131,6 @@ export function ConfirmDialog({
           <button aria-label="Close dialog">close</button>
         </form>
       </dialog>
-    </span>
+    </div>
   )
 }

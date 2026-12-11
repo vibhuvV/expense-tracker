@@ -1,7 +1,7 @@
 /**
- * Categories service against a real PostgreSQL (task 1.7, plan 1.4):
+ * Categories service against a real PostgreSQL (tasks 1.7 and 2.3):
  * the 18-seed contract (AC1.9, AC2.1, AC2.7), add-category validation and
- * uniqueness (AC2.2), and the two-user isolation block (AC1.10, ADR-0004).
+ * uniqueness (AC2.2), Phase 2 mutations, and two-user isolation (ADR-0004).
  *
  * The connection-substitution seam (ADR-0013 amendment) binds the service's
  * repositories to this process's schema: the hoisted mock must stay the FIRST
@@ -27,11 +27,18 @@ import { eq, sql } from 'drizzle-orm'
 import type { Scope } from '../../src/db/owned'
 import { db } from '../../src/db/client'
 import { categories, users } from '../../src/db/schema'
+import type { CategoryKind } from '../../src/features/categories/schema'
+import * as categoryRepo from '../../src/features/categories/server/repo'
 import { AppError } from '../../src/lib/errors'
 import {
+  archiveCategory,
   createCategory,
+  deleteCategory,
   listCategories,
+  reorderCategories,
   seedUserDefaults,
+  unarchiveCategory,
+  updateCategory,
 } from '../../src/features/categories/server/service'
 import { setupTestDb, truncateAll } from '../helpers/db'
 
@@ -40,6 +47,8 @@ import { setupTestDb, truncateAll } from '../helpers/db'
  * Timestamps must come back as exactly this ISO string.
  */
 const NOW = new Date('2026-06-15T10:30:00.000Z')
+const EDITED_AT = new Date('2026-06-16T10:30:00.000Z')
+const RESTORED_AT = new Date('2026-06-17T10:30:00.000Z')
 
 /** The 18 seed names verbatim from AC2.1 / the ADR-0009 appendix. */
 const SEED_EXPENSE_NAMES = [
@@ -81,6 +90,40 @@ async function insertUser(email: string, name: string): Promise<string> {
 function create(scope: Scope, input: Record<string, unknown>) {
   return createCategory(scope, input, NOW)
 }
+
+function addCategory(
+  scope: Scope,
+  name: string,
+  kind: CategoryKind = 'expense',
+) {
+  return create(scope, { name, kind, color: '#112233', icon: 'tag' })
+}
+
+function allCategories(scope: Scope) {
+  return listCategories(scope, { includeArchived: true })
+}
+
+const idMutations = [
+  {
+    operation: 'update',
+    run: (scope: Scope, id: string) =>
+      updateCategory(scope, { id, name: 'Renamed' }, EDITED_AT),
+  },
+  {
+    operation: 'archive',
+    run: (scope: Scope, id: string) =>
+      archiveCategory(scope, { id }, EDITED_AT),
+  },
+  {
+    operation: 'unarchive',
+    run: (scope: Scope, id: string) =>
+      unarchiveCategory(scope, { id }, EDITED_AT),
+  },
+  {
+    operation: 'delete',
+    run: (scope: Scope, id: string) => deleteCategory(scope, { id }),
+  },
+]
 
 /** Runs the promise and hands back the thrown AppError (must exist). */
 async function appErrorOf(promise: Promise<unknown>): Promise<AppError> {
@@ -447,6 +490,60 @@ describe('two-user isolation (AC1.10, ADR-0004)', () => {
     expect(await findById(scopeB, markerA.id)).toBeUndefined()
   })
 
+  test('creation takes ownership from the trusted scope, not the input', async () => {
+    const own = await create(scopeA, {
+      name: 'Marker A',
+      kind: 'expense',
+      icon: 'tag',
+      color: '#112233',
+      userId: scopeB.userId,
+    })
+    expect(await allCategories(scopeA)).toEqual([own])
+    expect(await allCategories(scopeB)).toEqual([])
+  })
+
+  test.each(idMutations)(
+    '$operation rejects foreign and missing IDs',
+    async ({ operation, run }) => {
+      const own = await addCategory(scopeA, 'Own')
+      const foreign = await addCategory(scopeB, 'Foreign')
+      const before =
+        operation === 'unarchive'
+          ? await archiveCategory(scopeB, { id: foreign.id }, NOW)
+          : foreign
+
+      const foreignError = await appErrorOf(run(scopeA, foreign.id))
+      const missingError = await appErrorOf(run(scopeA, crypto.randomUUID()))
+      expect(foreignError).toMatchObject({
+        code: 'NOT_FOUND',
+        status: 404,
+        message: missingError.message,
+      })
+      expect(missingError).toMatchObject({ code: 'NOT_FOUND', status: 404 })
+      expect(await allCategories(scopeA)).toEqual([own])
+      expect(await allCategories(scopeB)).toEqual([before])
+    },
+  )
+
+  test('reorder cannot replace an owned ID with a foreign or missing ID', async () => {
+    const first = await addCategory(scopeA, 'First')
+    const second = await addCategory(scopeA, 'Second')
+    const foreign = await addCategory(scopeB, 'Foreign')
+
+    for (const id of [foreign.id, crypto.randomUUID()]) {
+      const error = await appErrorOf(
+        reorderCategories(
+          scopeA,
+          { kind: 'expense', ids: [second.id, id] },
+          EDITED_AT,
+        ),
+      )
+      expect(error).toMatchObject({ code: 'NOT_FOUND', status: 404 })
+      expect(await allCategories(scopeA)).toEqual([first, second])
+      expect(await allCategories(scopeB)).toEqual([foreign])
+    }
+  })
+
   test('deleting a user cascades their categories away (schema ownership)', async () => {
     const markerA = await create(scopeA, {
       name: 'Marker A',
@@ -461,6 +558,196 @@ describe('two-user isolation (AC1.10, ADR-0004)', () => {
       .from(categories)
       .where(eq(categories.id, markerA.id))
     expect(left).toEqual([])
+  })
+})
+
+describe('updateCategory (AC2.3, AC2.6, AC2.7)', () => {
+  test('updates a seeded category in place and immediately exposes it in the active list', async () => {
+    await seedUserDefaults(userA)
+    const activeExpenses = () => listCategories(scopeA, { kind: 'expense' })
+    const before = await activeExpenses()
+    const seed = before.find((row) => row.name === 'Food & Dining')
+    if (!seed) throw new Error('missing Food & Dining seed')
+
+    const updated = await updateCategory(
+      scopeA,
+      {
+        id: seed.id,
+        name: '  Eating out  ',
+        color: '#AABBCC',
+        icon: 'coffee',
+        isFixed: true,
+      },
+      EDITED_AT,
+    )
+    expect(updated).toEqual({
+      ...seed,
+      name: 'Eating out',
+      color: '#aabbcc',
+      icon: 'coffee',
+      isFixed: true,
+      updatedAt: EDITED_AT.toISOString(),
+    })
+    expect(await activeExpenses()).toEqual(
+      before.map((row) => (row.id === seed.id ? updated : row)),
+    )
+  })
+
+  test('a partial edit may change only casing and may use names from another kind or user', async () => {
+    const original = await addCategory(scopeA, 'Coffee')
+    const income = await addCategory(scopeA, 'Budget', 'income')
+    const foreign = await addCategory(scopeB, 'Budget')
+    const recased = await updateCategory(
+      scopeA,
+      { id: original.id, name: 'COFFEE' },
+      EDITED_AT,
+    )
+    expect(recased).toEqual({
+      ...original,
+      name: 'COFFEE',
+      updatedAt: EDITED_AT.toISOString(),
+    })
+
+    const renamed = await updateCategory(
+      scopeA,
+      { id: original.id, name: 'budget' },
+      RESTORED_AT,
+    )
+    expect(renamed).toEqual({
+      ...original,
+      name: 'budget',
+      updatedAt: RESTORED_AT.toISOString(),
+    })
+    expect(await allCategories(scopeA)).toEqual([renamed, income])
+    expect(await allCategories(scopeB)).toEqual([foreign])
+  })
+
+  test.each([false, true])(
+    'rejects a duplicate rename atomically (target archived: %s)',
+    async (archived) => {
+      const first = await addCategory(scopeA, 'Coffee')
+      const second = await addCategory(scopeA, 'Tea')
+      if (archived) await archiveCategory(scopeA, { id: first.id }, NOW)
+      const before = await allCategories(scopeA)
+
+      const error = await appErrorOf(
+        updateCategory(
+          scopeA,
+          { id: second.id, name: 'COFFEE', icon: 'coffee' },
+          EDITED_AT,
+        ),
+      )
+      expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+      expect(error.fieldErrors?.name).toContain('COFFEE')
+      expect(await allCategories(scopeA)).toEqual(before)
+    },
+  )
+
+  test('accepts a 40-character name and a standalone false fixed flag', async () => {
+    const original = await create(scopeA, {
+      name: 'Fixed cost',
+      kind: 'expense',
+      icon: 'tag',
+      color: '#112233',
+      isFixed: true,
+    })
+    const name = 'x'.repeat(40)
+    const renamed = await updateCategory(
+      scopeA,
+      { id: original.id, name },
+      EDITED_AT,
+    )
+    const variable = await updateCategory(
+      scopeA,
+      { id: original.id, isFixed: false },
+      RESTORED_AT,
+    )
+    expect(renamed.name).toBe(name)
+    expect(variable).toEqual({
+      ...renamed,
+      isFixed: false,
+      updatedAt: RESTORED_AT.toISOString(),
+    })
+    expect(await allCategories(scopeA)).toEqual([variable])
+  })
+
+  test.each([
+    { label: 'empty patch', patch: {}, message: /at least one/ },
+    { label: 'blank name', patch: { name: '   ' }, field: 'name' },
+    {
+      label: '41-character name',
+      patch: { name: 'x'.repeat(41) },
+      field: 'name',
+    },
+    { label: 'invalid colour', patch: { color: '#12345g' }, field: 'color' },
+    { label: 'blank icon', patch: { icon: '' }, field: 'icon' },
+    {
+      label: 'non-boolean fixed flag',
+      patch: { isFixed: 'false' },
+      field: 'isFixed',
+    },
+    {
+      label: 'immutable kind',
+      patch: { name: 'Valid', kind: 'income' },
+      message: /kind/,
+    },
+    {
+      label: 'archive state cannot be patched',
+      patch: { name: 'Valid', isArchived: true },
+      message: /isArchived/,
+    },
+    {
+      label: 'client-provided ownership',
+      patch: { name: 'Valid', userId: 'someone-else' },
+      message: /userId/,
+    },
+  ])(
+    'rejects $label without changing the row',
+    async ({ patch, field, message }) => {
+      const own = await addCategory(scopeA, 'Original')
+      const error = await appErrorOf(
+        updateCategory(scopeA, { id: own.id, ...patch }, EDITED_AT),
+      )
+      expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+      if (field) expect(error.fieldErrors?.[field]).toEqual(expect.any(String))
+      if (message) expect(error.message).toMatch(message)
+      expect(await allCategories(scopeA)).toEqual([own])
+    },
+  )
+
+  test('concurrent renames to the same case-insensitive name leave exactly one winner', async () => {
+    const first = await addCategory(scopeA, 'First')
+    const second = await addCategory(scopeA, 'Second')
+    const attempts = [
+      { original: first, name: 'Shared' },
+      { original: second, name: 'SHARED' },
+    ]
+    const results = await Promise.allSettled(
+      attempts.map(({ original, name }) =>
+        updateCategory(scopeA, { id: original.id, name }, EDITED_AT),
+      ),
+    )
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ])
+    const stored = await allCategories(scopeA)
+    expect(stored).toHaveLength(2)
+    for (const [index, { original, name }] of attempts.entries()) {
+      const result = results[index]
+      const row = stored.find((entry) => entry.id === original.id)
+      if (result?.status === 'fulfilled') {
+        expect(row).toEqual({
+          ...original,
+          name,
+          updatedAt: EDITED_AT.toISOString(),
+        })
+        expect(result.value).toEqual(row)
+      } else {
+        expect(result?.reason).toMatchObject({ code: 'CONFLICT', status: 409 })
+        expect(row).toEqual(original)
+      }
+    }
   })
 })
 
@@ -555,5 +842,282 @@ describe('listCategories: filters and stable ordering', () => {
           [row.kind, row.sortOrder, row.name] as [string, number, string],
       ),
     ).toEqual(expected)
+  })
+})
+
+describe('archive, unarchive and delete', () => {
+  test('archive hides the same row from the default list; unarchive restores it', async () => {
+    const travel = await addCategory(scopeA, 'Travel')
+    const active = () => listCategories(scopeA, { kind: 'expense' })
+    expect(await active()).toEqual([travel])
+
+    const target = { id: travel.id }
+    const archived = await archiveCategory(scopeA, target, EDITED_AT)
+    expect(archived).toEqual({
+      ...travel,
+      isArchived: true,
+      updatedAt: EDITED_AT.toISOString(),
+    })
+    expect(await active()).toEqual([])
+    expect(await allCategories(scopeA)).toEqual([archived])
+    expect(await archiveCategory(scopeA, target, RESTORED_AT)).toEqual(archived)
+
+    const restored = await unarchiveCategory(scopeA, target, RESTORED_AT)
+    expect(restored).toEqual({
+      ...travel,
+      updatedAt: RESTORED_AT.toISOString(),
+    })
+    expect(await active()).toEqual([restored])
+    const retriedAt = new Date('2026-06-18T10:30:00.000Z')
+    expect(await unarchiveCategory(scopeA, target, retriedAt)).toEqual(restored)
+  })
+
+  test.each(idMutations)(
+    '$operation validates an empty ID',
+    async ({ run }) => {
+      const own = await addCategory(scopeA, 'Original')
+      const error = await appErrorOf(run(scopeA, ''))
+      expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+      expect(error.fieldErrors?.id).toEqual(expect.any(String))
+      expect(await allCategories(scopeA)).toEqual([own])
+    },
+  )
+
+  test.each([false, true])(
+    'permanently deletes an unreferenced row (archived: %s)',
+    async (archived) => {
+      const own = await addCategory(scopeA, 'Removable')
+      const neighbor = await addCategory(scopeA, 'Keep')
+      if (archived) await archiveCategory(scopeA, { id: own.id }, EDITED_AT)
+
+      expect(await deleteCategory(scopeA, { id: own.id })).toEqual({
+        id: own.id,
+      })
+      expect(await categoryRepo.findById(scopeA, own.id)).toBeUndefined()
+      expect(await allCategories(scopeA)).toEqual([neighbor])
+      const error = await appErrorOf(deleteCategory(scopeA, { id: own.id }))
+      expect(error).toMatchObject({ code: 'NOT_FOUND', status: 404 })
+    },
+  )
+
+  // Until the dependent tables land, simulate only their counts. Ownership,
+  // transaction/locking, and the post-operation read still use PostgreSQL.
+  const zeroCounts = {
+    transactions: 0,
+    recurringRules: 0,
+    budgets: 0,
+    activeRecurringRules: 0,
+    activeBudgets: 0,
+  }
+
+  test.each([
+    {
+      label: 'transactions (including trash)',
+      counts: { transactions: 3 },
+      message: '3 transaction(s) (including trash)',
+    },
+    {
+      label: 'recurring rules',
+      counts: { recurringRules: 2 },
+      message: '2 recurring rule(s)',
+    },
+    { label: 'budgets', counts: { budgets: 1 }, message: '1 budget(s)' },
+  ])(
+    'delete is blocked by $label without removing the row',
+    async ({ counts, message }) => {
+      const own = await addCategory(scopeA, 'Referenced')
+      const spy = vi
+        .spyOn(categoryRepo, 'countReferences')
+        .mockResolvedValueOnce({
+          ...zeroCounts,
+          ...counts,
+        })
+      try {
+        const error = await appErrorOf(deleteCategory(scopeA, { id: own.id }))
+        expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+        expect(error.message).toContain(message)
+        expect(await allCategories(scopeA)).toEqual([own])
+      } finally {
+        spy.mockRestore()
+      }
+    },
+  )
+
+  test.each([
+    {
+      label: 'active recurring rules',
+      counts: { recurringRules: 2, activeRecurringRules: 2 },
+      message: '2 active recurring rule(s)',
+    },
+    {
+      label: 'active budgets',
+      counts: { budgets: 1, activeBudgets: 1 },
+      message: '1 active budget(s)',
+    },
+  ])(
+    'archive is blocked by $label without changing the row',
+    async ({ counts, message }) => {
+      const own = await addCategory(scopeA, 'Referenced')
+      const spy = vi
+        .spyOn(categoryRepo, 'countReferences')
+        .mockResolvedValueOnce({
+          ...zeroCounts,
+          ...counts,
+        })
+      try {
+        const error = await appErrorOf(
+          archiveCategory(scopeA, { id: own.id }, EDITED_AT),
+        )
+        expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+        expect(error.message).toContain(message)
+        expect(await allCategories(scopeA)).toEqual([own])
+      } finally {
+        spy.mockRestore()
+      }
+    },
+  )
+
+  test('historical transactions and inactive rules/budgets do not block archive', async () => {
+    const own = await addCategory(scopeA, 'Historical')
+    const spy = vi
+      .spyOn(categoryRepo, 'countReferences')
+      .mockResolvedValueOnce({
+        ...zeroCounts,
+        transactions: 3,
+        recurringRules: 2,
+        budgets: 1,
+      })
+    try {
+      const archived = await archiveCategory(scopeA, { id: own.id }, EDITED_AT)
+      expect(archived).toEqual({
+        ...own,
+        isArchived: true,
+        updatedAt: EDITED_AT.toISOString(),
+      })
+      expect(await listCategories(scopeA, {})).toEqual([])
+      expect(await allCategories(scopeA)).toEqual([archived])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
+describe('reorderCategories', () => {
+  test('persists one complete order including archived rows, isolated by kind and owner', async () => {
+    const first = await addCategory(scopeA, 'First')
+    const second = await addCategory(scopeA, 'Second')
+    const archived = await archiveCategory(scopeA, { id: second.id }, NOW)
+    const third = await addCategory(scopeA, 'Third')
+    const income = await addCategory(scopeA, 'Salary', 'income')
+    const foreign = await addCategory(scopeB, 'Foreign')
+
+    const desired = [third, archived, first]
+    const reordered = await reorderCategories(
+      scopeA,
+      { kind: 'expense', ids: desired.map((row) => row.id) },
+      EDITED_AT,
+    )
+    const expected = desired.map((row, index) => ({
+      ...row,
+      sortOrder: index + 1,
+      updatedAt: EDITED_AT.toISOString(),
+    }))
+    expect(reordered).toEqual(expected)
+    expect(await allCategories(scopeA)).toEqual([...expected, income])
+    expect(await listCategories(scopeA, { kind: 'expense' })).toEqual(
+      expected.filter((row) => !row.isArchived),
+    )
+    expect(await allCategories(scopeB)).toEqual([foreign])
+  })
+
+  test('accepts an empty complete order for a kind with no rows', async () => {
+    const income = await addCategory(scopeA, 'Salary', 'income')
+    expect(
+      await reorderCategories(scopeA, { kind: 'expense', ids: [] }, EDITED_AT),
+    ).toEqual([])
+    expect(await allCategories(scopeA)).toEqual([income])
+  })
+
+  test.each([
+    {
+      label: 'duplicate ID',
+      ids: ['second', 'second'],
+      code: 'VALIDATION',
+      status: 400,
+    },
+    {
+      label: 'invalid ID',
+      ids: ['second', 'empty'],
+      code: 'VALIDATION',
+      status: 400,
+    },
+    {
+      label: 'wrong kind ID',
+      ids: ['second', 'income'],
+      code: 'NOT_FOUND',
+      status: 404,
+    },
+    {
+      label: 'omitted archived ID',
+      ids: ['second'],
+      code: 'CONFLICT',
+      status: 409,
+    },
+    {
+      label: 'empty list for a nonempty kind',
+      ids: [],
+      code: 'CONFLICT',
+      status: 409,
+    },
+  ] as const)(
+    'rejects $label without persisting a partial reorder',
+    async ({ ids, code, status }) => {
+      const first = await addCategory(scopeA, 'First')
+      const second = await addCategory(scopeA, 'Second')
+      const income = await addCategory(scopeA, 'Salary', 'income')
+      const archived = await archiveCategory(scopeA, { id: first.id }, NOW)
+      const byLabel = { second: second.id, income: income.id, empty: '' }
+
+      const error = await appErrorOf(
+        reorderCategories(
+          scopeA,
+          { kind: 'expense', ids: ids.map((label) => byLabel[label]) },
+          EDITED_AT,
+        ),
+      )
+      expect(error).toMatchObject({ code, status })
+      if (code === 'VALIDATION') {
+        expect(error.fieldErrors?.ids).toEqual(expect.any(String))
+      }
+      expect(await allCategories(scopeA)).toEqual([archived, second, income])
+    },
+  )
+
+  test('a reorder racing creation either commits in full first or rejects a stale list', async () => {
+    const first = await addCategory(scopeA, 'First')
+    const second = await addCategory(scopeA, 'Second')
+    const [reorder, creation] = await Promise.allSettled([
+      reorderCategories(
+        scopeA,
+        { kind: 'expense', ids: [second.id, first.id] },
+        EDITED_AT,
+      ),
+      addCategory(scopeA, 'Third'),
+    ])
+    if (creation.status === 'rejected') throw creation.reason
+
+    const stored = await allCategories(scopeA)
+    if (reorder.status === 'fulfilled') {
+      const ordered = [second, first].map((row, index) => ({
+        ...row,
+        sortOrder: index + 1,
+        updatedAt: EDITED_AT.toISOString(),
+      }))
+      expect(reorder.value).toEqual(ordered)
+      expect(stored).toEqual([creation.value, ...ordered])
+    } else {
+      expect(reorder.reason).toMatchObject({ code: 'CONFLICT', status: 409 })
+      expect(stored).toEqual([first, second, creation.value])
+    }
   })
 })

@@ -22,6 +22,10 @@ pnpm db:migrate
 pnpm dev                 # → http://localhost:3000
 ```
 
+After signing in, open **Settings → Categories** to manage expense and income categories,
+including the defaults seeded at sign-up. Reference counts stay at zero until transactions,
+recurring rules, and budgets are implemented.
+
 ## Scripts
 
 | Script | What it does |

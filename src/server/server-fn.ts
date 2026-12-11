@@ -17,34 +17,42 @@
  */
 import { createMiddleware } from '@tanstack/react-start'
 
-import { AppError, UnexpectedError } from '../lib/errors'
+import { AppError, toClientError } from '../lib/errors'
 import type { Scope } from '../db/owned'
 
 const UNAUTHORIZED_MESSAGE = 'Please sign in to continue.'
 
 /**
  * Function middleware attached by every protected server function. Loads the
- * session (httpOnly cookie → DB session), throws 401 AppError without one,
+ * session (httpOnly cookie → DB session), returns a 401 error without one,
  * then hands the handler a `Scope` via `context.scope` and marks the
  * authenticated response uncacheable.
  */
-export const sessionMiddleware = createMiddleware().server(async ({ next }) => {
-  const [{ auth }, { getRequest, setResponseHeader }] = await Promise.all([
-    import('./auth'),
-    import('@tanstack/react-start/server'),
-  ])
-  const session = await auth.api.getSession({ headers: getRequest().headers })
-  if (!session?.user) {
-    throw new AppError('UNAUTHORIZED', UNAUTHORIZED_MESSAGE)
-  }
+export const sessionMiddleware = createMiddleware({ type: 'function' }).server(
+  async ({ context, next }) => {
+    const [{ auth }, { getRequest, setResponseHeader }] = await Promise.all([
+      import('./auth'),
+      import('@tanstack/react-start/server'),
+    ])
+    const session = await auth.api.getSession({ headers: getRequest().headers })
+    if (!session?.user) {
+      // Start types standalone middleware independently of the global request
+      // middleware, although it passes the request context through at runtime.
+      const requestContext = context as { requestId?: string } | undefined
+      throw serverFunctionError(
+        new AppError('UNAUTHORIZED', UNAUTHORIZED_MESSAGE),
+        requestContext?.requestId ?? crypto.randomUUID(),
+      )
+    }
 
-  // FRESHNESS HOOK (Phase 4, Architecture §6): this is where the recurring
-  // materialiser runs when users.last_recurring_run_on is older than today
-  // in the user's time zone — once per user per day, before any handler.
-  const scope: Scope = { userId: session.user.id }
-  setResponseHeader('Cache-Control', 'no-store')
-  return next({ context: { scope } })
-})
+    // FRESHNESS HOOK (Phase 4, Architecture §6): this is where the recurring
+    // materialiser runs when users.last_recurring_run_on is older than today
+    // in the user's time zone — once per user per day, before any handler.
+    const scope: Scope = { userId: session.user.id }
+    setResponseHeader('Cache-Control', 'no-store')
+    return next({ context: { scope } })
+  },
+)
 
 /**
  * Server routes (`/api/export/*`, `/api/cron/*`, …) call this instead of the
@@ -66,13 +74,8 @@ export async function requireSession(headers: Headers): Promise<{
 }
 
 /**
- * Wraps a handler body: AppError passes through with the request id attached
- * (the Phase 0 error mapping in src/start.ts turns it into a status + JSON);
- * anything unexpected is logged (class + request id only) and reduced to the
- * generic 500. The original cause and stack are stripped before the throw:
- * the server-function wire protocol serialises the thrown error with seroval,
- * which walks `cause` and `stack` — internals must never reach the client
- * (Architecture §9).
+ * Start catches handler errors before request middleware can see them. A
+ * thrown Response preserves the status and the public error body on the wire.
  */
 export async function runProtected<TResult>(
   requestId: string,
@@ -81,13 +84,14 @@ export async function runProtected<TResult>(
   try {
     return await fn()
   } catch (error) {
-    if (error instanceof AppError) {
-      error.requestId = requestId
-      throw error
-    }
-    const wrapped = new UnexpectedError(error, requestId)
-    delete (wrapped as { cause?: unknown }).cause
-    delete wrapped.stack
-    throw wrapped
+    throw serverFunctionError(error, requestId)
   }
+}
+
+function serverFunctionError(error: unknown, requestId: string): Response {
+  const { body, status } = toClientError(error, requestId)
+  return Response.json(body, {
+    status,
+    headers: { 'cache-control': 'no-store' },
+  })
 }

@@ -54,16 +54,19 @@ test('GET / carries the security headers from src/start.ts', async () => {
   expect(response.headers.get('x-frame-options')).toBe('DENY')
 })
 
-test('a cross-site POST to the serverFn endpoint is rejected by CSRF (not 200)', async () => {
-  const response = await fetch(`${testServer().baseUrl}/_serverFn/selftest`, {
-    method: 'POST',
-    headers: {
-      // Forged Origin: another website calling our server function.
-      origin: 'https://evil.example',
-      'content-type': 'application/json',
+test('a cross-site POST to the category mutation is rejected by CSRF', async () => {
+  const response = await fetch(
+    `${testServer().baseUrl}/_serverFn/test-create-category`,
+    {
+      method: 'POST',
+      headers: {
+        // Forged Origin: another website calling our server function.
+        origin: 'https://evil.example',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({}),
     },
-    body: JSON.stringify({}),
-  })
+  )
   // createCsrfMiddleware's failure response (403 Forbidden), set before any
   // function resolution happens — the request must never reach the handler.
   expect(response.status).toBe(403)
@@ -77,27 +80,22 @@ test('a cross-site POST to the serverFn endpoint is rejected by CSRF (not 200)',
   expect(response.headers.get('set-cookie')).toBeNull()
 })
 
-test('the same POST with a same-origin Origin is not CSRF-rejected', async () => {
-  const response = await fetch(`${testServer().baseUrl}/_serverFn/selftest`, {
-    method: 'POST',
-    headers: {
-      origin: testServer().baseUrl,
-      'content-type': 'application/json',
+test('a same-origin category mutation without a session returns 401', async () => {
+  const response = await fetch(
+    `${testServer().baseUrl}/_serverFn/test-create-category`,
+    {
+      method: 'POST',
+      headers: {
+        origin: testServer().baseUrl,
+        'x-tsr-serverfn': 'true',
+      },
     },
-    body: JSON.stringify({}),
+  )
+  expect(response.status).toBe(401)
+  expect(response.headers.get('cache-control')).toBe('no-store')
+  expect(await response.json()).toEqual({
+    code: 'UNAUTHORIZED',
+    message: 'Please sign in to continue.',
+    requestId: expect.any(String),
   })
-  // Contrasts with the cross-site case above: the middleware lets same-origin
-  // requests through to the function pipeline. BACKLOG #23: the server-function
-  // registry is empty in nitro production builds, so resolution itself fails
-  // and the wire error surfaces as HTTP 200 + a JSON error body — assert the
-  // BODY, not the status. What matters here is the CSRF dimension only: the
-  // failure code must be a function-pipeline error, never a CSRF rejection.
-  // The 401 boundary itself is proven by the schema-guard source check (the
-  // middleware is attached) and the sessionMiddleware code, NOT yet over the
-  // wire — once BACKLOG #23 is fixed this call becomes `code: "UNAUTHORIZED"`.
-  const body = (await response.json()) as { code?: string; pong?: string }
-  expect(body.code).toEqual(expect.any(String))
-  expect(['FORBIDDEN', 'CSRF']).not.toContain(body.code)
-  // The handler must not have executed either — no selftest echo in the body.
-  expect(body.pong).toBeUndefined()
 })

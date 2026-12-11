@@ -341,12 +341,14 @@ The Phase 0 `publicFn()`/`protectedFn()` factories are therefore retired (BACKLO
   ```
 
 - `src/server/server-fn.ts` owns the shared pieces:
-  - `sessionMiddleware` — `createMiddleware().server(...)` that loads the session, throws
-    `AppError('UNAUTHORIZED', …)` (→ 401) without one, is the freshness-hook point (§6), then calls
+  - `sessionMiddleware` — `createMiddleware({ type: 'function' }).server(...)` that loads the session, throws
+    a 401 JSON response without one, is the freshness-hook point (§6), then calls
     `next({ context: { scope: { userId } } })` and sets `Cache-Control: no-store` on the response.
-  - `runProtected(requestId, fn)` — funnels errors inside the handler body: `AppError` passes through with the
-    request id attached; anything unexpected is logged (class only) and reduced to the generic 500.
-  - Zod validation runs in the chain via `.validator(zodValidator(...))`, before the handler.
+  - `runProtected(requestId, fn)` — maps `AppError` to a JSON response with its HTTP status and request id;
+    unexpected errors are logged (class only) and reduced to the generic 500. Throw the mapped `Response`
+    because Start handles function errors before the outer request middleware sees them.
+  - Categories validate through `.validator(...)` with a Zod result carried into `runProtected`, so validation
+    failures use the same HTTP error format.
 - `.middleware([sessionMiddleware])` survives the compiler on both sides, and a middleware's `.server()`
   callback is stripped from the client bundle (verified in `handleCreateMiddleware.js:17` and
   `@tanstack/start-client-core/dist/esm/createServerFn.js`), so no handler code leaks to the browser. The one

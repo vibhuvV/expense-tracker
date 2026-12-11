@@ -196,7 +196,11 @@ function MobileMoreSheet() {
           <ul className="menu w-full gap-1">
             {MOBILE_OVERFLOW.map((item) => (
               <li key={item.to}>
-                <Link to={item.to} activeProps={{ className: 'menu-active' }}>
+                <Link
+                  to={item.to}
+                  activeProps={{ className: 'menu-active' }}
+                  onClick={() => dialogRef.current?.close()}
+                >
                   <item.icon aria-hidden="true" className="size-4" />
                   {item.label}
                 </Link>

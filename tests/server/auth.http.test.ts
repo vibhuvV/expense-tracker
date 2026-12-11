@@ -214,28 +214,6 @@ describe('public surface', () => {
     // No Google credentials in this boot; SIGNUPS_ENABLED=true above.
     expect(body).toEqual({ googleEnabled: false, signupsEnabled: true })
   })
-
-  test('unauthenticated POST to a protected function never runs the handler', async () => {
-    const response = await post('/_serverFn/selftest', {})
-    // BACKLOG #23: the server-function registry is empty in nitro production
-    // builds, so the call fails inside the wire pipeline and the error
-    // surfaces as 200 + the mapped AppError JSON — the BODY is the contract.
-    const body = (await response.json()) as {
-      code?: string
-      message?: string
-      requestId?: string
-      pong?: unknown
-    }
-    expect(body.requestId).toEqual(expect.any(String))
-    expect(body.message).toEqual(expect.any(String))
-    // What holds on the wire today: the empty registry fails the call before
-    // sessionMiddleware runs, mapped to the generic INTERNAL — and the
-    // handler never executes (no selftest echo, no session-scoped result).
-    expect(body.code).toBe('INTERNAL')
-    expect(body.pong).toBeUndefined()
-    // When BACKLOG #23 is fixed this call must fail with code UNAUTHORIZED
-    // (sessionMiddleware's 401); this assertion is the tripwire to flip.
-  })
 })
 
 describe('sign-up and verification (AC1.1, AC1.3, AC1.9)', () => {

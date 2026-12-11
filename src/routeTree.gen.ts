@@ -25,7 +25,7 @@ import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
 import { Route as AuthedTransactionsRouteImport } from './routes/_authed/transactions'
 import { Route as ApiConfigRouteImport } from './routes/api/config'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
-import { Route as ApiSelftestRouteImport } from './routes/api/selftest'
+import { Route as AuthedSettingsCategoriesRouteImport } from './routes/_authed/settings_.categories'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -107,11 +107,12 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiSelftestRoute = ApiSelftestRouteImport.update({
-  id: '/api/selftest',
-  path: '/api/selftest',
-  getParentRoute: () => rootRouteImport,
-} as any)
+const AuthedSettingsCategoriesRoute =
+  AuthedSettingsCategoriesRouteImport.update({
+    id: '/settings_/categories',
+    path: '/settings/categories',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -134,7 +135,7 @@ export interface FileRoutesByFullPath {
   '/transactions': typeof AuthedTransactionsRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
-  '/api/selftest': typeof ApiSelftestRoute
+  '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
@@ -153,7 +154,7 @@ export interface FileRoutesByTo {
   '/transactions': typeof AuthedTransactionsRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
-  '/api/selftest': typeof ApiSelftestRoute
+  '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
@@ -174,7 +175,7 @@ export interface FileRoutesById {
   '/_authed/transactions': typeof AuthedTransactionsRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
-  '/api/selftest': typeof ApiSelftestRoute
+  '/_authed/settings_/categories': typeof AuthedSettingsCategoriesRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
@@ -195,7 +196,7 @@ export interface FileRouteTypes {
     | '/transactions'
     | '/api/config'
     | '/api/health'
-    | '/api/selftest'
+    | '/settings/categories'
     | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -214,7 +215,7 @@ export interface FileRouteTypes {
     | '/transactions'
     | '/api/config'
     | '/api/health'
-    | '/api/selftest'
+    | '/settings/categories'
     | '/api/auth/$'
   id:
     | '__root__'
@@ -234,7 +235,7 @@ export interface FileRouteTypes {
     | '/_authed/transactions'
     | '/api/config'
     | '/api/health'
-    | '/api/selftest'
+    | '/_authed/settings_/categories'
     | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
@@ -248,7 +249,6 @@ export interface RootRouteChildren {
   VerifyEmailRoute: typeof VerifyEmailRoute
   ApiConfigRoute: typeof ApiConfigRoute
   ApiHealthRoute: typeof ApiHealthRoute
-  ApiSelftestRoute: typeof ApiSelftestRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -366,12 +366,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/selftest': {
-      id: '/api/selftest'
-      path: '/api/selftest'
-      fullPath: '/api/selftest'
-      preLoaderRoute: typeof ApiSelftestRouteImport
-      parentRoute: typeof rootRouteImport
+    '/_authed/settings_/categories': {
+      id: '/_authed/settings_/categories'
+      path: '/settings/categories'
+      fullPath: '/settings/categories'
+      preLoaderRoute: typeof AuthedSettingsCategoriesRouteImport
+      parentRoute: typeof AuthedRoute
     }
     '/api/auth/$': {
       id: '/api/auth/$'
@@ -391,6 +391,7 @@ interface AuthedRouteChildren {
   AuthedRecurringRoute: typeof AuthedRecurringRoute
   AuthedSettingsRoute: typeof AuthedSettingsRoute
   AuthedTransactionsRoute: typeof AuthedTransactionsRoute
+  AuthedSettingsCategoriesRoute: typeof AuthedSettingsCategoriesRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
@@ -401,6 +402,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedRecurringRoute: AuthedRecurringRoute,
   AuthedSettingsRoute: AuthedSettingsRoute,
   AuthedTransactionsRoute: AuthedTransactionsRoute,
+  AuthedSettingsCategoriesRoute: AuthedSettingsCategoriesRoute,
 }
 
 const AuthedRouteWithChildren =
@@ -416,7 +418,6 @@ const rootRouteChildren: RootRouteChildren = {
   VerifyEmailRoute: VerifyEmailRoute,
   ApiConfigRoute: ApiConfigRoute,
   ApiHealthRoute: ApiHealthRoute,
-  ApiSelftestRoute: ApiSelftestRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

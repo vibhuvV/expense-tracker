@@ -97,7 +97,7 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 - AC1.1–AC1.10 of the PRD hold (each covered by a test or a listed manual check).
 - A new account has the 18 seeded categories and INR / Asia-Kolkata defaults.
 - Logged-out access to a protected page redirects to `/login` and returns to the original page after login.
-- Without a session every protected server function returns 401. The middleware and its attachment are verified by source review; the built-preview wire test is blocked by [backlog #23](BACKLOG.md), which prevents the function from resolving. User B cannot list, read or modify user A's categories (automated test).
+- Without a session every protected server function returns 401. Phase 2's built-preview HTTP test verifies this on the create-category function (see [backlog #23](BACKLOG.md)). User B cannot list, read or modify user A's categories (automated test).
 - The verification link is visible in the dev console and in the E2E outbox file.
 
 **Tests required**

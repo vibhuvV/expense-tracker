@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto'
+import { expect, test } from '@playwright/test'
+
+import { linkFrom, readMail } from './mail'
+import { signIn } from './sign-in'
+
+test('categories persist through real browser server-function calls', async ({
+  page,
+}) => {
+  const email = `categories-${randomUUID()}@example.test`
+  const password = 'correct-horse-battery'
+  await page.setViewportSize({ width: 375, height: 812 })
+
+  await page.goto('/signup')
+  await page.getByLabel('Name').fill('Categories E2E')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Check your email to verify' }),
+  ).toBeVisible()
+  const mail = await readMail(
+    (item) => item.to === email && item.subject.startsWith('Verify'),
+  )
+  await page.goto(linkFrom(mail))
+  await expect(
+    page.getByRole('heading', { name: 'Email verified' }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Sign in' }).click()
+  await signIn(page, email, password)
+
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.getByRole('link', { name: /Categories/ }).click()
+  await expect(page).toHaveURL('/settings/categories')
+  const active = page.getByRole('region', { name: 'Active' })
+  const archived = page.getByRole('region', { name: 'Archived' })
+  await expect(active.getByRole('article', { name: 'Rent' })).toContainText(
+    'Fixed',
+  )
+
+  const addButton = page.getByRole('button', { name: 'Add category' })
+  const addDialog = page.getByRole('dialog', { name: 'Add category' })
+  await addButton.click()
+  await addDialog.getByLabel('Name').fill('Kids')
+  await addDialog.getByRole('radio', { name: 'Teal' }).check()
+  await addDialog.getByLabel('Icon').selectOption('gift')
+  await addDialog.getByRole('button', { name: 'Add category' }).click()
+  await expect(addDialog).toBeHidden()
+  await expect(addButton).toBeFocused()
+  await expect(active.getByRole('article', { name: 'Kids' })).toBeVisible()
+
+  await addButton.click()
+  await addDialog.getByLabel('Name').fill('kids')
+  await addDialog.getByRole('button', { name: 'Add category' }).click()
+  await expect(addDialog.getByRole('alert')).toContainText(
+    'already have an expense category',
+  )
+  await expect(addDialog.getByLabel('Name')).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  )
+  await page.keyboard.press('Escape')
+  await expect(addDialog).toBeHidden()
+  await expect(addButton).toBeFocused()
+
+  await active.getByRole('button', { name: 'Archive Rent' }).click()
+  await expect(archived.getByRole('article', { name: 'Rent' })).toBeVisible()
+  await active.getByRole('button', { name: 'Move Kids down' }).click()
+  await expect(active.getByRole('heading', { level: 3 }).nth(1)).toHaveText(
+    'Kids',
+  )
+  await page.reload()
+  await expect(active.getByRole('heading', { level: 3 }).nth(1)).toHaveText(
+    'Kids',
+  )
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await active.getByRole('button', { name: 'Edit Food & Dining' }).click()
+  const editDialog = page.getByRole('dialog', { name: 'Edit category' })
+  await editDialog.getByLabel('Name').fill('Eating out')
+  await editDialog.getByRole('button', { name: 'Save changes' }).click()
+  await expect(editDialog).toBeHidden()
+  await expect(
+    active.getByRole('article', { name: 'Eating out' }),
+  ).toBeVisible()
+
+  await archived.getByRole('button', { name: 'Restore Rent' }).click()
+  await expect(active.getByRole('article', { name: 'Rent' })).toBeVisible()
+  await active.getByRole('button', { name: 'Delete Kids' }).click()
+  await page
+    .getByRole('dialog', { name: 'Delete category' })
+    .getByRole('button', { name: 'Delete category' })
+    .click()
+  await expect(active.getByRole('article', { name: 'Kids' })).toHaveCount(0)
+
+  await page.getByRole('tab', { name: 'Income' }).click()
+  await expect(page).toHaveURL('/settings/categories?kind=income')
+  await expect(active.getByRole('article', { name: 'Salary' })).toBeVisible()
+})
