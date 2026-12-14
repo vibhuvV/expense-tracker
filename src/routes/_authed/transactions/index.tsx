@@ -23,6 +23,10 @@ export const Route = createFileRoute('/_authed/transactions/')({
     z.object({
       month: listQuery.shape.month.optional().catch(undefined),
       kind: transactionKindSchema.optional().catch(undefined),
+      // Insight cards deep-link into a pre-filtered list (AC7.5 links).
+      categoryId: listQuery.shape.categoryId
+        .optional()
+        .catch(undefined),
     }),
   ),
   loader: async () => ({ today: await getAppToday() }),
@@ -31,7 +35,7 @@ export const Route = createFileRoute('/_authed/transactions/')({
 
 function TransactionsRoute() {
   const { data: session } = authClient.useSession()
-  const { month, kind } = Route.useSearch()
+  const { month, kind, categoryId } = Route.useSearch()
   const { today } = Route.useLoaderData()
   const navigate = Route.useNavigate()
 
@@ -44,13 +48,17 @@ function TransactionsRoute() {
       today={today}
       month={month ?? currentMonth}
       kind={kind}
+      categoryId={categoryId}
       onMonthChange={(next) => {
         if (next === month) return
         void navigate({
           // "Today" clears the param: the default month IS the URL default.
+          // A card's category pre-filter belongs to the month it explained,
+          // so local month navigation clears it too.
           search: (previous) => ({
             ...previous,
             month: next === currentMonth ? undefined : next,
+            categoryId: undefined,
           }),
           resetScroll: false,
         })
