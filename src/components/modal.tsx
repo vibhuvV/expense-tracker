@@ -127,7 +127,7 @@ export function Modal({
     </header>
   )
   const body = (
-    <div data-slot="body" className="min-h-0 flex-1 overflow-y-auto">
+    <div data-slot="body" className="min-h-0 flex-1 overflow-y-auto px-1">
       {children}
     </div>
   )
