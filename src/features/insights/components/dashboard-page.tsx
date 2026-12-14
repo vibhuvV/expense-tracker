@@ -1,0 +1,198 @@
+import { useQuery } from '@tanstack/react-query'
+import { Sparkles, Wallet } from 'lucide-react'
+
+import { EmptyState } from '../../../components/empty-state'
+import { LoadingSkeleton } from '../../../components/loading-skeleton'
+import { MonthNav } from '../../../components/month-nav'
+import { PageHeader } from '../../../components/page-header'
+import { formatMonthHeading, monthOf } from '../../../components/format'
+import {
+  dashboardMonthQuery,
+  monthInsightsQuery,
+} from '../client/queries'
+import type { DashboardMonth } from '../schema'
+import {
+  CategoryChartCard,
+  FixedVariableCard,
+  MonthOverMonthCard,
+  TrendChartCard,
+} from './dashboard-charts'
+import { InsightCard } from './insight-card'
+import { KpiCards } from './kpi-cards'
+import { UpcomingBillsCard } from './upcoming-bills-card'
+
+/**
+ * AC7.6: a month with no recorded transactions gets the helpful empty
+ * state (pointing at quick-add) instead of four zero KPIs and empty axes.
+ * Income or expenses of ANY size counts as activity.
+ */
+function monthHasActivity(data: DashboardMonth): boolean {
+  return [...data.kpis.income, ...data.kpis.expenses].some(
+    (total) => total.amountMinor !== 0,
+  )
+}
+
+function DashboardSkeleton() {
+  return (
+    <div role="status" className="space-y-6">
+      <span className="sr-only">Loading the dashboard…</span>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <LoadingSkeleton key={index} className="h-24 rounded-box" />
+        ))}
+      </div>
+      <LoadingSkeleton className="h-72 rounded-box" />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <LoadingSkeleton className="h-64 rounded-box" />
+        <LoadingSkeleton className="h-64 rounded-box" />
+      </div>
+    </div>
+  )
+}
+
+interface DashboardPageProps {
+  userId: string
+  /** Server-provided today (route loader) — the month anchor never derives. */
+  today: string
+  /** The month being viewed (URL default applied by the route). */
+  month: string
+  onMonthChange: (month: string) => void
+  /** Route navigation callbacks (features stay router-free). */
+  onOpenTransactions: (month: string) => void
+  onSeeAllBills: () => void
+}
+
+/**
+ * The dashboard (AC7.1–AC7.6): "where does my money go?" for any month —
+ * KPI cards per currency, theme-aware Recharts figures inside a ClientOnly
+ * boundary (each with an sr-only table), rule-based insight cards with
+ * "Why am I seeing this?", and the next bills from the upcoming projection.
+ */
+export function DashboardPage({
+  userId,
+  today,
+  month,
+  onMonthChange,
+  onOpenTransactions,
+  onSeeAllBills,
+}: DashboardPageProps) {
+  const dashboard = useQuery(dashboardMonthQuery(userId, month))
+  const insights = useQuery(monthInsightsQuery(userId, month))
+  const data = dashboard.data
+  const empty = data !== undefined && !monthHasActivity(data)
+
+  return (
+    <>
+      <PageHeader
+        title="Dashboard"
+        description="Where your money goes, month by month."
+        actions={
+          <MonthNav
+            month={month}
+            currentMonth={monthOf(today)}
+            onChange={onMonthChange}
+          />
+        }
+      />
+
+      {dashboard.isPending && <DashboardSkeleton />}
+
+      {dashboard.isError && (
+        <div className="alert alert-error flex flex-wrap justify-between text-sm">
+          <p role="alert">{dashboard.error.message}</p>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={dashboard.isFetching}
+            onClick={() => void dashboard.refetch()}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {data && empty && (
+        <EmptyState
+          icon={Wallet}
+          title={`No transactions in ${formatMonthHeading(month)}`}
+          body="Add an income or an expense and this page fills in — press N anywhere to quick-add, or start on the Transactions page."
+          action={
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onOpenTransactions(month)}
+            >
+              Go to Transactions
+            </button>
+          }
+        />
+      )}
+
+      {data && !empty && (
+        <div className="space-y-6">
+          <KpiCards kpis={data.kpis} deltas={data.deltas} />
+
+          <section aria-label="Charts" className="grid gap-4 lg:grid-cols-2">
+            <div className="lg:col-span-2">
+              <TrendChartCard series={data.series} />
+            </div>
+            {/* The wrapper keeps the category card at its own height instead
+                of stretching to match the stacked column beside it. */}
+            <div className="self-start">
+              <CategoryChartCard categories={data.categories} />
+            </div>
+            <div className="grid gap-4">
+              <MonthOverMonthCard series={data.series} />
+              <FixedVariableCard fixedVsVariable={data.fixedVsVariable} />
+            </div>
+          </section>
+
+          <section aria-label="Insights for this month">
+            <h2 className="text-lg font-semibold">Insights</h2>
+            {insights.isPending && (
+              <div role="status" className="mt-2">
+                <span className="sr-only">Loading insights…</span>
+                <LoadingSkeleton className="mt-2 h-20 rounded-box" />
+                <LoadingSkeleton className="mt-2 h-20 rounded-box" />
+              </div>
+            )}
+            {insights.isError && (
+              <div className="mt-2 alert alert-error flex flex-wrap justify-between text-sm">
+                <p role="alert">{insights.error.message}</p>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={insights.isFetching}
+                  onClick={() => void insights.refetch()}
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+            {insights.data && insights.data.cards.length === 0 && (
+              <p className="mt-2 flex items-center gap-2 text-sm text-base-content/60">
+                <Sparkles aria-hidden="true" className="size-4" />
+                Nothing looks unusual this month.
+              </p>
+            )}
+            {insights.data && insights.data.cards.length > 0 && (
+              <ul className="mt-2 space-y-3">
+                {insights.data.cards.map((card) => (
+                  <li key={card.id}>
+                    <InsightCard card={card} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* The bills projection is month-independent (a 30-day window from the
+          server's today), so it shows on empty and error months too. */}
+      <div className="mt-6">
+        <UpcomingBillsCard userId={userId} today={today} onSeeAll={onSeeAllBills} />
+      </div>
+    </>
+  )
+}

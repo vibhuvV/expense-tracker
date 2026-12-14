@@ -185,3 +185,12 @@ export function monthRange(month: string): {
   const end = fromLocalDay(fnsAddMonths(first, 1))
   return { start: `${month}-01`, endExclusive: end }
 }
+
+/**
+ * Shifts a `YYYY-MM` month by whole months (negative supported), crossing
+ * year ends (2026-01 −1 → 2025-12). Built on monthRange + addMonths so the
+ * format validation and calendar arithmetic stay in exactly one place.
+ */
+export function shiftMonth(month: string, months: number): string {
+  return addMonths(monthRange(month).start, months).slice(0, 7)
+}

@@ -130,6 +130,12 @@ export function formatTimestamp(iso: string, timeZone: string): string {
   return `${Number(get('day'))} ${month} ${get('year')}, ${get('hour')}:${get('minute')}`
 }
 
+/** '2026-12' → 'Dec 2026' — the short label chart axes and tables use. */
+export function formatMonthShort(month: string): string {
+  const index = Number(month.slice(5, 7)) - 1
+  return `${MONTHS_SHORT[index]} ${month.slice(0, 4)}`
+}
+
 /** '2026-12' → 'December 2026'. */
 export function formatMonthHeading(month: string): string {
   const index = Number(month.slice(5, 7)) - 1

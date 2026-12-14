@@ -54,6 +54,12 @@ interface TransactionsPageProps {
   month: string
   /** The kind filter from the URL; undefined = all. */
   kind?: TransactionKind
+  /**
+   * Deep-link category pre-filter (insight cards land here pre-filtered);
+   * undefined = every category. The route clears it on local navigation so
+   * a card's category never silently outlives the month it explained.
+   */
+  categoryId?: string
   onMonthChange: (month: string) => void
   onKindChange: (kind: TransactionKind | undefined) => void
   /** Router links supplied by the route (features stay router-free). */
@@ -71,6 +77,7 @@ export function TransactionsPage({
   today,
   month,
   kind,
+  categoryId,
   onMonthChange,
   onKindChange,
   trashSlot,
@@ -87,7 +94,7 @@ export function TransactionsPage({
   const [flashMessage, flash] = useFlash()
 
   const query = useInfiniteQuery(
-    transactionsQuery(userId, { month, kind, pageSize: 50 }),
+    transactionsQuery(userId, { month, kind, categoryId, pageSize: 50 }),
   )
   // Both kinds' active categories for the add/edit dialog's picker. One tiny
   // request each, only while the dialog is open; the dialog itself stays a

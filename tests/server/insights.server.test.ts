@@ -1,0 +1,421 @@
+/**
+ * Insights read models against a real PostgreSQL (task 5.1, Architecture
+ * §8): a hand-computed fixture proves AC7.2 (KPIs = the sums of the month's
+ * listed transactions), AC7.4 (soft-deleted excluded, recurring-generated
+ * included), fixed = recurring-generated OR is_fixed, the 12-month series
+ * across a year boundary, top-8 + Other bucketing, month validation and
+ * two-user isolation (ADR-0004). The insight cards run server-side over the
+ * same SQL (task 5.2).
+ *
+ * `today` is injected into every call — no clock mocking (ADR-0006). NOW is
+ * 2026-07-15T10:30Z → the IST day is 2026-07-15.
+ */
+import { beforeEach, beforeAll, describe, expect, test, vi } from 'vitest'
+
+// vi.mock MUST stay the first statement (ADR-0013 amendment).
+vi.mock('../../src/db/client', async () => {
+  const helpers = await import('../helpers/db')
+  return { pool: helpers.pool, db: helpers.testDb }
+})
+
+import type { Scope } from '../../src/db/owned'
+import { db } from '../../src/db/client'
+import {
+  recurringRules,
+  transactions as transactionsTable,
+  users,
+} from '../../src/db/schema'
+import { createCategory } from '../../src/features/categories/server/service'
+import {
+  createTransaction,
+  softDeleteTransaction,
+} from '../../src/features/transactions/server/service'
+import { materializeForUser } from '../../src/features/recurring/server/materialize'
+import {
+  dashboardMonth,
+  monthInsights,
+} from '../../src/features/insights/server/queries'
+import { AppError } from '../../src/lib/errors'
+import { setupTestDb, truncateAll } from '../helpers/db'
+
+const NOW = new Date('2026-07-15T10:30:00.000Z')
+const TODAY = '2026-07-15'
+const MONTH = '2026-07'
+
+async function insertUser(email: string, name: string): Promise<string> {
+  const [row] = await db
+    .insert(users)
+    .values({ id: crypto.randomUUID(), name, email, emailVerified: true })
+    .returning({ id: users.id })
+  if (!row) throw new Error(`user insert returned no row for ${email}`)
+  return row.id
+}
+
+async function category(
+  scope: Scope,
+  name: string,
+  kind: 'expense' | 'income',
+  isFixed = false,
+): Promise<string> {
+  const created = await createCategory(
+    scope,
+    { name, kind, color: '#3b82f6', icon: 'tag', isFixed },
+    NOW,
+  )
+  return created.id
+}
+
+function addTxn(
+  scope: Scope,
+  categoryId: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return createTransaction(
+    scope,
+    {
+      kind: 'expense',
+      amount: '100',
+      date: MONTH + '-02',
+      categoryId,
+      ...overrides,
+    },
+    NOW,
+  )
+}
+
+/** A monthly ₹10,000 rule anchored on the 1st; materialises `dates`' posts. */
+async function rentRule(scope: Scope, categoryId: string, startDate: string) {
+  const [row] = await db
+    .insert(recurringRules)
+    .values({
+      id: crypto.randomUUID(),
+      userId: scope.userId,
+      kind: 'expense',
+      title: 'Rent',
+      amountMinor: 1_000_000,
+      currency: 'INR',
+      categoryId,
+      frequency: 'monthly',
+      startDate,
+      generateFromDate: startDate,
+      status: 'active',
+      createdAt: NOW,
+      updatedAt: NOW,
+    })
+    .returning({ id: recurringRules.id })
+  if (!row) throw new Error('rule insert returned no row')
+  return row.id
+}
+
+async function appErrorOf(promise: Promise<unknown>): Promise<AppError> {
+  try {
+    await promise
+  } catch (error) {
+    if (error instanceof AppError) return error
+    throw error
+  }
+  throw new Error('expected the call to throw an AppError')
+}
+
+let userA = ''
+let userB = ''
+let scopeA: Scope
+let scopeB: Scope
+let food = ''
+let rent = ''
+let salary = ''
+
+beforeAll(async () => {
+  await setupTestDb()
+})
+
+beforeEach(async () => {
+  await truncateAll()
+  userA = await insertUser('insights-a@example.test', 'User A')
+  userB = await insertUser('insights-b@example.test', 'User B')
+  scopeA = { userId: userA }
+  scopeB = { userId: userB }
+  food = await category(scopeA, 'Food', 'expense')
+  rent = await category(scopeA, 'Rent', 'expense', true) // is_fixed (AC2.7)
+  salary = await category(scopeA, 'Salary', 'income')
+})
+
+/** The shared July fixture. Hand-computed INR sums for 2026-07:
+ *  income  = 50,000 (salary)
+ *  expense = food 1,000 + 2,000 (+ deleted 5,000 → EXCLUDED)
+ *          + rent 10,000 (generated) + rent 500 (manual, is_fixed)
+ *          = 13,500 → fixed 10,500 / variable 3,000
+ *  June: food 1,000 (spike baseline + delta baseline). */
+async function seedJulyFixture(): Promise<void> {
+  await addTxn(scopeA, salary, {
+    kind: 'income',
+    amount: '50,000',
+    date: '2026-07-05',
+  })
+  await addTxn(scopeA, food, { amount: '1,000', date: '2026-07-02' })
+  await addTxn(scopeA, food, { amount: '2,000', date: '2026-07-03' })
+  await addTxn(scopeA, rent, { amount: '500', date: '2026-07-20' })
+  await addTxn(scopeA, food, { amount: '1,000', date: '2026-06-10' })
+  // Soft-delete this ₹5,000 row (AC7.4: it must vanish from every sum).
+  const trashed = await addTxn(scopeA, food, { amount: '5,000', date: '2026-07-10' })
+  await softDeleteTransaction(scopeA, { id: trashed.id }, NOW)
+  // Generated rent (AC7.4: recurring-generated rows ARE included): monthly
+  // ₹10,000 rule anchored on 2026-07-01 → posts exactly the 07-01 occurrence.
+  await rentRule(scopeA, rent, '2026-07-01')
+  const run = await materializeForUser(scopeA, NOW)
+  expect(run.transactionsCreated).toBe(1)
+}
+
+describe('dashboardMonth: KPIs and splits (AC7.2, AC7.3, AC7.4)', () => {
+  test('KPIs equal the hand-computed sums of the month, per currency', async () => {
+    await seedJulyFixture()
+    // A USD income row proves currencies never mix (direct insert: the
+    // service creates rows in the user's currency only).
+    await db.insert(transactionsTable).values({
+      id: crypto.randomUUID(),
+      userId: userA,
+      kind: 'income',
+      amountMinor: 10_000, // $100.00
+      currency: 'USD',
+      date: '2026-07-06',
+      categoryId: salary,
+      createdAt: NOW,
+      updatedAt: NOW,
+    })
+
+    const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+    expect(view.month).toBe(MONTH)
+    expect(view.kpis.income).toEqual([
+      { currency: 'INR', amountMinor: 5_000_000 },
+      { currency: 'USD', amountMinor: 10_000 },
+    ])
+    expect(view.kpis.expenses).toEqual([
+      { currency: 'INR', amountMinor: 1_350_000 },
+    ])
+    expect(view.kpis.savings).toEqual([
+      { currency: 'INR', amountMinor: 3_650_000 },
+      { currency: 'USD', amountMinor: 10_000 },
+    ])
+    expect(view.kpis.savingsRate).toEqual([
+      { currency: 'INR', rate: 0.73 },
+      { currency: 'USD', rate: 1 },
+    ])
+  })
+
+  test('soft-deleted rows are excluded; generated rows count as fixed', async () => {
+    await seedJulyFixture()
+    const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+    // Fixed = generated rent (10,000) + is_fixed manual rent (500).
+    expect(view.fixedVsVariable.fixed).toEqual([
+      { currency: 'INR', amountMinor: 1_050_000 },
+    ])
+    expect(view.fixedVsVariable.variable).toEqual([
+      { currency: 'INR', amountMinor: 300_000 },
+    ])
+    // The trashed ₹5,000 is gone; food carries only 1,000 + 2,000.
+    const foodSlice = view.categories.slices.find(
+      (slice) => slice.categoryId === food,
+    )
+    expect(foodSlice).toMatchObject({ amountMinor: 300_000, transactionCount: 2 })
+  })
+
+  test('month-over-month deltas compare against the previous month', async () => {
+    await seedJulyFixture()
+    const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+    expect(view.deltas.expenses).toEqual([
+      { currency: 'INR', amountMinor: 1_250_000, percent: 12.5 },
+    ])
+    expect(view.deltas.income).toEqual([
+      { currency: 'INR', amountMinor: 5_000_000, percent: null },
+    ])
+  })
+
+  test('spending by category ranks slices and buckets the rest', async () => {
+    await seedJulyFixture()
+    const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+    expect(view.categories.totals).toEqual([
+      { currency: 'INR', amountMinor: 1_350_000 },
+    ])
+    expect(view.categories.slices).toEqual([
+      {
+        categoryId: rent,
+        categoryName: 'Rent',
+        categoryColor: '#3b82f6',
+        categoryIcon: 'tag',
+        currency: 'INR',
+        amountMinor: 1_050_000,
+        sharePercent: 1_050_000 / 1_350_000,
+        transactionCount: 2,
+      },
+      {
+        categoryId: food,
+        categoryName: 'Food',
+        categoryColor: '#3b82f6',
+        categoryIcon: 'tag',
+        currency: 'INR',
+        amountMinor: 300_000,
+        sharePercent: 300_000 / 1_350_000,
+        transactionCount: 2,
+      },
+    ])
+    expect(view.categories.other).toEqual([])
+  })
+
+  test('top 8 slices + Other bucketing (10 categories, hand-computed)', async () => {
+    // cat1 ₹1,000 … cat10 ₹100: total ₹5,500, top 8 sum ₹5,200 → Other ₹300.
+    const amounts = Array.from({ length: 10 }, (_, index) => 1_000 - index * 100)
+    for (const [index, amount] of amounts.entries()) {
+      const cat = await category(scopeA, `Bucket ${index + 1}`, 'expense')
+      await addTxn(scopeA, cat, { amount: String(amount), date: '2026-07-08' })
+    }
+    const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+    expect(view.categories.slices).toHaveLength(8)
+    expect(view.categories.slices[0]).toMatchObject({ amountMinor: 100_000 })
+    expect(view.categories.slices[7]).toMatchObject({ amountMinor: 30_000 })
+    expect(view.categories.other).toEqual([
+      { currency: 'INR', amountMinor: 30_000 },
+    ])
+  })
+})
+
+describe('dashboardMonth: the 12-month series (AC7.3)', () => {
+  test('twelve ascending months across a year boundary, no gaps', async () => {
+    await addTxn(scopeA, food, { amount: '100', date: '2025-12-15' })
+    await addTxn(scopeA, food, { amount: '150', date: '2026-01-20' })
+
+    const view = await dashboardMonth(scopeA, { month: '2026-01', today: TODAY })
+    expect(view.series.months).toHaveLength(12)
+    expect(view.series.months[0]?.month).toBe('2025-02')
+    expect(view.series.months[10]).toEqual({
+      month: '2025-12',
+      income: [],
+      expenses: [{ currency: 'INR', amountMinor: 10_000 }],
+    })
+    expect(view.series.months[11]).toEqual({
+      month: '2026-01',
+      income: [],
+      expenses: [{ currency: 'INR', amountMinor: 15_000 }],
+    })
+  })
+
+  test('a month outside the window does not leak in', async () => {
+    await addTxn(scopeA, food, { amount: '100', date: '2025-07-15' })
+    const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+    expect(
+      view.series.months.find((entry) => entry.month === '2025-07'),
+    ).toBeUndefined()
+    expect(view.kpis.expenses).toEqual([])
+  })
+})
+
+describe('monthInsights: cards over the same SQL (AC7.5)', () => {
+  test('a food spike fires (June ₹1,000 → July ₹3,000)', async () => {
+    await seedJulyFixture()
+    const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
+    expect(insights.month).toBe(MONTH)
+    expect(insights.cards).toEqual([
+      {
+        id: `category-spike:${food}:INR`,
+        severity: 'warning',
+        title: 'Food spending spiked',
+        body: expect.stringContaining('₹3,000.00'),
+        reason: expect.stringContaining('20%'),
+        link: `/transactions?month=${MONTH}&categoryId=${food}&kind=expense`,
+      },
+    ])
+  })
+
+  test('an unusually large transaction fires with ≥ 5 priors (z > 3)', async () => {
+    // Five identical ₹100 priors in June (inside the 6-month lookback) make
+    // the category's stddev 0; the ₹10,000 July row is infinitely unusual.
+    for (let day = 1; day <= 5; day++) {
+      await addTxn(scopeA, food, {
+        amount: '100',
+        date: `2026-06-${String(day).padStart(2, '0')}`,
+      })
+    }
+    const big = await addTxn(scopeA, food, {
+      amount: '10,000',
+      date: '2026-07-25',
+    })
+    const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
+    // The ₹10,000 July spend also trips the spike rule against June's
+    // ₹500 — the runner lists spikes before large transactions.
+    expect(insights.cards.map((card) => card.id)).toEqual([
+      `category-spike:${food}:INR`,
+      `large-transaction:${big.id}`,
+    ])
+    expect(insights.cards[1]?.severity).toBe('info')
+    expect(insights.cards[1]?.link).toBe(
+      `/transactions?month=${MONTH}&categoryId=${food}&kind=expense`,
+    )
+  })
+
+  test('a savings-rate drop fires vs the trailing average', async () => {
+    // April–June at a 50% rate; July at 40% → exactly a 10-point drop.
+    for (const month of ['2026-04', '2026-05', '2026-06']) {
+      await addTxn(scopeA, salary, {
+        kind: 'income',
+        amount: '2,000',
+        date: `${month}-05`,
+      })
+      await addTxn(scopeA, food, { amount: '1,000', date: `${month}-06` })
+    }
+    await addTxn(scopeA, salary, {
+      kind: 'income',
+      amount: '2,000',
+      date: '2026-07-05',
+    })
+    await addTxn(scopeA, food, { amount: '1,200', date: '2026-07-06' })
+
+    const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
+    expect(insights.cards.map((card) => card.id)).toEqual([
+      'savings-rate-drop:INR',
+    ])
+  })
+
+  test('an empty month produces no cards and empty aggregates', async () => {
+    const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+    expect(view.kpis).toEqual({
+      income: [],
+      expenses: [],
+      savings: [],
+      savingsRate: [],
+    })
+    expect(view.series.months.every((entry) => entry.income.length === 0 && entry.expenses.length === 0)).toBe(
+      true,
+    )
+    const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
+    expect(insights.cards).toEqual([])
+  })
+})
+
+describe('validation and isolation', () => {
+  test('rejects malformed months with a VALIDATION AppError', async () => {
+    for (const badMonth of ['2026-13', 'junk', '2026-075', '26-07']) {
+      const error = await appErrorOf(
+        dashboardMonth(scopeA, { month: badMonth, today: TODAY }),
+      )
+      expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+    }
+  })
+
+  test('user B sees none of user A’s data (ADR-0004)', async () => {
+    await seedJulyFixture()
+    const viewB = await dashboardMonth(scopeB, { month: MONTH, today: TODAY })
+    expect(viewB.kpis.income).toEqual([])
+    expect(viewB.kpis.expenses).toEqual([])
+    expect(viewB.fixedVsVariable.fixed).toEqual([])
+    expect(viewB.categories.slices).toEqual([])
+    expect(
+      viewB.series.months.every(
+        (entry) => entry.income.length === 0 && entry.expenses.length === 0,
+      ),
+    ).toBe(true)
+    const insightsB = await monthInsights(scopeB, {
+      month: MONTH,
+      today: TODAY,
+    })
+    expect(insightsB.cards).toEqual([])
+  })
+})

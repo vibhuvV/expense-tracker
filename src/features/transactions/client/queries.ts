@@ -4,6 +4,12 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 
+import { insightsKeys } from '../../insights/client/keys'
+import {
+  calendarDayKeys,
+  calendarKeys,
+  upcomingKeys,
+} from '../../recurring/client/keys'
 import type { ListQuery, TrashQuery } from '../schema'
 import { listRevisions, listTransactions, listTrash } from '../server/functions'
 import { readTransactionError } from './request-error'
@@ -32,7 +38,13 @@ export const transactionKeys = {
     [...transactionKeys.revisionsRoot(userId), entityId] as const,
 }
 
-/** One helper for the whole aggregate: list, detail, trash and history. */
+/**
+ * One helper for the whole aggregate. A transaction change moves far more
+ * than the list (Architecture §9: transactions, insights, budgets and
+ * calendar are invalidated together): the dashboard KPIs and series
+ * (insights), the calendar day grids, and the upcoming projection (a
+ * posted bill stops being projected). Budgets arrive with Phase 6.
+ */
 export function invalidateTransactions(client: QueryClient, userId: string) {
   return Promise.all([
     client.invalidateQueries({ queryKey: transactionKeys.listRoot(userId) }),
@@ -41,6 +53,10 @@ export function invalidateTransactions(client: QueryClient, userId: string) {
     client.invalidateQueries({
       queryKey: transactionKeys.revisionsRoot(userId),
     }),
+    client.invalidateQueries({ queryKey: insightsKeys.root(userId) }),
+    client.invalidateQueries({ queryKey: upcomingKeys.root(userId) }),
+    client.invalidateQueries({ queryKey: calendarKeys.root(userId) }),
+    client.invalidateQueries({ queryKey: calendarDayKeys.root(userId) }),
   ])
 }
 
