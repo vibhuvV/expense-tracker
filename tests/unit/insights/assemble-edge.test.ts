@@ -38,7 +38,6 @@ function categoryRow(overrides: Partial<CategoryMonthRow> = {}): CategoryMonthRo
     categoryColor: '#f97316',
     categoryIcon: 'utensils',
     currency: 'INR',
-    fixed: false,
     txnCount: 1,
     total: 100_000,
     ...overrides,

@@ -1,5 +1,3 @@
-import type { QueryClient } from '@tanstack/react-query'
-
 /**
  * Insights query keys (Architecture §9: `['insights', …]`, one family for
  * the whole feature). The month is part of the key, with `null` standing
@@ -21,9 +19,4 @@ export const insightsKeys = {
   /** The month's insight cards. */
   cards: (userId: string, month?: string) =>
     [...insightsKeys.root(userId), 'cards', month ?? null] as const,
-}
-
-/** One helper for the aggregate: dashboard + cards, every month. */
-export function invalidateInsights(client: QueryClient, userId: string) {
-  return client.invalidateQueries({ queryKey: insightsKeys.root(userId) })
 }

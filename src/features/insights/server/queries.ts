@@ -102,7 +102,6 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
           categoryColor: sql<string>`coalesce(${categories.color}, '')`,
           categoryIcon: sql<string>`coalesce(${categories.icon}, '')`,
           currency: transactions.currency,
-          fixed: fixedExpr,
           txnCount: sql<number>`count(*)::int`,
           total: sql<number>`sum(${transactions.amountMinor})::bigint`,
         })
@@ -125,7 +124,9 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
           sql`coalesce(${categories.color}, '')`,
           sql`coalesce(${categories.icon}, '')`,
           transactions.currency,
-          fixedExpr,
+          // No `fixed` dimension here: statement 3 owns the fixed/variable
+          // split, and grouping by it would split a category that mixes
+          // generated and manual expenses into two rows.
         ),
       db
         .select({

@@ -48,7 +48,10 @@ function DashboardRoute() {
       today={today}
       month={month ?? currentMonth}
       onMonthChange={(next) => {
-        if (next === month) return
+        // Guard against the RESOLVED month: clicking "Today" while the URL
+        // already carries (or defaults to) the current month must not
+        // trigger a redundant navigation.
+        if (next === (month ?? currentMonth)) return
         void navigate({
           // "Today" clears the param: the default month IS the URL default.
           search: (previous) => ({

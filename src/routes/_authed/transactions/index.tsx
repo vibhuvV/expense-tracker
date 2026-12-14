@@ -66,7 +66,13 @@ function TransactionsRoute() {
       onKindChange={(next) => {
         if (next === kind) return
         void navigate({
-          search: (previous) => ({ ...previous, kind: next }),
+          // A card's category pre-filter belongs to the kind it explained:
+          // keeping it under the opposite kind tab guarantees an empty list.
+          search: (previous) => ({
+            ...previous,
+            kind: next,
+            categoryId: undefined,
+          }),
           resetScroll: false,
         })
       }}

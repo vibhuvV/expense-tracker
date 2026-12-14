@@ -44,8 +44,6 @@ export interface CategoryMonthRow {
   categoryColor: string
   categoryIcon: string
   currency: string
-  /** recurring-generated OR is_fixed category (Architecture §8). */
-  fixed: boolean
   txnCount: number
   total: number
 }
@@ -262,14 +260,15 @@ export function buildReadModel(rows: MonthRows): InsightsReadModel {
       ),
     }
   })
+  const previousKpis = buildKpis(rows.monthKindRows, previousMonth)
   return {
     month,
     previousMonth,
     currentTotals: { month, income: kpis.income, expenses: kpis.expenses },
     previousTotals: {
       month: previousMonth,
-      income: buildKpis(rows.monthKindRows, previousMonth).income,
-      expenses: buildKpis(rows.monthKindRows, previousMonth).expenses,
+      income: previousKpis.income,
+      expenses: previousKpis.expenses,
     },
     trailingTotals,
     categoryMonths: rows.categoryRows.map((row) => ({

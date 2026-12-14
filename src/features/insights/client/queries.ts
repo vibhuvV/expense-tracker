@@ -4,7 +4,7 @@ import { getDashboardMonth, getMonthInsights } from '../server/functions'
 import { insightsKeys } from './keys'
 import { readInsightsError } from './request-error'
 
-export { insightsKeys, invalidateInsights } from './keys'
+export { insightsKeys } from './keys'
 
 /**
  * The dashboard month read model (AC7.2–AC7.3). The browser sends at most

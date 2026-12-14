@@ -339,6 +339,8 @@ export function CategoryChartCard({
         ) / 10
         const rows = [
           ...slices.map((slice) => ({
+            // Stable React key even when two categories display alike.
+            id: slice.categoryId,
             name:
               slice.categoryName.length > 12
                 ? `${slice.categoryName.slice(0, 11)}…`
@@ -351,6 +353,7 @@ export function CategoryChartCard({
           ...(other > 0
             ? [
                 {
+                  id: 'other',
                   name: 'Other',
                   full: 'Everything beyond the top 8',
                   amount: other,
@@ -410,7 +413,7 @@ export function CategoryChartCard({
                 />
                 <Bar dataKey="amount" name="Spent" radius={[0, 3, 3, 0]} maxBarSize={18}>
                   {rows.map((row) => (
-                    <Cell key={row.full} fill={row.fill} />
+                    <Cell key={row.id} fill={row.fill} />
                   ))}
                 </Bar>
               </BarChart>

@@ -495,9 +495,26 @@ describe('fixed vs variable classification paths (AC7.3)', () => {
       (view.fixedVsVariable.fixed[0]?.amountMinor ?? 0) +
         (view.fixedVsVariable.variable[0]?.amountMinor ?? 0),
     ).toBe(view.kpis.expenses[0]?.amountMinor)
-    // Rules over this fixture: no baselines exist (all July) → no cards.
+    // A category mixing generated (fixed) and manual (variable) expenses
+    // must yield ONE slice with the combined total — the category aggregate
+    // must not group by the fixed flag (review must-fix: split rows would
+    // duplicate the pie slice and the spike/slope baselines).
+    const foodSlices = view.categories.slices.filter(
+      (slice) => slice.categoryId === food,
+    )
+    expect(foodSlices).toHaveLength(1)
+    expect(foodSlices[0]).toMatchObject({
+      categoryName: 'Food',
+      currency: 'INR',
+      amountMinor: 230_000, // generated ₹2,000 + manual ₹300
+      transactionCount: 2,
+    })
+    // Rules over this fixture: no baselines exist (all July) → no cards,
+    // and card ids stay globally unique whatever the rules emit.
     const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
     expect(insights.cards).toEqual([])
+    const cardIds = insights.cards.map((card) => card.id)
+    expect(new Set(cardIds).size).toBe(cardIds.length)
   })
 })
 
