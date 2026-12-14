@@ -106,7 +106,7 @@ describe('categorySpikeRule', () => {
     const cards = categorySpikeRule(model)
     expect(cards).toHaveLength(1)
     expect(cards[0]).toMatchObject({
-      id: `category-spike:food`,
+      id: `category-spike:food:INR`,
       severity: 'warning',
     })
     expect(cards[0]?.link).toBe(
@@ -178,8 +178,8 @@ describe('categorySpikeRule', () => {
     })
     const cards = categorySpikeRule(model)
     expect(cards.map((card) => card.id)).toEqual([
-      'category-spike:big',
-      'category-spike:small',
+      'category-spike:big:INR',
+      'category-spike:small:INR',
     ])
   })
 })
@@ -492,7 +492,7 @@ describe('runInsightRules', () => {
     })
     const ids = runInsightRules(model).map((card) => card.id)
     expect(ids).toEqual([
-      'category-spike:food',
+      'category-spike:food:INR',
       'large-transaction:t1',
       RULE_IDS.fastestGrowing,
       'savings-rate-drop:INR',

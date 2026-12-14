@@ -64,22 +64,24 @@ function stats(overrides: Partial<RuleCategoryStats> = {}): RuleCategoryStats {
  * --------------------------------------------------------------------- */
 describe('categorySpikeRule edge cases', () => {
   test('fires one card PER currency when two currencies both spike', () => {
-    // INR: +₹500 exactly (+20%); USD: +$2,000 on $10,000 (exactly +20%) —
-    // each leg is checked within its own currency (ADR-0005), the ₹500
-    // minimum included (it is a minor-unit-absolute threshold).
+    // The SAME category spiking in two currencies: INR +₹500 exactly (+20%);
+    // USD +$2,000 on $10,000 (exactly +20%). Each leg is checked within its
+    // own currency (ADR-0005), the ₹500 minimum included (it is a
+    // minor-unit-absolute threshold) — and the ids stay distinct because the
+    // currency is part of the id.
     const model = emptyModel({
       categoryMonths: [
-        categoryMonth('food-inr', PREVIOUS, 'INR', 250_000),
-        categoryMonth('food-inr', MONTH, 'INR', 300_000), // Δ 50_000
-        categoryMonth('food-usd', PREVIOUS, 'USD', 1_000_000),
-        categoryMonth('food-usd', MONTH, 'USD', 1_200_000), // Δ 200_000
+        categoryMonth('food', PREVIOUS, 'INR', 250_000),
+        categoryMonth('food', MONTH, 'INR', 300_000), // Δ 50_000
+        categoryMonth('food', PREVIOUS, 'USD', 1_000_000),
+        categoryMonth('food', MONTH, 'USD', 1_200_000), // Δ 200_000
       ],
     })
     const cards = categorySpikeRule(model)
     // Sorted by increase, largest first: USD (200_000) before INR (50_000).
     expect(cards.map((card) => card.id)).toEqual([
-      'category-spike:food-usd',
-      'category-spike:food-inr',
+      'category-spike:food:USD',
+      'category-spike:food:INR',
     ])
     expect(cards[1]?.body).toContain('₹3,000.00')
   })
@@ -287,10 +289,10 @@ describe('runInsightRules cap discipline', () => {
     }
     const cards = runInsightRules(emptyModel({ categoryMonths }))
     expect(cards).toHaveLength(MAX_CARDS)
-    expect(cards[0]?.id).toBe('category-spike:cat20') // largest increase first
-    expect(cards[MAX_CARDS - 1]?.id).toBe('category-spike:cat9')
+    expect(cards[0]?.id).toBe('category-spike:cat20:INR') // largest increase first
+    expect(cards[MAX_CARDS - 1]?.id).toBe('category-spike:cat9:INR')
     const ids = cards.map((card) => card.id)
-    expect(ids).not.toContain('category-spike:cat1')
-    expect(ids).not.toContain('category-spike:cat8')
+    expect(ids).not.toContain('category-spike:cat1:INR')
+    expect(ids).not.toContain('category-spike:cat8:INR')
   })
 })

@@ -36,7 +36,9 @@ export function categorySpikeRule(model: InsightsReadModel): InsightCard[] {
       increase * SPIKE_RATIO_NUMERATOR >= baseline.amountMinor
     if (!ratioLeg) continue
     cards.push({
-      id: `${RULE_IDS.spike}:${row.categoryId}`,
+      // Currency is part of the id (matching savings-rate): one category can
+      // spike in two currencies in the same month, and ids must stay unique.
+      id: `${RULE_IDS.spike}:${row.categoryId}:${row.currency}`,
       severity: 'warning',
       title: `${row.categoryName} spending spiked`,
       body: `You spent ${formatMoney(row.amountMinor, row.currency)} on ${row.categoryName} this month, up ${formatMoney(increase, row.currency)} from last month.`,

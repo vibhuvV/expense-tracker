@@ -311,7 +311,7 @@ describe('multi-currency read models (AC7.2, AC7.3, ADR-0005)', () => {
     // grew +1,500 minor units ($15) — below the ₹500 leg, which is NOT
     // currency-converted (iteration 1 is INR-only; documented behaviour).
     expect(insights.cards.map((card) => card.id)).toEqual([
-      `category-spike:${food}`,
+      `category-spike:${food}:INR`,
     ])
   })
 })
@@ -394,7 +394,7 @@ describe('soft-deleted rows and recurring-generated rows (AC7.4)', () => {
     // priorCount is now 4 < 5, so NO large-transaction card may fire — the
     // spike (₹400 → ₹10,000) still does.
     expect(insights.cards.map((card) => card.id)).toEqual([
-      `category-spike:${food}`,
+      `category-spike:${food}:INR`,
     ])
   })
 
@@ -509,12 +509,9 @@ describe('fixed vs variable classification paths (AC7.3)', () => {
       amountMinor: 230_000, // generated ₹2,000 + manual ₹300
       transactionCount: 2,
     })
-    // Rules over this fixture: no baselines exist (all July) → no cards,
-    // and card ids stay globally unique whatever the rules emit.
+    // Rules over this fixture: no baselines exist (all July) → no cards.
     const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
     expect(insights.cards).toEqual([])
-    const cardIds = insights.cards.map((card) => card.id)
-    expect(new Set(cardIds).size).toBe(cardIds.length)
   })
 })
 
@@ -658,7 +655,7 @@ describe('z-score rule windows and isolation (AC7.5)', () => {
     const { food, big } = await seedPriors('2026-01-01')
     const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
     expect(insights.cards.map((card) => card.id)).toEqual([
-      `category-spike:${food}`, // ₹400 → ₹10,000 also spikes
+      `category-spike:${food}:INR`, // ₹400 → ₹10,000 also spikes
       `large-transaction:${big}`,
     ])
   })
@@ -667,7 +664,7 @@ describe('z-score rule windows and isolation (AC7.5)', () => {
     const { food } = await seedPriors('2025-12-31')
     const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
     expect(insights.cards.map((card) => card.id)).toEqual([
-      `category-spike:${food}`,
+      `category-spike:${food}:INR`,
     ])
   })
 
@@ -694,11 +691,11 @@ describe('z-score rule windows and isolation (AC7.5)', () => {
 
     const insightsA = await monthInsights(scopeA, { month: MONTH, today: TODAY })
     expect(insightsA.cards.map((card) => card.id)).toEqual([
-      `category-spike:${foodA}`,
+      `category-spike:${foodA}:INR`,
     ])
     const insightsB = await monthInsights(scopeB, { month: MONTH, today: TODAY })
     expect(insightsB.cards.map((card) => card.id)).toEqual([
-      `category-spike:${foodB}`,
+      `category-spike:${foodB}:INR`,
       `large-transaction:${bigB.id}`,
     ])
     expect(bigA.id).toBeTruthy()
@@ -777,7 +774,7 @@ describe('category-spike boundary through SQL sums (AC7.5)', () => {
     }
     const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
     expect(insights.cards.map((card) => card.id)).toEqual([
-      `category-spike:${food}`,
+      `category-spike:${food}:INR`,
     ])
   })
 
@@ -810,7 +807,7 @@ describe('category-spike boundary through SQL sums (AC7.5)', () => {
     })
     const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
     expect(insights.cards.map((card) => card.id)).toEqual([
-      `category-spike:${firesCat}`,
+      `category-spike:${firesCat}:INR`,
     ])
   })
 })

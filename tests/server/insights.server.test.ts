@@ -315,7 +315,7 @@ describe('monthInsights: cards over the same SQL (AC7.5)', () => {
     expect(insights.month).toBe(MONTH)
     expect(insights.cards).toEqual([
       {
-        id: `category-spike:${food}`,
+        id: `category-spike:${food}:INR`,
         severity: 'warning',
         title: 'Food spending spiked',
         body: expect.stringContaining('₹3,000.00'),
@@ -342,7 +342,7 @@ describe('monthInsights: cards over the same SQL (AC7.5)', () => {
     // The ₹10,000 July spend also trips the spike rule against June's
     // ₹500 — the runner lists spikes before large transactions.
     expect(insights.cards.map((card) => card.id)).toEqual([
-      `category-spike:${food}`,
+      `category-spike:${food}:INR`,
       `large-transaction:${big.id}`,
     ])
     expect(insights.cards[1]?.severity).toBe('info')
