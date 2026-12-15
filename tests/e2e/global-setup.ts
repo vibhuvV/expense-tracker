@@ -11,10 +11,8 @@ import type { FullConfig } from '@playwright/test'
  * a one-time, bounded cost instead of a per-worker lottery.
  */
 export default async function globalSetup(_config: FullConfig): Promise<void> {
-  const use = (_config.projects?.[0]?.use ?? _config.use) as {
-    baseURL?: string
-  }
-  const base = use.baseURL ?? 'http://localhost:3100'
+  const project = _config.projects.at(0)
+  const base = project?.use.baseURL ?? 'http://localhost:3100'
   const deadline = Date.now() + 120_000
   let lastError: unknown = undefined
   while (Date.now() < deadline) {
