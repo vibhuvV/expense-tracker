@@ -35,6 +35,8 @@ const BALANCE_MESSAGES: Record<AmountParseFailure, string> = {
   sign: 'Use a leading minus for what you owe, not an inner one.',
   format: 'Enter a number, like 1,250.50 or -1,250.50.',
   decimals: 'Use at most 2 decimals.',
+  // Unreachable via parseSignedBalance (a zero balance is legitimate and
+  // maps to 0) — kept so the message shape stays exhaustive for the type.
   zero: 'Enter a balance greater than zero.',
   range: 'That balance is too large.',
 }

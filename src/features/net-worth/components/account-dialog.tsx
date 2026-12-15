@@ -309,7 +309,7 @@ export function AccountDialog({
                     const error =
                       fields.type || fieldError(field.state.meta.errors)
                     return (
-                      <div className="space-y-1">
+                      <fieldset className="space-y-1">
                         <legend className="text-sm font-medium">Type</legend>
                         <div className="flex flex-wrap gap-4">
                           {accountTypeSchema.options.map((option) => (
@@ -336,7 +336,7 @@ export function AccountDialog({
                           ))}
                         </div>
                         <ErrorText id={`${id}-type-error`} message={error} />
-                      </div>
+                      </fieldset>
                     )
                   }}
                 </form.Field>

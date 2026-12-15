@@ -449,7 +449,7 @@ function AccountCard({
                     type="button"
                     aria-haspopup="dialog"
                     aria-label={`Archive ${account.name}`}
-                    aria-disabled={busy}
+                    disabled={busy}
                     className="btn btn-ghost btn-sm text-error"
                   >
                     Archive

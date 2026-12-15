@@ -189,7 +189,7 @@ erDiagram
         text user_id FK
         account_type type
         account_kind kind
-        boolean is_archived
+        timestamptz archived_at
     }
     net_worth_snapshots {
         text id PK

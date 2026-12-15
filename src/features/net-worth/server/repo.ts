@@ -18,7 +18,10 @@
  */
 import { and, asc, desc, eq, isNull, lte, sql } from 'drizzle-orm'
 import type { ExtractTablesWithRelations } from 'drizzle-orm'
-import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres'
+import type {
+  NodePgDatabase,
+  NodePgQueryResultHKT,
+} from 'drizzle-orm/node-postgres'
 import type { PgTransaction } from 'drizzle-orm/pg-core'
 
 import { db } from '../../../db/client'
@@ -38,6 +41,8 @@ export type NetWorthWrite = PgTransaction<
   typeof schema,
   ExtractTablesWithRelations<typeof schema>
 >
+
+type DbExecutor = NodePgDatabase<typeof schema> | NetWorthWrite
 
 /** The user's time zone — reads are as-of "today" there (ADR-0006). */
 export async function getUserTimeZone(
@@ -346,8 +351,11 @@ export async function archiveAccountById(
 }
 
 /** The next display position: after every existing account of the user. */
-export async function nextSortOrder(scope: Scope): Promise<number> {
-  const [row] = await db
+export async function nextSortOrder(
+  scope: Scope,
+  executor: DbExecutor = db,
+): Promise<number> {
+  const [row] = await executor
     .select({
       max: sql<number | null>`max(${netWorthAccounts.sortOrder})::int`,
     })

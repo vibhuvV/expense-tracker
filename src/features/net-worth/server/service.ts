@@ -110,8 +110,11 @@ export async function createAccount(
   now: Date,
 ): Promise<AccountDto> {
   const data = parseNetWorthInput(createAccountInput, input)
-  const sortOrder = await repo.nextSortOrder(scope)
+  // The max+1 read happens INSIDE the advisory-locked transaction: taken
+  // outside, two concurrent creates by one user could both read the same
+  // max and insert duplicate sort_order values.
   return repo.inWriteTransaction(scope, async (tx) => {
+    const sortOrder = await repo.nextSortOrder(scope, tx)
     const row = await repo.insertAccount(
       scope,
       {
