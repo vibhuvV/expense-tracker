@@ -6,8 +6,10 @@ import { AuthCard, AuthTitle } from '../features/auth/components/auth-card'
 import { SignupForm } from '../features/auth/components/signup-form'
 import { StatusHero } from '../features/auth/components/status-hero'
 import { useAppConfig } from '../features/auth/client/app-config'
+import { redirectSignedIn } from '../features/auth/client/route-session'
 
 export const Route = createFileRoute('/signup')({
+  beforeLoad: redirectSignedIn,
   component: SignupPage,
 })
 

@@ -46,20 +46,23 @@ export function TextField({
 
   return (
     <div>
-      <label className="label pb-1.5 text-sm font-medium" htmlFor={id}>
+      <label
+        className="label pb-1.5 text-sm font-medium text-base-content/85"
+        htmlFor={id}
+      >
         {label}
       </label>
       <div className="relative">
         {Icon && (
           <Icon
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-base-content/40"
+            className="pointer-events-none absolute z-10 top-1/2 left-3.5 size-4 -translate-y-1/2 text-base-content/40"
           />
         )}
         <input
           id={id}
           type={isPassword && revealed ? 'text' : type}
-          className={`input h-11 w-full rounded-lg border bg-base-200/50 transition-colors duration-150 placeholder:text-base-content/35 focus:outline-none ${
+          className={`input h-12 w-full rounded-xl border bg-base-200/40 transition-colors duration-150 placeholder:text-base-content/35 focus:outline-none ${
             Icon ? 'pl-10' : ''
           } ${isPassword ? 'pr-11' : ''} ${
             error

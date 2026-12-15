@@ -31,8 +31,8 @@ test.describe('authentication journey', () => {
     // 1. A protected page redirects to /login carrying the original target
     //    (AC1.5) — the whole journey starts here so the ?redirect= round-trip
     //    is exercised on the first sign-in.
-    await page.goto('/dashboard')
-    await expect(page).toHaveURL(/\/login\?redirect=%2Fdashboard$/)
+    await page.goto('/transactions')
+    await expect(page).toHaveURL(/\/login\?redirect=%2Ftransactions$/)
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 
     // 2. Sign up (AC1.1).
@@ -59,11 +59,24 @@ test.describe('authentication journey', () => {
 
     // 4. Sign in → continue to the pre-login target (AC1.5).
     await page.getByRole('link', { name: 'Sign in' }).click()
+    await page.goto('/transactions?kind=expense')
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     await signIn(page, email, password)
-    await expect(page).toHaveURL(`/dashboard`)
+    await expect(page).toHaveURL('/transactions?kind=expense')
     await expect(
       page.getByRole('navigation', { name: 'Primary' }),
     ).toBeVisible()
+
+    for (const path of [
+      '/login',
+      '/signup',
+      '/forgot-password',
+      '/reset-password',
+      '/verify-email',
+    ]) {
+      await page.goto(path)
+      await expect(page).toHaveURL('/dashboard')
+    }
 
     // 5. Sign out through the account menu (avatar → popover → Sign out).
     await page.getByRole('button', { name: 'Account menu' }).click()
@@ -134,6 +147,13 @@ test.describe('authentication journey', () => {
       .getByRole('menu', { name: 'Account' })
       .getByRole('menuitem', { name: 'Sign out' })
       .click()
+    await expect(page).toHaveURL(/\/login$/)
+
+    // Sign in immediately after sign-out, with the anonymous session still fresh.
+    await signIn(page, email, newPassword)
+    await expect(page).toHaveURL('/dashboard')
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
     await expect(page).toHaveURL(/\/login$/)
 
     // 10. …because the old password no longer works — one generic message.

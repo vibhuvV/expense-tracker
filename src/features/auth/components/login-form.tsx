@@ -45,6 +45,7 @@ function signInMessage(
 }
 
 export function LoginForm({ onSignedIn }: LoginFormProps) {
+  const [leaving, setLeaving] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   const form = useForm({
@@ -67,10 +68,12 @@ export function LoginForm({ onSignedIn }: LoginFormProps) {
           setSubmitError(signInMessage(error.status, error.code))
           return
         }
+        setLeaving(true)
         onSignedIn()
       } catch {
         // A thrown fetch (network drop, non-JSON response) must not fail
         // silently — say something instead of leaving the button dead.
+        setLeaving(false)
         setSubmitError(SERVER_UNREACHABLE)
       }
     },
@@ -124,16 +127,20 @@ export function LoginForm({ onSignedIn }: LoginFormProps) {
         )}
       </form.Field>
 
-      <button
-        type="submit"
-        className="btn btn-primary h-11 w-full rounded-lg font-semibold shadow-lg shadow-primary/25"
-        disabled={form.state.isSubmitting}
-      >
-        {form.state.isSubmitting && (
-          <span className="loading loading-spinner" aria-hidden="true" />
+      <form.Subscribe selector={(state) => state.isSubmitting}>
+        {(pending) => (
+          <button
+            type="submit"
+            className="btn btn-primary h-11 w-full rounded-lg font-semibold shadow-lg shadow-primary/25"
+            disabled={pending || leaving}
+          >
+            {(pending || leaving) && (
+              <span className="loading loading-spinner" aria-hidden="true" />
+            )}
+            {leaving ? 'Opening your account…' : 'Sign in'}
+          </button>
         )}
-        Sign in
-      </button>
+      </form.Subscribe>
     </form>
   )
 }

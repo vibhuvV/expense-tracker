@@ -8,29 +8,13 @@ import {
 
 import { AppShell } from '../components/app-shell'
 import { authClient } from '../features/auth/client/auth-client'
+import { hasRouteSession } from '../features/auth/client/route-session'
 
-/**
- * Signed-in frame (AC1.5). The session is checked in two places on purpose:
- *
- * - `beforeLoad` runs for every CLIENT-side navigation and redirect before
- *   anything renders. It must skip SSR: the relative-base auth client cannot
- *   see the request cookies there (and routes never import src/server), so
- *   during SSR the component below answers instead.
- * - The component uses the shared `useSession` store: while the session is
- *   unsettled it renders a plain spinner — never the shell — so a signed-out
- *   visitor neither flashes protected content nor sees an empty frame. This
- *   also covers the initial page load, where hydrated SSR state can skip
- *   beforeLoad entirely.
- *
- * The redirect target is the full current href, so signing in returns the
- * visitor to the page they asked for (`?redirect=` is validated on /login —
- * same-origin paths only).
- */
+// Check the cookie before child loaders run, including on direct requests.
+// The subscribed layout also reacts to sign-out while a page is mounted.
 export const Route = createFileRoute('/_authed')({
   beforeLoad: async ({ location }) => {
-    if (import.meta.env.SSR) return
-    const { data } = await authClient.getSession()
-    if (!data) {
+    if (!(await hasRouteSession())) {
       throw redirect({ to: '/login', search: { redirect: location.href } })
     }
   },
@@ -42,7 +26,10 @@ function AuthedLayout() {
   const { data: session, isPending } = authClient.useSession()
 
   useEffect(() => {
-    if (isPending || session) return
+    // Explicit sign-out already navigates to login. Don't wrap that URL
+    // in another redirect while the outgoing layout is still mounted.
+    if (isPending || session || router.state.location.pathname === '/login')
+      return
     void router.navigate({
       to: '/login',
       search: { redirect: router.state.location.href },

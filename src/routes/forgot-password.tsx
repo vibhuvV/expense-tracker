@@ -4,8 +4,10 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { AuthCard, AuthTitle } from '../features/auth/components/auth-card'
 import { ForgotPasswordForm } from '../features/auth/components/forgot-password-form'
 import { StatusHero } from '../features/auth/components/status-hero'
+import { redirectSignedIn } from '../features/auth/client/route-session'
 
 export const Route = createFileRoute('/forgot-password')({
+  beforeLoad: redirectSignedIn,
   component: ForgotPasswordPage,
 })
 

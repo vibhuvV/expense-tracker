@@ -1,4 +1,4 @@
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { zodValidator } from '@tanstack/zod-adapter'
 import { CircleCheck } from 'lucide-react'
 
@@ -7,15 +7,16 @@ import { GoogleButton } from '../features/auth/components/google-button'
 import { LoginForm } from '../features/auth/components/login-form'
 import { useAppConfig } from '../features/auth/client/app-config'
 import { loginSearch } from '../features/auth/client/auth-schema'
+import { redirectSignedIn } from '../features/auth/client/route-session'
 
 export const Route = createFileRoute('/login')({
+  beforeLoad: redirectSignedIn,
   validateSearch: zodValidator(loginSearch),
   component: LoginPage,
 })
 
 function LoginPage() {
   const { redirect, reset } = Route.useSearch()
-  const navigate = useNavigate()
   const { googleEnabled } = useAppConfig()
 
   // AC1.5: continue to the original destination. The search-param validator
@@ -36,7 +37,9 @@ function LoginPage() {
         </div>
       )}
 
-      <LoginForm onSignedIn={() => void navigate({ href: continueTo })} />
+      {/* Start a new document with the issued cookie. A stale anonymous
+          client session must never bounce the protected layout back here. */}
+      <LoginForm onSignedIn={() => window.location.replace(continueTo)} />
 
       {googleEnabled && (
         <>

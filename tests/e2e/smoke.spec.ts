@@ -12,6 +12,13 @@ test.describe('auth guard smoke', () => {
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   })
 
+  test('anonymous calendar visits preserve the destination', async ({
+    page,
+  }) => {
+    await page.goto('/calendar')
+    await expect(page).toHaveURL(/\/login\?redirect=%2Fcalendar$/)
+  })
+
   test('the login page fits at 375 px without horizontal scroll', async ({
     page,
   }) => {

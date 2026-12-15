@@ -5,8 +5,12 @@ import { AuthCard, AuthTitle } from '../features/auth/components/auth-card'
 import { ResetPasswordForm } from '../features/auth/components/reset-password-form'
 import { StatusHero } from '../features/auth/components/status-hero'
 import { authCallbackSearch } from '../features/auth/client/auth-schema'
+import { redirectSignedIn } from '../features/auth/client/route-session'
 
 export const Route = createFileRoute('/reset-password')({
+  beforeLoad: ({ search }) => {
+    if (!search.token) return redirectSignedIn()
+  },
   validateSearch: zodValidator(authCallbackSearch),
   component: ResetPasswordPage,
 })

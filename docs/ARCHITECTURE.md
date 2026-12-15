@@ -334,6 +334,11 @@ sequenceDiagram
 - Rate limiting is built in but must be configured: the library default is 100 requests / 10 s in production and disabled in development. We enable it explicitly, store counters in the database in production, and add stricter `customRules` (3 requests / 10 s) for `/sign-in/email` and `/sign-up/email`. Behind a proxy, the client-IP header must be set to the proxy's header so it cannot be spoofed.
 - `databaseHooks.user.create.after` seeds the default categories and settings for a new user.
 
+**Route sessions.** The shared route check uses the incoming cookie during SSR and Better Auth on browser
+navigation. It runs before protected child loaders and redirects signed-in visitors away from guest screens.
+Explicit reset and verification tokens still reach the callback forms. Successful password sign-in replaces
+the current document at the validated local destination, starting with fresh session and query state.
+
 **The security boundary.** TanStack Start's docs are explicit: a route guard is UX, not authorization. The Start
 compiler transforms a server function only when `createServerFn(...)` begins a **literal chain assigned to a
 simple identifier** — a factory wrapping the chain cannot work (the compiler throws "createServerFn must be
