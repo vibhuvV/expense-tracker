@@ -149,7 +149,12 @@ export function Modal({
   return (
     <dialog
       ref={setDialog}
-      className={`modal ${className ?? ''}`}
+      // `text-start` re-anchors text alignment at the dialog root: a native
+      // <dialog> inherits CSS from its DOM ancestors even though it DISPLAYS
+      // in the top layer, so a dialog mounted inside a `text-center` block
+      // (an empty state's action, for example) would otherwise centre every
+      // label and input in the form.
+      className={`modal text-start ${className ?? ''}`}
       aria-labelledby={headingId}
       aria-describedby={describedById}
       onClose={onClose}

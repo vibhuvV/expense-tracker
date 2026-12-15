@@ -25,6 +25,8 @@ document.head.insertAdjacentHTML(
     .overflow-y-auto { overflow-y: auto; }
     .overflow-hidden { overflow: hidden; }
     .max-h-\\[85dvh\\] { max-height: 85dvh; }
+    .text-center { text-align: center; }
+    .text-start { text-align: start; }
   </style>`,
 )
 
@@ -34,17 +36,19 @@ interface HarnessProps {
   closeOnBackdrop?: boolean
   withForm?: boolean
   onSubmit?: () => void
+  /** Mount everything inside a `text-center` ancestor (the empty-state case). */
+  centered?: boolean
 }
 
 /**
  * Opens the dialog imperatively from a user gesture — the only supported
  * way (showModal inside the gesture task), exactly like the app's dialogs.
  */
-function Harness({ closeOnBackdrop, withForm, onSubmit }: HarnessProps) {
+function Harness({ closeOnBackdrop, withForm, onSubmit, centered }: HarnessProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [submits, setSubmits] = useState(0)
-  return (
-    <div>
+  const content = (
+    <>
       <button type="button" onClick={() => dialog.current?.showModal()}>
         Open
       </button>
@@ -82,8 +86,10 @@ function Harness({ closeOnBackdrop, withForm, onSubmit }: HarnessProps) {
         <div data-testid="tall-content" style={{ height: 2000 }} />
       </Modal>
       <output data-testid="submit-count">{submits}</output>
-    </div>
+    </>
   )
+  if (centered) return <div className="text-center">{content}</div>
+  return <div>{content}</div>
 }
 
 async function openDialog(closeOnBackdrop?: boolean) {
@@ -239,4 +245,18 @@ test('the header close button closes the dialog', async () => {
 
   await page.getByRole('button', { name: 'Close dialog' }).first().click()
   await expect.element(dialog).not.toBeInTheDocument()
+})
+
+test('a dialog inside a text-center ancestor keeps its own left alignment', async () => {
+  // Regression: a native <dialog> inherits CSS from its DOM ancestors even
+  // though it DISPLAYS in the top layer — the net-worth empty state mounts
+  // the account dialog inside a text-center block, and every label followed
+  // suit. The Modal re-anchors alignment with text-start at the dialog root.
+  render(<Harness centered withForm />)
+  await page.getByRole('button', { name: 'Open' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Test dialog' })
+  await expect.element(dialog).toBeVisible()
+
+  const label = dialog.element().querySelector('label[for="harness-field"]')!
+  expect(getComputedStyle(label).textAlign).toBe('start')
 })
