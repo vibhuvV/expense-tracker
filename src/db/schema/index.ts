@@ -4,7 +4,9 @@
  * Drizzle adapter resolves its tables from it by export key.
  */
 export * from './auth'
+export * from './budgets'
 export * from './categories'
+export * from './goals'
 export * from './recurring'
 export * from './revisions'
 export * from './transactions'

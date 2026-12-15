@@ -4,6 +4,8 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 
+import { budgetsKeys } from '../../budgets/client/keys'
+import { goalsKeys } from '../../goals/client/keys'
 import { insightsKeys } from '../../insights/client/keys'
 import {
   calendarDayKeys,
@@ -42,8 +44,9 @@ export const transactionKeys = {
  * One helper for the whole aggregate. A transaction change moves far more
  * than the list (Architecture §9: transactions, insights, budgets and
  * calendar are invalidated together): the dashboard KPIs and series
- * (insights), the calendar day grids, and the upcoming projection (a
- * posted bill stops being projected). Budgets arrive with Phase 6.
+ * (insights), the budgets' spent figures and statuses, the goals' progress
+ * views, the calendar day grids, and the upcoming projection (a posted
+ * bill stops being projected).
  */
 export function invalidateTransactions(client: QueryClient, userId: string) {
   return Promise.all([
@@ -54,6 +57,8 @@ export function invalidateTransactions(client: QueryClient, userId: string) {
       queryKey: transactionKeys.revisionsRoot(userId),
     }),
     client.invalidateQueries({ queryKey: insightsKeys.root(userId) }),
+    client.invalidateQueries({ queryKey: budgetsKeys.root(userId) }),
+    client.invalidateQueries({ queryKey: goalsKeys.root(userId) }),
     client.invalidateQueries({ queryKey: upcomingKeys.root(userId) }),
     client.invalidateQueries({ queryKey: calendarKeys.root(userId) }),
     client.invalidateQueries({ queryKey: calendarDayKeys.root(userId) }),

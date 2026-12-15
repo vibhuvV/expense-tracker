@@ -11,12 +11,14 @@ import {
   monthInsightsQuery,
 } from '../client/queries'
 import type { DashboardMonth } from '../schema'
+import { BudgetStrip } from './budget-strip'
 import {
   CategoryChartCard,
   FixedVariableCard,
   MonthOverMonthCard,
   TrendChartCard,
 } from './dashboard-charts'
+import { GoalsWidget } from './goals-widget'
 import { InsightCard } from './insight-card'
 import { KpiCards } from './kpi-cards'
 import { UpcomingBillsCard } from './upcoming-bills-card'
@@ -60,13 +62,16 @@ interface DashboardPageProps {
   /** Route navigation callbacks (features stay router-free). */
   onOpenTransactions: (month: string) => void
   onSeeAllBills: () => void
+  onSeeAllBudgets: () => void
+  onSeeAllGoals: () => void
 }
 
 /**
  * The dashboard (AC7.1–AC7.6): "where does my money go?" for any month —
  * KPI cards per currency, theme-aware Recharts figures inside a ClientOnly
  * boundary (each with an sr-only table), rule-based insight cards with
- * "Why am I seeing this?", and the next bills from the upcoming projection.
+ * "Why am I seeing this?", the next bills from the upcoming projection,
+ * plus the Phase 6 budget strip and savings-goals widget.
  */
 export function DashboardPage({
   userId,
@@ -75,6 +80,8 @@ export function DashboardPage({
   onMonthChange,
   onOpenTransactions,
   onSeeAllBills,
+  onSeeAllBudgets,
+  onSeeAllGoals,
 }: DashboardPageProps) {
   const dashboard = useQuery(dashboardMonthQuery(userId, month))
   const insights = useQuery(monthInsightsQuery(userId, month))
@@ -132,6 +139,8 @@ export function DashboardPage({
         <div className="space-y-6">
           <KpiCards kpis={data.kpis} deltas={data.deltas} />
 
+          <BudgetStrip userId={userId} month={month} onSeeAll={onSeeAllBudgets} />
+
           <section aria-label="Charts" className="grid gap-4 lg:grid-cols-2">
             <div className="lg:col-span-2">
               <TrendChartCard series={data.series} />
@@ -187,6 +196,12 @@ export function DashboardPage({
           </section>
         </div>
       )}
+
+      {/* The goals projection is month-independent (a goal has no month),
+          so the widget shows on empty and error months too. */}
+      <div className="mt-6">
+        <GoalsWidget userId={userId} onSeeAll={onSeeAllGoals} />
+      </div>
 
       {/* The bills projection is month-independent (a 30-day window from the
           server's today), so it shows on empty and error months too. */}

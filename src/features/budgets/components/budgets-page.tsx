@@ -1,0 +1,546 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Wallet } from 'lucide-react'
+import { useId, useState } from 'react'
+
+import { ConfirmDialog } from '../../../components/confirm-dialog'
+import { EmptyState } from '../../../components/empty-state'
+import { formatMonthHeading, monthOf } from '../../../components/format'
+import { LoadingSkeleton } from '../../../components/loading-skeleton'
+import { Money } from '../../../components/money'
+import { MonthNav } from '../../../components/month-nav'
+import { PageHeader } from '../../../components/page-header'
+import { useFlash } from '../../../hooks/use-flash'
+import { formatMoney } from '../../../lib/money'
+import { getCategoryIcon } from '../../categories/client/appearance'
+import { categoriesQuery } from '../../categories/client/queries'
+import { BUDGET_STATUS_STYLES } from './budget-status'
+import { budgetMonthQuery, invalidateBudgets } from '../client/queries'
+import { readBudgetError } from '../client/request-error'
+import { setBudgetInput } from '../schema'
+import type {
+  BudgetProgress,
+  UnbudgetedCategory,
+} from '../schema'
+import { removeBudget, setBudget } from '../server/functions'
+import { BudgetDialog } from './budget-dialog'
+
+interface BudgetsPageProps {
+  userId: string
+  /** Server-provided today (route loader) — the month anchor never derives. */
+  today: string
+  /** The month being viewed (URL default applied by the route). */
+  month: string
+  onMonthChange: (month: string) => void
+}
+
+/**
+ * The budgets page (AC8.1–AC8.6): per-category progress for the viewed
+ * month, the unbudgeted list with one-click set, and set/edit/remove.
+ * The month lives in the URL; all mutations go through the feature's
+ * server functions with the raw amount string — the contract parses it.
+ */
+export function BudgetsPage({
+  userId,
+  today,
+  month,
+  onMonthChange,
+}: BudgetsPageProps) {
+  const client = useQueryClient()
+  const currentMonth = monthOf(today)
+  // The service refuses months before the current one (AC8.3): the UI
+  // mirrors that by hiding the set/edit affordances for past months.
+  const canModify = month >= currentMonth
+  const [flashMessage, flash] = useFlash()
+
+  const query = useQuery(budgetMonthQuery(userId, month))
+  // The create dialog's category picker (active expense categories) — the
+  // page owns the query, the dialog stays a pure view.
+  const categories = useQuery(
+    categoriesQuery(userId, { kind: 'expense', includeArchived: false }),
+  )
+  const refresh = () => invalidateBudgets(client, userId)
+
+  const saveBudget = useMutation({
+    // The RAW amount string travels untouched: setBudget's schema parses
+    // it into paise exactly once, server-side (ADR-0005).
+    mutationFn: async (input: {
+      categoryId: string
+      amount: string
+      name: string
+    }) => setBudget({ data: { categoryId: input.categoryId, amount: input.amount, month } }),
+    onSuccess: async (_dto, variables) => {
+      await refresh()
+      flash(`Budget saved for ${variables.name}.`)
+    },
+  })
+
+  const removeBudgetRow = useMutation({
+    mutationFn: async (input: { categoryId: string; name: string }) => {
+      try {
+        return await removeBudget({ data: { categoryId: input.categoryId } })
+      } catch (error) {
+        throw new Error(
+          (
+            await readBudgetError(
+              error,
+              'Could not remove the budget. Try again.',
+            )
+          ).message,
+        )
+      }
+    },
+    onSuccess: async (result, variables) => {
+      await refresh()
+      flash(
+        result.removed > 0
+          ? `Removed the budget for ${variables.name}.`
+          : `${variables.name} had no active budget left.`,
+      )
+    },
+  })
+
+  const busy = saveBudget.isPending || removeBudgetRow.isPending
+  const data = query.data
+
+  return (
+    <>
+      <PageHeader
+        title="Budgets"
+        description="Monthly limits per category."
+        actions={
+          <>
+            <MonthNav month={month} currentMonth={currentMonth} onChange={onMonthChange} />
+            {categories.isError ? (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={categories.isFetching}
+                onClick={() => void categories.refetch()}
+              >
+                Retry loading categories
+              </button>
+            ) : (
+              <BudgetDialog
+                month={month}
+                categories={categories.data ?? []}
+                disabled={busy || !canModify}
+                onSave={({ categoryId, amount }) =>
+                  saveBudget.mutateAsync({
+                    categoryId,
+                    amount,
+                    name:
+                      categories.data?.find(
+                        (category) => category.id === categoryId,
+                      )?.name ?? 'category',
+                  })
+                }
+              />
+            )}
+          </>
+        }
+      />
+
+      {query.isPending && (
+        <div role="status" className="space-y-3">
+          <span className="sr-only">Loading budgets…</span>
+          <LoadingSkeleton className="h-28 rounded-box" />
+          <LoadingSkeleton className="h-28 rounded-box" />
+          <LoadingSkeleton className="h-28 rounded-box" />
+        </div>
+      )}
+
+      {(query.isError || removeBudgetRow.isError) && (
+        <div className="alert alert-error flex flex-wrap justify-between text-sm">
+          <p role="alert">
+            {query.error?.message ?? removeBudgetRow.error?.message}
+          </p>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={query.isFetching || busy}
+            onClick={() => {
+              removeBudgetRow.reset()
+              void query.refetch()
+            }}
+          >
+            {query.isError ? 'Try again' : 'Refresh list'}
+          </button>
+        </div>
+      )}
+
+      {data &&
+        data.budgets.length === 0 &&
+        data.unbudgeted.length === 0 && (
+          <EmptyState
+            icon={Wallet}
+            title={`No budgets for ${formatMonthHeading(month)}`}
+            body="Set a monthly limit per expense category and this page tracks your spending against it — press Set budget above. Categories with spending but no budget appear here once you record transactions."
+          />
+        )}
+
+      {data && (data.budgets.length > 0 || data.unbudgeted.length > 0) && (
+        <div className="space-y-8">
+          {!canModify && (
+            <p className="alert text-sm">
+              You are viewing a past month — budgets can only be set or
+              changed from {formatMonthHeading(currentMonth)} onward.
+            </p>
+          )}
+
+          <section aria-label={`Budgets for ${formatMonthHeading(month)}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold">Budgets</h2>
+              <p className="text-xs text-base-content/60 tabular-nums">
+                {data.budgets.length}{' '}
+                {data.budgets.length === 1 ? 'category' : 'categories'}
+              </p>
+            </div>
+            {data.budgets.length === 0 ? (
+              <p className="mt-3 text-sm text-base-content/60">
+                No budgets for this month yet — set one above, or use the
+                unbudgeted list below.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-3">
+                {data.budgets.map((budget) => (
+                  <BudgetCard
+                    key={budget.id}
+                    budget={budget}
+                    canModify={canModify}
+                    busy={busy}
+                    month={month}
+                    onSave={({ amount }) =>
+                      saveBudget.mutateAsync({
+                        categoryId: budget.categoryId,
+                        amount,
+                        name: budget.categoryName,
+                      })
+                    }
+                    onRemove={async () => {
+                      try {
+                        await removeBudgetRow.mutateAsync({
+                          categoryId: budget.categoryId,
+                          name: budget.categoryName,
+                        })
+                      } catch (error) {
+                        return error instanceof Error
+                          ? error.message
+                          : 'Could not remove the budget.'
+                      }
+                    }}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {data.unbudgeted.length > 0 && (
+            <section aria-label="Unbudgeted spending">
+              <h2 className="text-lg font-semibold">Unbudgeted spending</h2>
+              <p className="mt-1 text-sm text-base-content/70">
+                Expense categories with spending but no budget this month —
+                type a monthly limit to set one in a single step.
+              </p>
+              <ul className="mt-3 space-y-3">
+                {data.unbudgeted.map((category) => (
+                  <UnbudgetedRow
+                    key={`${category.categoryId}-${category.currency}`}
+                    category={category}
+                    canSet={canModify}
+                    pending={
+                      saveBudget.isPending &&
+                      saveBudget.variables.categoryId ===
+                        category.categoryId
+                    }
+                    onSet={async (amount) => {
+                      await saveBudget.mutateAsync({
+                        categoryId: category.categoryId,
+                        amount,
+                        name: category.categoryName,
+                      })
+                    }}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+
+      <p role="status" className="sr-only">
+        {flashMessage}
+      </p>
+    </>
+  )
+}
+
+interface BudgetCardProps {
+  budget: BudgetProgress
+  canModify: boolean
+  busy: boolean
+  month: string
+  onSave: (value: { categoryId: string; amount: string }) => Promise<unknown>
+  /** Return a user-facing error to keep the confirm dialog open. */
+  onRemove: () => Promise<void | string>
+}
+
+function BudgetCard({
+  budget,
+  canModify,
+  busy,
+  month,
+  onSave,
+  onRemove,
+}: BudgetCardProps) {
+  const nameId = useId()
+  const appearance = getCategoryIcon(budget.categoryIcon)
+  const Icon = appearance?.Icon ?? Wallet
+  const status = BUDGET_STATUS_STYLES[budget.status]
+  const over = budget.status === 'over'
+  const fullySpent = budget.remainingMinor === 0
+
+  return (
+    <li>
+      <article
+        aria-labelledby={nameId}
+        data-status={budget.status}
+        className={`rounded-box border border-base-300 bg-base-100 p-4 ${status.row}`}
+      >
+        <div className="flex items-start gap-3">
+          <div className="relative grid size-10 shrink-0 place-items-center rounded-full bg-base-200 text-base-content">
+            <Icon aria-hidden="true" className="size-5" />
+            <span
+              aria-hidden="true"
+              style={{ backgroundColor: budget.categoryColor }}
+              className="absolute right-0 bottom-0 size-3 rounded-full ring-2 ring-base-100"
+            />
+            <span className="sr-only">
+              Icon: {appearance?.label ?? budget.categoryIcon}; color:{' '}
+              {budget.categoryColor}
+            </span>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 id={nameId} className="font-medium wrap-anywhere">
+                {budget.categoryName}
+              </h3>
+              <span className={`badge badge-sm ${status.badge}`}>
+                {status.label}
+              </span>
+            </div>
+            {/* The browser clamps the fill when spent passes the budget —
+                the ratio never becomes client-side float math. */}
+            <progress
+              className={`progress mt-2 h-2 ${status.bar}`}
+              value={budget.spentMinor}
+              max={budget.budgetMinor}
+              aria-label={`Budget used for ${budget.categoryName}`}
+            />
+            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+              <span className="text-base-content/80">
+                Spent{' '}
+                <Money
+                  value={formatMoney(budget.spentMinor, budget.currency)}
+                  className="font-medium"
+                />{' '}
+                of{' '}
+                <Money
+                  value={formatMoney(budget.budgetMinor, budget.currency)}
+                />
+              </span>
+              {fullySpent ? (
+                <span className="text-base-content/60">Fully spent</span>
+              ) : over ? (
+                <span className="font-medium text-error">
+                  Over by{' '}
+                  <Money
+                    value={formatMoney(-budget.remainingMinor, budget.currency)}
+                  />
+                </span>
+              ) : (
+                <span className="text-base-content/60">
+                  <Money
+                    value={formatMoney(budget.remainingMinor, budget.currency)}
+                  />{' '}
+                  left
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {canModify && (
+              <BudgetDialog
+                budget={budget}
+                month={month}
+                disabled={busy}
+                onSave={onSave}
+              />
+            )}
+            <ConfirmDialog
+              trigger={
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-label={`Remove ${budget.categoryName} budget`}
+                  aria-disabled={busy}
+                  className="btn btn-ghost btn-sm text-error"
+                >
+                  Remove
+                </button>
+              }
+              title="Remove budget"
+              body={`Remove the budget for “${budget.categoryName}”? Past months keep their history; the category can be budgeted again at any time.`}
+              confirmLabel="Remove budget"
+              destructive
+              onConfirm={onRemove}
+            />
+          </div>
+        </div>
+      </article>
+    </li>
+  )
+}
+
+interface UnbudgetedRowProps {
+  category: UnbudgetedCategory
+  /** False in past months: the service refuses budget changes for them. */
+  canSet: boolean
+  pending: boolean
+  onSet: (amount: string) => Promise<void>
+}
+
+/**
+ * AC8.5: one-click set — a labelled inline amount next to the category's
+ * month-to-date spend. The input validates against the contract's own
+ * amount field (the same messages as every other amount field); the raw
+ * string is handed to the page's setBudget mutation.
+ */
+function UnbudgetedRow({
+  category,
+  canSet,
+  pending,
+  onSet,
+}: UnbudgetedRowProps) {
+  const id = useId()
+  const [amount, setAmount] = useState('')
+  const [error, setError] = useState<string>()
+  const appearance = getCategoryIcon(category.categoryIcon)
+  const Icon = appearance?.Icon ?? Wallet
+
+  const submit = async () => {
+    // Validate the raw string against the contract (checks + messages,
+    // no transform) before it leaves the browser.
+    const parsed = setBudgetInput.shape.amount.in.safeParse(amount)
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Enter an amount.')
+      return
+    }
+    setError(undefined)
+    try {
+      await onSet(amount)
+      setAmount('')
+    } catch {
+      // Server refusals (e.g. past months) surface through the page-level
+      // mutation error alert; keep the typed value for correction.
+    }
+  }
+
+  return (
+    <li>
+      <article
+        aria-labelledby={`${id}-name`}
+        className="rounded-box border border-base-300 bg-base-100 p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="relative grid size-10 shrink-0 place-items-center rounded-full bg-base-200 text-base-content">
+              <Icon aria-hidden="true" className="size-5" />
+              <span
+                aria-hidden="true"
+                style={{ backgroundColor: category.categoryColor }}
+                className="absolute right-0 bottom-0 size-3 rounded-full ring-2 ring-base-100"
+              />
+              <span className="sr-only">
+                Icon: {appearance?.label ?? category.categoryIcon}; color:{' '}
+                {category.categoryColor}
+              </span>
+            </div>
+            <div className="min-w-0">
+              <h3 id={`${id}-name`} className="font-medium wrap-anywhere">
+                {category.categoryName}
+              </h3>
+              <p className="mt-0.5 text-sm text-base-content/60">
+                Spent so far{' '}
+                <Money
+                  value={formatMoney(category.spentMinor, category.currency)}
+                  className="font-medium text-base-content"
+                />
+              </p>
+            </div>
+          </div>
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void submit()
+            }}
+          >
+            <div className="space-y-1">
+              <label
+                htmlFor={`${id}-amount`}
+                className="block text-xs font-medium text-base-content/70"
+              >
+                Monthly budget for {category.categoryName}
+              </label>
+              <div className="relative">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-sm text-base-content/60"
+                >
+                  ₹
+                </span>
+                <input
+                  id={`${id}-amount`}
+                  className="input w-36 pl-8 tabular-nums"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="e.g. 5,000"
+                  value={amount}
+                  disabled={!canSet}
+                  aria-invalid={!!error}
+                  aria-describedby={error ? `${id}-amount-error` : undefined}
+                  onChange={(event) => {
+                    if (error) setError(undefined)
+                    setAmount(event.target.value)
+                  }}
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={pending || !canSet}
+            >
+              {pending && (
+                <span
+                  className="loading loading-spinner size-4"
+                  aria-hidden="true"
+                />
+              )}
+              Set budget
+            </button>
+          </form>
+        </div>
+        {error && (
+          <p
+            id={`${id}-amount-error`}
+            role="alert"
+            className="field-msg-fade mt-2 text-sm text-error"
+          >
+            {error}
+          </p>
+        )}
+      </article>
+    </li>
+  )
+}

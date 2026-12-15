@@ -71,6 +71,12 @@ function DashboardRoute() {
       onSeeAllBills={() => {
         void navigate({ to: '/calendar' })
       }}
+      onSeeAllBudgets={() => {
+        void navigate({ to: '/budgets' })
+      }}
+      onSeeAllGoals={() => {
+        void navigate({ to: '/goals' })
+      }}
     />
   )
 }

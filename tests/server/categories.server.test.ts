@@ -33,6 +33,11 @@ import {
   cancelRule,
   createRule,
 } from '../../src/features/recurring/server/service'
+import {
+  removeBudget,
+  setBudget,
+} from '../../src/features/budgets/server/service'
+import { createTransaction } from '../../src/features/transactions/server/service'
 import { AppError } from '../../src/lib/errors'
 import {
   archiveCategory,
@@ -959,10 +964,10 @@ describe('archive, unarchive and delete', () => {
     },
   )
 
-  // Budgets land in Phase 6; their counts are still simulated here.
-  // Recurring rules are REAL since Phase 4 (task 4.4) — see the
-  // 'AC2.4 recurring rule guard' describe below, which drives the guard
-  // through actual rules instead of a repo spy.
+  // The budgets counts are REAL since Phase 6 (task 6.1) — the end-to-end
+  // AC2.4/AC2.5 budget guard lives in the 'AC2.4 budget guard' describe
+  // below, which drives the guard through actual budgets. The spy table
+  // here pins the delete-message formatting for the transactions branch.
   const zeroCounts = {
     transactions: 0,
     budgets: 0,
@@ -975,7 +980,6 @@ describe('archive, unarchive and delete', () => {
       counts: { transactions: 3 },
       message: '3 transaction(s) (including trash)',
     },
-    { label: 'budgets', counts: { budgets: 1 }, message: '1 budget(s)' },
   ])(
     'delete is blocked by $label without removing the row',
     async ({ counts, message }) => {
@@ -996,57 +1000,87 @@ describe('archive, unarchive and delete', () => {
       }
     },
   )
+})
 
-  test.each([
-    {
-      label: 'active budgets',
-      counts: { budgets: 1, activeBudgets: 1 },
-      message: '1 active budget(s)',
-    },
-  ])(
-    'archive is blocked by $label without changing the row',
-    async ({ counts, message }) => {
-      const own = await addCategory(scopeA, 'Referenced')
-      const spy = vi
-        .spyOn(categoryRepo, 'countReferences')
-        .mockResolvedValueOnce({
-          ...zeroCounts,
-          ...counts,
-        })
-      try {
-        const error = await appErrorOf(
-          archiveCategory(scopeA, { id: own.id }, EDITED_AT),
-        )
-        expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
-        expect(error.message).toContain(message)
-        expect(await allCategories(scopeA)).toEqual([own])
-      } finally {
-        spy.mockRestore()
-      }
-    },
-  )
+describe('AC2.4 budget guard (Phase 6, tasks 6.1 + 6.5)', () => {
+  /** A real monthly budget on `categoryId` via the budgets service. */
+  function setBudgetOn(
+    scope: Scope,
+    categoryId: string,
+    input: Record<string, unknown> = {},
+  ) {
+    return setBudget(scope, { categoryId, amount: '5000', ...input }, NOW)
+  }
 
-  test('historical transactions and inactive budgets do not block archive', async () => {
+  test('delete of a budgeted category is refused with the budget count', async () => {
+    const own = await addCategory(scopeA, 'Budgeted')
+    await setBudgetOn(scopeA, own.id)
+    const error = await appErrorOf(deleteCategory(scopeA, { id: own.id }))
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+    expect(error.message).toContain('1 budget(s)')
+    // The row survives (delete only works for unreferenced rows, AC2.5).
+    expect(await allCategories(scopeA)).toEqual([own])
+  })
+
+  test('archive of a category with an active budget is refused (AC2.4)', async () => {
+    const own = await addCategory(scopeA, 'Budgeted')
+    await setBudgetOn(scopeA, own.id)
+    const error = await appErrorOf(archiveCategory(scopeA, { id: own.id }, EDITED_AT))
+    expect(error).toMatchObject({ code: 'CONFLICT', status: 409 })
+    expect(error.message).toContain('1 active budget(s)')
+    expect(await allCategories(scopeA)).toEqual([own])
+  })
+
+  test('a future-month budget also blocks archiving (planning ahead)', async () => {
+    const own = await addCategory(scopeA, 'Planned')
+    await setBudgetOn(scopeA, own.id, { month: '2026-07' })
+    const error = await appErrorOf(archiveCategory(scopeA, { id: own.id }, EDITED_AT))
+    expect(error.message).toContain('1 active budget(s)')
+  })
+
+  test('a REMOVED budget no longer blocks archive but still blocks delete', async () => {
+    const own = await addCategory(scopeA, 'Removed budget')
+    await setBudgetOn(scopeA, own.id)
+    await removeBudget(scopeA, { categoryId: own.id }, NOW)
+    // AC2.4: archiving proceeds — the budget no longer applies.
+    const archived = await archiveCategory(scopeA, { id: own.id }, EDITED_AT)
+    expect(archived.isArchived).toBe(true)
+    // AC2.5: the soft-removed budget ROW still references the category, so
+    // the delete guard reports it exactly like the FK would.
+    const error = await appErrorOf(deleteCategory(scopeA, { id: own.id }))
+    expect(error.message).toContain('1 budget(s)')
+  })
+
+  test('historical transactions and a removed budget do not block archive', async () => {
     const own = await addCategory(scopeA, 'Historical')
-    const spy = vi
-      .spyOn(categoryRepo, 'countReferences')
-      .mockResolvedValueOnce({
-        ...zeroCounts,
-        transactions: 3,
-        budgets: 1,
-      })
-    try {
-      const archived = await archiveCategory(scopeA, { id: own.id }, EDITED_AT)
-      expect(archived).toEqual({
-        ...own,
-        isArchived: true,
-        updatedAt: EDITED_AT.toISOString(),
-      })
-      expect(await listCategories(scopeA, {})).toEqual([])
-      expect(await allCategories(scopeA)).toEqual([archived])
-    } finally {
-      spy.mockRestore()
-    }
+    await createTransaction(
+      scopeA,
+      { kind: 'expense', amount: '100', date: '2026-06-02', categoryId: own.id },
+      NOW,
+    )
+    await setBudgetOn(scopeA, own.id)
+    await removeBudget(scopeA, { categoryId: own.id }, NOW)
+    const archived = await archiveCategory(scopeA, { id: own.id }, EDITED_AT)
+    expect(archived.isArchived).toBe(true)
+    expect(await listCategories(scopeA, {})).toEqual([])
+    expect(await allCategories(scopeA)).toEqual([archived])
+  })
+
+  test('another user’s budget does not count against this category', async () => {
+    const own = await addCategory(scopeA, 'Only mine')
+    // User B budgets THEIR OWN category — none of it may count for A's
+    // delete guard (counts are scoped by ownedFilter like everything else).
+    const theirs = await addCategory(scopeB, 'Theirs')
+    await setBudgetOn(scopeB, theirs.id)
+    // A's category has no budgets of its own → the delete succeeds.
+    expect(await deleteCategory(scopeA, { id: own.id })).toEqual({ id: own.id })
+  })
+
+  test('a budgeted category of another user is NOT_FOUND for delete (no leak)', async () => {
+    const own = await addCategory(scopeA, 'Mine')
+    await setBudgetOn(scopeA, own.id)
+    const error = await appErrorOf(deleteCategory(scopeB, { id: own.id }))
+    expect(error.code).toBe('NOT_FOUND')
   })
 })
 

@@ -1,0 +1,124 @@
+/**
+ * Pure DTO assembly for the budgets month view (task 6.1, AC8.2/AC8.5/
+ * AC8.6). The SQL layer hands over ALREADY-AGGREGATED rows (spent summed
+ * by PostgreSQL with `SUM(amount_minor)::bigint` — ADR-0005); this module
+ * pairs each effective budget row with its spend, derives the status via
+ * status.ts and classifies the unbudgeted categories. No SQL, no framework
+ * — every function here is unit-testable without a database.
+ *
+ * AC8.6: archived categories never appear here (the SQL layer filters them
+ * out on both lists); an archived BUDGET row is likewise never effective.
+ */
+import { sumMinor } from '../../lib/money'
+import type {
+  BudgetMonth,
+  BudgetProgress,
+  UnbudgetedCategory,
+} from './schema'
+import { budgetStatus } from './status'
+
+/** One effective budget row joined with its category's display snapshot. */
+export interface BudgetRowLike {
+  id: string
+  categoryId: string
+  currency: string
+  amountMinor: number
+  effectiveFrom: string
+  categoryName: string
+  categoryColor: string
+  categoryIcon: string
+}
+
+/** One (category, currency) expense total for the month, with the joined
+ * category display snapshot (the SQL layer left-joins categories). */
+export interface SpentRowLike {
+  categoryId: string
+  categoryName: string
+  categoryColor: string
+  categoryIcon: string
+  currency: string
+  total: number
+}
+
+/**
+ * The month view: budgeted categories with spent/remaining/status (AC8.2)
+ * plus the unbudgeted list (AC8.5 — expense categories with spend but no
+ * ACTIVE budget for this month; a removed budget's category reappears
+ * here). Spent is matched per (category, currency) — a budget only ever
+ * sees spend in its own currency; nothing is ever summed across currencies
+ * (ADR-0005). Both lists are sorted by spend (worst first), name, id, so
+ * the page renders stably.
+ */
+export function buildBudgetMonth(
+  month: string,
+  budgetRows: BudgetRowLike[],
+  spentRows: SpentRowLike[],
+): BudgetMonth {
+  const spentByKey = new Map(
+    spentRows.map((row) => [`${row.categoryId}|${row.currency}`, row.total]),
+  )
+  const budgets = budgetRows
+    .map((row): BudgetProgress => {
+      const spent = spentByKey.get(`${row.categoryId}|${row.currency}`) ?? 0
+      return {
+        id: row.id,
+        categoryId: row.categoryId,
+        categoryName: row.categoryName,
+        categoryColor: row.categoryColor,
+        categoryIcon: row.categoryIcon,
+        currency: row.currency,
+        budgetMinor: row.amountMinor,
+        spentMinor: spent,
+        remainingMinor: sumMinor(row.amountMinor, -spent),
+        status: budgetStatus(spent, row.amountMinor),
+        effectiveFrom: row.effectiveFrom,
+      }
+    })
+    .sort(
+      (a, b) =>
+        // Most-urgent first: over budgets, then warnings, then ok; within a
+        // state, the highest spend ratio (spent/budget) leads.
+        compareStatus(a.status, b.status) ||
+        compareRatioDesc(a, b) ||
+        a.categoryName.localeCompare(b.categoryName) ||
+        (a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0),
+    )
+
+  const budgetedCategories = new Set(budgetRows.map((row) => row.categoryId))
+  const unbudgeted = spentRows
+    .filter((row) => !budgetedCategories.has(row.categoryId))
+    .map((row): UnbudgetedCategory => ({
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      categoryColor: row.categoryColor,
+      categoryIcon: row.categoryIcon,
+      currency: row.currency,
+      spentMinor: row.total,
+    }))
+    .sort(
+      (a, b) =>
+        // Biggest unbudgeted spend first — the one-click set list leads
+        // with the category the user most needs to budget.
+        b.spentMinor - a.spentMinor ||
+        a.categoryName.localeCompare(b.categoryName) ||
+        (a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0),
+    )
+  return { month, budgets, unbudgeted }
+}
+
+function compareStatus(a: BudgetProgress['status'], b: BudgetProgress['status']): number {
+  const rank = { over: 0, warning: 1, ok: 2 } as const
+  return rank[a] - rank[b]
+}
+
+function compareRatioDesc(a: BudgetProgress, b: BudgetProgress): number {
+  // Cross-multiplied ratio compare (spent/budget), exact at every legal
+  // magnitude: both operands are safe integers ≤ 9e15, so the products can
+  // reach ~8e31 — far past 2^53 — and float math could flip ties at crore
+  // scales. BigInt is used ONLY inside this comparator and never stored or
+  // serialised: amounts themselves remain plain numbers (ADR-0005).
+  const order =
+    BigInt(a.spentMinor) * BigInt(b.budgetMinor) -
+    BigInt(b.spentMinor) * BigInt(a.budgetMinor)
+  return order === 0n ? 0 : order > 0n ? -1 : 1
+}

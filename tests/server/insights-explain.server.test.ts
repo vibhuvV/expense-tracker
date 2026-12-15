@@ -1,7 +1,9 @@
 /**
  * Task 5.5, second half: run the insights read models against a fixture of
- * meaningful size and record EXPLAIN (ANALYZE, BUFFERS) for the five main
- * aggregate statements of src/features/insights/server/queries.ts.
+ * meaningful size and record EXPLAIN (ANALYZE, BUFFERS) for the aggregate
+ * statements of src/features/insights/server/queries.ts (five since Phase 5;
+ * Phase 6's AC8.4 wiring adds the budgets feature's per-category spend
+ * aggregate to monthInsights — six in total, per `FROM "transactions"`).
  *
  * The fixture: 10 users × 24 months × (8 expense categories × 3 rows + 1
  * income row) ≈ 6,300 transactions, formulaic paise amounts, ~8 % of them
@@ -363,11 +365,14 @@ describe('insights read models at scale (≈6,300 transactions)', () => {
   })
 })
 
-describe('EXPLAIN of the five read-model statements', () => {
+describe('EXPLAIN of the six read-model statements', () => {
   test('each statement is served by transactions_user_date_idx in < 500 ms', async () => {
-    // Both views run the SAME five statements — dedupe by SQL text.
+    // dashboardMonth and monthInsights run the SAME five aggregate
+    // statements; Phase 6 (AC8.4) adds the budgets feature's per-category
+    // spend aggregate for the month (its budget-row query reads FROM
+    // "budgets" and is not captured here). Dedupe by SQL text → six.
     const distinct = [...new Map(captured.map((s) => [s.text, s])).values()]
-    expect(distinct).toHaveLength(5)
+    expect(distinct).toHaveLength(6)
 
     const summaries: string[] = []
     for (const [i, statement] of distinct.entries()) {

@@ -1,40 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { linkFrom, readMail } from './mail'
 import { signIn } from './sign-in'
-
-/**
- * Submits the sign-up form, honouring the shared per-IP rate-limit bucket
- * all parallel spec files share (see sign-in.ts): a 429 is an expected
- * outcome, not a failure — wait out the reported window and retry.
- */
-async function submitSignUp(page: Page) {
-  const submit = async () => {
-    const [response] = await Promise.all([
-      page.waitForResponse(
-        (candidate) =>
-          new URL(candidate.url()).pathname === '/api/auth/sign-up/email' &&
-          candidate.request().method() === 'POST',
-      ),
-      page.getByRole('button', { name: 'Create account' }).click(),
-    ])
-    return response
-  }
-  let response = await submit()
-  for (let attempt = 1; response.status() === 429; attempt += 1) {
-    if (attempt >= 5) {
-      throw new Error('Sign-up stayed rate-limited after 5 attempts.')
-    }
-    const seconds = Number(response.headers()['x-retry-after'])
-    if (!Number.isFinite(seconds) || seconds < 0) {
-      await delay(10_250) // The general bucket window is 10 seconds.
-    } else {
-      await delay((seconds + 0.25) * 1000)
-    }
-    response = await submit()
-  }
-}
+import { submitSignUp } from './sign-up'
 
 /**
  * End-to-end #1 (task 1.8): the full AC1 journey — sign up → open the
@@ -107,7 +76,34 @@ test.describe('authentication journey', () => {
     // 6. Request a reset — the generic confirmation must appear (AC1.6).
     await page.goto('/forgot-password')
     await page.getByLabel('Email').fill(email)
-    await page.getByRole('button', { name: 'Send reset link' }).click()
+    // The specs run in parallel against one origin and share the auth
+    // rate-limit bucket, so a 429 is an expected outcome: wait out the
+    // window and retry, exactly like the sign-up and sign-in helpers.
+    const requestReset = async () => {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (candidate) =>
+            new URL(candidate.url()).pathname ===
+              '/api/auth/request-password-reset' &&
+            candidate.request().method() === 'POST',
+        ),
+        page.getByRole('button', { name: 'Send reset link' }).click(),
+      ])
+      return response
+    }
+    let resetResponse = await requestReset()
+    for (let attempt = 1; resetResponse.status() === 429; attempt += 1) {
+      if (attempt >= 5) {
+        throw new Error('Reset link stayed rate-limited after 5 attempts.')
+      }
+      const seconds = Number(resetResponse.headers()['x-retry-after'])
+      if (!Number.isFinite(seconds) || seconds < 0) {
+        await delay(10_250)
+      } else {
+        await delay((seconds + 0.25) * 1000)
+      }
+      resetResponse = await requestReset()
+    }
     await expect(
       page.getByText(
         'If that address has an account, a reset link is on its way.',

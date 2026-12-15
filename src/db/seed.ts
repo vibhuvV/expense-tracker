@@ -2,12 +2,13 @@
  * Demo-data seeder (task 3.4) — a DEV-ONLY tool, run as `pnpm db:seed`.
  *
  * Generates ~400 convincing transactions (six calendar months ending with
- * the current month) plus tags for ONE existing dev user, identified by
- * `--email=<address>`. The user must already exist — sign up once through
- * the app first: the seed never INSERTs into `users`, so Better Auth's
- * adapter stays the only writer of auth rows and a hand-made row cannot
- * bypass it. The user's default categories (18 seeds from sign-up) are
- * reused; missing ones abort the run with a clear message.
+ * the current month) plus tags, monthly budgets and savings goals for ONE
+ * existing dev user, identified by `--email=<address>`. The user must
+ * already exist — sign up once through the app first: the seed never INSERTs
+ * into `users`, so Better Auth's adapter stays the only writer of auth rows
+ * and a hand-made row cannot bypass it. The user's default categories (18
+ * seeds from sign-up) are reused; missing ones abort the run with a clear
+ * message.
  *
  * Money (ADR-0005): the generator produces integer paise directly (integer
  * arithmetic only, no floats, no JS bigint); summaries format through
@@ -24,10 +25,23 @@
  * the repo; the create-revision diff replicates the service's snapshot
  * shape (AC3.5 / ADR-0015) so history reads uniformly.
  *
+ * Budgets and goals (Phase 6, task 6.5 demo data) go through the SERVICES
+ * instead — setBudget/createGoal/addGoalEntry/achieveGoal — so
+ * effective_from, revision rows, entry signing and the terminal achieved
+ * state behave exactly as production. Budget amounts derive from the
+ * seeded CURRENT month-to-date spend by integer math, so the OK / Warning
+ * / Over states are deterministic, not random: the biggest category sits at
+ * exactly 100 % (Over), the runner-up at ≥ 80 % (Warning; exactly 80 % when
+ * the spend divides by 4), the next two at 50 % and ~33 % (OK). Goals: one
+ * steadily funded with a far-out target (plus one withdrawal to demo
+ * signed entries), one visibly behind with a meaningful required monthly
+ * saving, one fully funded and ACHIEVED (terminal).
+ *
  * Guards: refuses under NODE_ENV=production; refuses to overwrite a user
- * with >20 transactions unless --force is passed. --force deletes ONLY this
- * user's transaction and transaction_tags rows (ownership-scoped); tags,
- * categories and the append-only revision history are kept.
+ * with >20 transactions unless --force is passed. --force deletes ONLY
+ * this user's transaction, transaction_tag, budget, goal and goal-entry
+ * rows (ownership-scoped); tags, categories and the append-only revision
+ * history are kept.
  *
  * Deterministic: a fixed PRNG seed means re-running a month window produces
  * the same data, so --force re-seeds are comparable.
@@ -37,6 +51,14 @@
 import { count, eq } from 'drizzle-orm'
 
 import { listCategories } from '../features/categories/server/service.ts'
+import { setBudget } from '../features/budgets/server/service.ts'
+import { budgetStatus } from '../features/budgets/status.ts'
+import {
+  achieveGoal,
+  addGoalEntry,
+  createGoal,
+  withdrawGoalEntry,
+} from '../features/goals/server/service.ts'
 import { TRANSACTION_ENTITY } from '../features/transactions/server/service.ts'
 import * as txnRepo from '../features/transactions/server/repo.ts'
 import type {
@@ -55,7 +77,15 @@ import {
 import { MAX_AMOUNT_MINOR, formatMoney } from '../lib/money.ts'
 import { db, pool } from './client.ts'
 import { ownedFilter, type Scope } from './owned.ts'
-import { tags, transactionTags, transactions, users } from './schema/index.ts'
+import {
+  budgets,
+  goalEntries,
+  savingsGoals,
+  tags,
+  transactionTags,
+  transactions,
+  users,
+} from './schema/index.ts'
 
 /** Iteration 1 is single-currency (INR) — same default as the service. */
 const DEFAULT_CURRENCY = 'INR'
@@ -98,7 +128,8 @@ function usage(): never {
   console.error(
     'Usage: pnpm db:seed --email=<address> [--force]\n' +
       '  --email   dev account to seed (must exist — sign up via the app first)\n' +
-      "  --force   replace this user's existing transactions (only if >20 rows)",
+      "  --force   replace this user's existing transactions, budgets and goals " +
+      '(only if >20 transaction rows)',
   )
   process.exit(1)
 }
@@ -595,7 +626,12 @@ function createRevisionDiff(
 }
 
 async function countRows(
-  table: typeof transactions | typeof tags,
+  table:
+    | typeof transactions
+    | typeof tags
+    | typeof budgets
+    | typeof goalEntries
+    | typeof savingsGoals,
   scope: Scope,
 ): Promise<number> {
   const rows = await db
@@ -603,6 +639,268 @@ async function countRows(
     .from(table)
     .where(ownedFilter(table, scope))
   return rows[0]?.n ?? 0
+}
+
+// ---------------------------------------------------------------------------
+// Budgets + goals (Phase 6 demo data) — written through the SERVICES so
+// effective_from, revisions, entry signing and the terminal achieved state
+// behave exactly as production. Amounts are integer-paise math on the
+// seeded month-to-date spend: the states are deterministic, never random.
+// ---------------------------------------------------------------------------
+
+/** Paise → the raw decimal string the services' Zod schemas parse. */
+function amountString(minor: number): string {
+  if (!Number.isSafeInteger(minor) || minor <= 0) {
+    throw new Error(`seed bug: invalid budget/goal amount ${String(minor)}`)
+  }
+  return `${Math.trunc(minor / 100)}.${String(minor % 100).padStart(2, '0')}`
+}
+
+/** The STATUS WORD the budgets page shows, for the run summary. */
+function statusWord(status: 'ok' | 'warning' | 'over'): string {
+  return status === 'over' ? 'Over' : status === 'warning' ? 'Warning' : 'OK'
+}
+
+/** Current month-to-date EXPENSE spend per category name, from the drafts. */
+function monthSpendByCategory(
+  drafts: Draft[],
+  month: string,
+): Map<string, number> {
+  const spend = new Map<string, number>()
+  for (const draft of drafts) {
+    if (draft.kind !== 'expense' || !draft.date.startsWith(month)) continue
+    spend.set(
+      draft.categoryName,
+      (spend.get(draft.categoryName) ?? 0) + draft.amountMinor,
+    )
+  }
+  return spend
+}
+
+type BudgetSlot = 'over' | 'warning' | 'ok' | 'savings'
+
+/**
+ * The budget amount for one demo state, from that category's month-to-date
+ * spend (integer paise only):
+ * - over:     budget = spent      → exactly 100 % (Over — the AC8.2 check)
+ * - warning:  budget = spent + ⌊spent/4⌋ → spent ≥ 80 % of it (Warning;
+ *             exactly 80 % whenever the spend divides by 4)
+ * - ok:       budget = spent × 2  → 50 %
+ * - savings:  budget = spent × 3  → ~33 %
+ */
+function budgetAmount(slot: BudgetSlot, spentMinor: number): number {
+  const amount =
+    slot === 'over'
+      ? spentMinor
+      : slot === 'warning'
+        ? spentMinor + Math.floor(spentMinor / 4)
+        : slot === 'ok'
+          ? spentMinor * 2
+          : spentMinor * 3
+  if (!Number.isSafeInteger(amount) || amount > MAX_AMOUNT_MINOR) {
+    throw new Error(`seed bug: budget amount left the safe range`)
+  }
+  return amount
+}
+
+interface SeededBudget {
+  name: string
+  statusWord: string
+  budgetMinor: number
+  spentMinor: number
+}
+
+/**
+ * Budgets for the biggest expense categories of the CURRENT month (set via
+ * setBudget, so the row carries effective_from = this month's first day and
+ * a create revision). Categories without month-to-date spend are skipped —
+ * early-month runs may then produce fewer than four budgets (logged).
+ * `byKindAndName` is the seeded categories' `kind:name` → id map.
+ */
+async function seedBudgets(
+  scope: Scope,
+  byKindAndName: Map<string, string>,
+  drafts: Draft[],
+  currentMonth: string,
+  now: Date,
+): Promise<SeededBudget[]> {
+  const slots: BudgetSlot[] = ['over', 'warning', 'ok', 'savings']
+  const ranked = [...monthSpendByCategory(drafts, currentMonth).entries()]
+    .filter(
+      ([name, minor]) =>
+        minor > 0 && byKindAndName.has(`expense:${name.toLowerCase()}`),
+    )
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, slots.length)
+  if (ranked.length === 0) {
+    throw new AppError(
+      'VALIDATION',
+      'No expense category has any spend in the current month yet — budgets need month-to-date spend to derive their demo amounts. Re-run a few days into the month.',
+    )
+  }
+  if (ranked.length < 3) {
+    console.log(
+      `  note: only ${ranked.length} expense categories have month-to-date spend — seeding that many budgets (states may be incomplete).`,
+    )
+  }
+  const seeded: SeededBudget[] = []
+  for (const [index, [name, spentMinor]] of ranked.entries()) {
+    const slot = slots[index]
+    if (slot === undefined) continue
+    const budgetMinor = budgetAmount(slot, spentMinor)
+    await setBudget(
+      scope,
+      {
+        categoryId: byKindAndName.get(`expense:${name.toLowerCase()}`)!,
+        amount: amountString(budgetMinor),
+        month: currentMonth,
+      },
+      now,
+    )
+    seeded.push({
+      name,
+      budgetMinor,
+      spentMinor,
+      statusWord: statusWord(budgetStatus(spentMinor, budgetMinor)),
+    })
+  }
+  return seeded
+}
+
+interface GoalEntryPlan {
+  /** Months back from the current month (0 = this one). */
+  monthsBack: number
+  day: number
+  kind: 'add' | 'withdraw'
+  amountMinor: number
+  note: string
+}
+
+interface GoalPlan {
+  name: string
+  targetMinor: number
+  targetDate: string
+  entries: GoalEntryPlan[]
+  achieve: boolean
+}
+
+/**
+ * Fixed goal plans for the seeded user (AC11.1–AC11.3): entries are plain
+ * dated amounts — they NEVER create transactions, so they may span the same
+ * six months without touching the ledger. Dates that would fall after
+ * today are skipped (no future-dated demo data).
+ */
+function goalPlans(currentMonth: string): GoalPlan[] {
+  const monthAt = (monthsBack: number): string =>
+    `${addMonths(`${currentMonth}-01`, -monthsBack).slice(0, 7)}-01`
+  return [
+    {
+      // Steady saver: small monthly top-ups far from the deadline — on track.
+      name: 'Emergency fund',
+      targetMinor: rupees(240_000),
+      targetDate: monthAt(-18),
+      entries: [
+        ...[5, 4, 3, 2, 1, 0].map(
+          (monthsBack): GoalEntryPlan => ({
+            monthsBack,
+            day: 10,
+            kind: 'add',
+            amountMinor: rupees(5_000),
+            note: 'Monthly top-up',
+          }),
+        ),
+        {
+          monthsBack: 2,
+          day: 22,
+          kind: 'withdraw',
+          amountMinor: rupees(2_500),
+          note: 'Dipped in for a car repair',
+        },
+      ],
+      achieve: false,
+    },
+    {
+      // Behind: a big target four months out with a lumpier history — the
+      // required monthly saving is meaningful (₹1,62,500/month at seed time).
+      name: 'Car down payment',
+      targetMinor: rupees(800_000),
+      targetDate: monthAt(-4),
+      entries: [
+        { monthsBack: 4, day: 12, kind: 'add', amountMinor: rupees(60_000), note: 'Initial lump sum' },
+        { monthsBack: 3, day: 10, kind: 'add', amountMinor: rupees(45_000), note: 'Monthly saving' },
+        { monthsBack: 2, day: 10, kind: 'add', amountMinor: rupees(30_000), note: 'Monthly saving' },
+        { monthsBack: 1, day: 10, kind: 'add', amountMinor: rupees(15_000), note: 'Monthly saving' },
+      ],
+      achieve: false,
+    },
+    {
+      // Done: fully funded and marked achieved (terminal state). The target
+      // date is the current month's last day — reached ahead of deadline.
+      name: 'Goa trip',
+      targetMinor: rupees(40_000),
+      targetDate: addDays(monthAt(-1), -1),
+      entries: [
+        { monthsBack: 5, day: 15, kind: 'add', amountMinor: rupees(25_000), note: 'Flights booked' },
+        { monthsBack: 2, day: 15, kind: 'add', amountMinor: rupees(15_000), note: 'Final top-up' },
+      ],
+      achieve: true,
+    },
+  ]
+}
+
+/**
+ * Writes the demo goals (create → dated entries → optional terminal
+ * achieve) through the goals service, so revisions, entry signing and the
+ * status lifecycle match production exactly.
+ */
+async function seedGoals(
+  scope: Scope,
+  currentMonth: string,
+  today: string,
+  now: Date,
+): Promise<{
+  goals: Array<{ name: string; achieved: boolean }>
+  entries: number
+}> {
+  let entryCount = 0
+  const created: Array<{ name: string; achieved: boolean }> = []
+  const plans = goalPlans(currentMonth)
+  for (const plan of plans) {
+    const goal = await createGoal(
+      scope,
+      {
+        name: plan.name,
+        target: amountString(plan.targetMinor),
+        targetDate: plan.targetDate,
+      },
+      now,
+    )
+    let goalEntryIndex = 0
+    for (const entry of plan.entries) {
+      const date = `${addMonths(`${currentMonth}-01`, -entry.monthsBack).slice(0, 7)}-${String(entry.day).padStart(2, '0')}`
+      if (date > today) continue // month-to-date only — never future-dated
+      const input = {
+        goalId: goal.id,
+        amount: amountString(entry.amountMinor),
+        date,
+        note: entry.note,
+      }
+      goalEntryIndex += 1
+      const updated =
+        entry.kind === 'add'
+          ? await addGoalEntry(scope, input, now)
+          : await withdrawGoalEntry(scope, input, now)
+      if (updated.entryCount !== goalEntryIndex) {
+        throw new Error('seed bug: goal entry did not register')
+      }
+    }
+    entryCount += goalEntryIndex
+    if (plan.achieve) {
+      await achieveGoal(scope, { id: goal.id }, now)
+    }
+    created.push({ name: plan.name, achieved: plan.achieve })
+  }
+  return { goals: created, entries: entryCount }
 }
 
 async function main(): Promise<void> {
@@ -641,10 +939,32 @@ async function main(): Promise<void> {
         .delete(transactions)
         .where(ownedFilter(transactions, scope))
         .returning({ id: transactions.id })
-      return { links: links.length, rows: rows.length }
+      // Phase 6 demo data is replaced too: entries first (RESTRICT FK),
+      // then goals, then budgets. Revision history stays (append-only).
+      const goneEntries = await tx
+        .delete(goalEntries)
+        .where(ownedFilter(goalEntries, scope))
+        .returning({ id: goalEntries.id })
+      const goneGoals = await tx
+        .delete(savingsGoals)
+        .where(ownedFilter(savingsGoals, scope))
+        .returning({ id: savingsGoals.id })
+      const goneBudgets = await tx
+        .delete(budgets)
+        .where(ownedFilter(budgets, scope))
+        .returning({ id: budgets.id })
+      return {
+        links: links.length,
+        rows: rows.length,
+        budgets: goneBudgets.length,
+        goals: goneGoals.length,
+        entries: goneEntries.length,
+      }
     })
     console.log(
-      `--force: removed ${deleted.rows} transactions and ${deleted.links} tag links for this user only (tags, categories and revision history kept).`,
+      `--force: removed ${deleted.rows} transactions, ${deleted.links} tag links, ` +
+        `${deleted.budgets} budgets, ${deleted.goals} goals and ${deleted.entries} goal entries ` +
+        `for this user only (tags, categories and revision history kept).`,
     )
   }
 
@@ -755,6 +1075,46 @@ async function main(): Promise<void> {
   const tagsAfter = await countRows(tags, scope)
   const durationMs = Date.now() - startedAt
 
+  // Budgets and goals (Phase 6 demo data). Without --force an existing set
+  // is never duplicated — budgets upsert, goals have no natural key.
+  const currentMonth = months[months.length - 1]!
+  const existingBudgets = await countRows(budgets, scope)
+  const existingGoals = await countRows(savingsGoals, scope)
+  let budgetSummary: string
+  let goalSummary: string
+  if (!force && (existingBudgets > 0 || existingGoals > 0)) {
+    budgetSummary =
+      `skipped — this user already has ${existingBudgets} budget(s); ` +
+      're-run with --force to replace'
+    goalSummary =
+      `skipped — this user already has ${existingGoals} goal(s); ` +
+      're-run with --force to replace'
+  } else {
+    const seededBudgets = await seedBudgets(
+      scope,
+      byKindAndName,
+      drafts,
+      currentMonth,
+      now,
+    )
+    const seededGoals = await seedGoals(scope, currentMonth, today, now)
+    budgetSummary =
+      `${seededBudgets.length} created for ${currentMonth} — ` +
+      seededBudgets
+        .map(
+          (budget) =>
+            `${budget.name} ${budget.statusWord} ` +
+            `(${formatMoney(budget.budgetMinor, DEFAULT_CURRENCY)} budget vs ` +
+            `${formatMoney(budget.spentMinor, DEFAULT_CURRENCY)} spent)`,
+        )
+        .join(', ')
+    goalSummary =
+      `${seededGoals.goals.length} created ` +
+      `(${seededGoals.goals.filter((goal) => goal.achieved).length} achieved), ` +
+      `${seededGoals.entries} entries — ` +
+      seededGoals.goals.map((goal) => goal.name).join(', ')
+  }
+
   // Compact summary — per-month row counts, per-kind totals, tag stats.
   console.log('db:seed — demo data written')
   for (const stat of perMonth) {
@@ -769,6 +1129,8 @@ async function main(): Promise<void> {
     `  tags: ${tagNamesUsed.size} used, ${tagsAfter - tagsBefore} new this run ` +
       `(${[...tagNamesUsed].sort().join(', ')})`,
   )
+  console.log(`  budgets: ${budgetSummary}`)
+  console.log(`  goals: ${goalSummary}`)
   console.log(`  duration: ${durationMs}ms`)
 }
 
