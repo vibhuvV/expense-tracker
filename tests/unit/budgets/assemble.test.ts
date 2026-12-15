@@ -216,7 +216,7 @@ describe('buildBudgetMonth: extreme-magnitude ratio ordering', () => {
         }),
       ],
     )
-    // Both over (status tie) → the bigger ratio leads.
+    // Both warning (status tie) → the bigger ratio leads.
     expect(view.budgets[0]?.categoryId).toBe('big')
     expect(view.budgets[1]?.categoryId).toBe('small')
   })

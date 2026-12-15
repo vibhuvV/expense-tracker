@@ -1,41 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
-import { setTimeout as delay } from 'node:timers/promises'
+import { expect, test } from '@playwright/test'
 
 import { linkFrom, readMail } from './mail'
 import { signIn } from './sign-in'
-
-/**
- * Submits the sign-up form, honouring the shared per-IP rate-limit bucket
- * all parallel spec files share (see sign-in.ts): a 429 is an expected
- * outcome, not a failure — wait out the reported window and retry.
- */
-async function submitSignUp(page: Page) {
-  const submit = async () => {
-    const [response] = await Promise.all([
-      page.waitForResponse(
-        (candidate) =>
-          new URL(candidate.url()).pathname === '/api/auth/sign-up/email' &&
-          candidate.request().method() === 'POST',
-      ),
-      page.getByRole('button', { name: 'Create account' }).click(),
-    ])
-    return response
-  }
-  let response = await submit()
-  for (let attempt = 1; response.status() === 429; attempt += 1) {
-    if (attempt >= 5) {
-      throw new Error('Sign-up stayed rate-limited after 5 attempts.')
-    }
-    const seconds = Number(response.headers()['x-retry-after'])
-    if (!Number.isFinite(seconds) || seconds < 0) {
-      await delay(10_250) // The general bucket window is 10 seconds.
-    } else {
-      await delay((seconds + 0.25) * 1000)
-    }
-    response = await submit()
-  }
-}
+import { submitSignUp } from './sign-up'
 
 test('categories persist through real browser server-function calls', async ({
   page,
