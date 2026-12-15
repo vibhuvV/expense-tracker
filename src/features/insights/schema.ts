@@ -213,6 +213,21 @@ export const ruleExpenseDto = z.object({
 })
 export type RuleExpense = z.infer<typeof ruleExpenseDto>
 
+/**
+ * One budgeted category's month status (Phase 6, AC8.4 — the budget-warning
+ * rule's input). Spent and budget are the SAME currency (never compared
+ * across currencies, ADR-0005); the rule derives ok/warning/over with the
+ * budgets feature's integer-exact thresholds.
+ */
+export const ruleBudgetDto = z.object({
+  categoryId: z.string(),
+  categoryName: z.string(),
+  currency: z.string().length(3),
+  budgetMinor: safeAmount,
+  spentMinor: safeAmount,
+})
+export type RuleBudget = z.infer<typeof ruleBudgetDto>
+
 /** Income/expense totals for one month, per currency. */
 export const ruleMonthTotalsDto = z.object({
   month: monthInput,
@@ -237,6 +252,8 @@ export const insightsReadModelDto = z.object({
   categoryStats: z.array(ruleCategoryStatsDto),
   /** The month's expense transactions (capped; largest first). */
   monthExpenses: z.array(ruleExpenseDto),
+  /** The month's active budgets with their spend (budget-warning rule). */
+  budgets: z.array(ruleBudgetDto),
 })
 export type InsightsReadModel = z.infer<typeof insightsReadModelDto>
 

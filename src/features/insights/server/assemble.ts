@@ -20,6 +20,7 @@ import type {
   InsightsReadModel,
   MonthDeltas,
   MonthKpis,
+  RuleBudget,
   SavingsRate,
   SeriesMonth,
   SpendingByCategory,
@@ -238,9 +239,14 @@ export function buildSpendingByCategory(
 /**
  * The rules' read model: previous/trailing month labels derived here, so
  * the SQL layer only picks windows and the rules see a complete, pure
- * picture of one month view.
+ * picture of one month view. `budgets` (Phase 6) arrives from the budgets
+ * feature's read seam; the default keeps the function total for tests that
+ * don't exercise the budget rule.
  */
-export function buildReadModel(rows: MonthRows): InsightsReadModel {
+export function buildReadModel(
+  rows: MonthRows,
+  budgets: RuleBudget[] = [],
+): InsightsReadModel {
   const { month } = rows
   const previousMonth = shiftMonth(month, -1)
   const kpis = buildKpis(rows.monthKindRows, month)
@@ -280,6 +286,7 @@ export function buildReadModel(rows: MonthRows): InsightsReadModel {
     })),
     categoryStats: rows.statsRows,
     monthExpenses: rows.expenseRows,
+    budgets,
   }
 }
 

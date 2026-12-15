@@ -34,6 +34,7 @@ function emptyModel(overrides: Partial<InsightsReadModel> = {}): InsightsReadMod
     categoryMonths: [],
     categoryStats: [],
     monthExpenses: [],
+    budgets: [],
     ...overrides,
   }
 }

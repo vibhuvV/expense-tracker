@@ -29,7 +29,8 @@ import { db } from '../../../db/client'
 import { ownedFilter, type Scope } from '../../../db/owned'
 import { monthRange, shiftMonth } from '../../../lib/dates'
 import { categories, transactions } from '../../../db/schema'
-import type { DashboardMonth, MonthInsights } from '../schema'
+import { budgetProgressForMonth } from '../../budgets/server/service'
+import type { DashboardMonth, MonthInsights, RuleBudget } from '../schema'
 import { Z_LOOKBACK_MONTHS } from '../rules/thresholds'
 import {
   buildDashboardMonth,
@@ -221,6 +222,19 @@ export async function monthInsights(
   input: unknown,
 ): Promise<MonthInsights> {
   const { month } = parseMonthInput(input)
-  const rows = await loadMonthRows(scope, month)
-  return { month, cards: runInsightRules(buildReadModel(rows)) }
+  const [rows, budgetRows] = await Promise.all([
+    loadMonthRows(scope, month),
+    // Phase 6 (AC8.4): the month's active budgets come from the budgets
+    // feature's read seam (Architecture §3 — never its repo), in the SAME
+    // month; their spent totals are computed against the same live ledger.
+    budgetProgressForMonth(scope, month),
+  ])
+  const budgets: RuleBudget[] = budgetRows.map((budget) => ({
+    categoryId: budget.categoryId,
+    categoryName: budget.categoryName,
+    currency: budget.currency,
+    budgetMinor: budget.budgetMinor,
+    spentMinor: budget.spentMinor,
+  }))
+  return { month, cards: runInsightRules(buildReadModel(rows, budgets)) }
 }

@@ -8,11 +8,10 @@
  * integer-exact — never a float `>=` against 0.1 or 0.2.
  */
 
-/** Rule identifiers, embedded in card ids (`<rule>:<subject>`). The budget
- * rule joins in Phase 6 and slots into runRules() — the card shape and the
- * runner are its interface. */
+/** Rule identifiers, embedded in card ids (`<rule>:<subject>`). */
 export const RULE_IDS = {
   spike: 'category-spike',
+  budget: 'budget-warning',
   largeTransaction: 'large-transaction',
   fastestGrowing: 'fastest-growing-categories',
   savingsRate: 'savings-rate-drop',
@@ -50,6 +49,20 @@ export const SLOPE_WINDOW_MONTHS = 3
 export const SLOPE_MIN_GROWTH_MINOR_PER_MONTH = 50_000 // ₹500/month
 export const SLOPE_MIN_TOTAL_MINOR = 150_000 // ₹1,500 over the window
 export const SLOPE_TOP_CATEGORIES = 3
+
+/**
+ * Budget warning (AC8.4, wired in Phase 6 task 6.1/6.2): a budgeted
+ * category at ≥ 80 % (warning) or ≥ 100 % (critical/over) of its monthly
+ * budget. The integer-exact legs are OWNED by the budgets feature
+ * (features/budgets/status.ts — the ONE implementation the budgets page and
+ * this rule share) and re-exported here so Architecture §8's "thresholds in
+ * one file" stays true for rule tuning; equality with the documented
+ * values is contract-tested in tests/unit/insights/rules.test.ts.
+ */
+export {
+  BUDGET_WARNING_NUMERATOR,
+  BUDGET_WARNING_DENOMINATOR,
+} from '../../budgets/status'
 
 /**
  * Savings-rate drop (AC7.5): this month's savings rate at least 10

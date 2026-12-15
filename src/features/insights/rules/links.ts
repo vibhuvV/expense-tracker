@@ -10,3 +10,10 @@ export function transactionsLink(month: string, categoryId?: string): string {
   params.set('kind', 'expense')
   return `/transactions?${params.toString()}`
 }
+
+/** The budgets page carries its month in the URL (task 6.2) — budget cards
+ * link straight into the month that triggered them. */
+export function budgetsLink(month: string): string {
+  const params = new URLSearchParams({ month })
+  return `/budgets?${params.toString()}`
+}
