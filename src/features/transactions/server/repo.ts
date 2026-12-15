@@ -30,11 +30,13 @@ import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
 import {
   categories,
   entityRevisions,
+  recurringRules,
   tags,
   transactionTags,
   transactions,
 } from '../../../db/schema'
 import type * as schema from '../../../db/schema'
+import { likeContains } from '../../../lib/like'
 
 export type TransactionRow = typeof transactions.$inferSelect
 export type NewTransaction = Omit<typeof transactions.$inferInsert, 'userId'>
@@ -76,24 +78,26 @@ export interface PageCursor {
 
 export interface ListFilters {
   month?: { start: string; endExclusive: string }
+  /** Inclusive day bounds (Phase 8 from/to); either side may be absent. */
+  dateFrom?: string
+  dateTo?: string
   kind?: TransactionRow['kind']
-  categoryId?: string
+  /**
+   * Union IN-list of category ids (Phase 8 multi-select); the singular
+   * deep-link alias is folded in by the service. Empty/absent = no filter.
+   */
+  categoryIds?: string[]
   tags?: string[]
   q?: string
   /** true = generated only, false = manual only, undefined = both. */
   recurring?: boolean
   /** Trash mode: only deleted rows, newest deletion first. */
   onlyDeleted?: boolean
+  /** Inclusive paise bounds (Phase 8 amount filters); either may be absent. */
+  amountMinMinor?: number
+  amountMaxMinor?: number
   cursor?: PageCursor
   limit: number
-}
-
-/** Escapes LIKE wildcards so `q` is a literal case-insensitive contains. */
-function escapeLikePattern(text: string): string {
-  return text
-    .replaceAll('\\', '\\\\')
-    .replaceAll('%', '\\%')
-    .replaceAll('_', '\\_')
 }
 
 /**
@@ -108,6 +112,72 @@ function cursorCondition(onlyDeleted: boolean, cursor: PageCursor): SQL {
     : sql`(${transactions.date}, ${transactions.id}) < (${cursor.value}, ${cursor.id})`
 }
 
+/**
+ * The live-row filter legs shared by the paginated list and the CSV export
+ * (task 8.2), so the two surfaces can never drift: one place owns the
+ * month/range/kind/category/search/tag/amount/recurring semantics. Ownership
+ * is added by each caller through `ownedFilter`; the live-vs-trash switch
+ * and the cursor stay with the callers.
+ */
+function sharedFilterConditions(
+  filters: ExportFilters,
+): Array<SQL | undefined> {
+  return [
+    filters.month
+      ? and(
+          sql`${transactions.date} >= ${filters.month.start}`,
+          sql`${transactions.date} < ${filters.month.endExclusive}`,
+        )
+      : undefined,
+    // Inclusive [from, to]; a missing side is a one-sided range. Both legs
+    // sit on (user_id, date), so the whole window rides that index.
+    filters.dateFrom
+      ? sql`${transactions.date} >= ${filters.dateFrom}`
+      : undefined,
+    filters.dateTo ? sql`${transactions.date} <= ${filters.dateTo}` : undefined,
+    filters.kind ? eq(transactions.kind, filters.kind) : undefined,
+    filters.categoryIds && filters.categoryIds.length > 0
+      ? inArray(transactions.categoryId, filters.categoryIds)
+      : undefined,
+    filters.q
+      ? // AC12.2/AC12.3: one literal, case-insensitive contains across
+        // notes, the category snapshot name and tag names. NULLs (no note)
+        // fall out of ILIKE harmlessly; tags need the EXISTS probe.
+        sql`(
+        ${transactions.notes} ILIKE ${likeContains(filters.q)}
+        OR ${categories.name} ILIKE ${likeContains(filters.q)}
+        OR EXISTS (
+          SELECT 1 FROM ${transactionTags}
+          JOIN ${tags} ON ${tags.id} = ${transactionTags.tagId}
+          WHERE ${transactionTags.transactionId} = ${transactions.id}
+            AND ${tags.name} ILIKE ${likeContains(filters.q)}
+        )
+      )`
+      : undefined,
+    filters.recurring === true
+      ? isNotNull(transactions.recurringRuleId)
+      : filters.recurring === false
+        ? isNull(transactions.recurringRuleId)
+        : undefined,
+    // Inclusive paise bounds; bigint column vs bound parameter compares exactly.
+    filters.amountMinMinor !== undefined
+      ? sql`${transactions.amountMinor} >= ${filters.amountMinMinor}`
+      : undefined,
+    filters.amountMaxMinor !== undefined
+      ? sql`${transactions.amountMinor} <= ${filters.amountMaxMinor}`
+      : undefined,
+    // AND semantics: every listed tag must be on the transaction.
+    ...(filters.tags ?? []).map(
+      (tag) => sql`EXISTS (
+        SELECT 1 FROM ${transactionTags}
+        JOIN ${tags} ON ${tags.id} = ${transactionTags.tagId}
+        WHERE ${transactionTags.transactionId} = ${transactions.id}
+          AND lower(${tags.name}) = ${tag.toLowerCase()}
+      )`,
+    ),
+  ]
+}
+
 /** The list/trash page: transaction rows with their category snapshot. */
 export async function listRows(
   scope: Scope,
@@ -118,33 +188,7 @@ export async function listRows(
     filters.onlyDeleted
       ? isNotNull(transactions.deletedAt)
       : isNull(transactions.deletedAt),
-    filters.month
-      ? and(
-          sql`${transactions.date} >= ${filters.month.start}`,
-          sql`${transactions.date} < ${filters.month.endExclusive}`,
-        )
-      : undefined,
-    filters.kind ? eq(transactions.kind, filters.kind) : undefined,
-    filters.categoryId
-      ? eq(transactions.categoryId, filters.categoryId)
-      : undefined,
-    filters.q
-      ? sql`${transactions.notes} ILIKE ${`%${escapeLikePattern(filters.q)}%`}`
-      : undefined,
-    filters.recurring === true
-      ? isNotNull(transactions.recurringRuleId)
-      : filters.recurring === false
-        ? isNull(transactions.recurringRuleId)
-        : undefined,
-    // AND semantics: every listed tag must be on the transaction.
-    ...(filters.tags ?? []).map(
-      (tag) => sql`EXISTS (
-        SELECT 1 FROM ${transactionTags}
-        JOIN ${tags} ON ${tags.id} = ${transactionTags.tagId}
-        WHERE ${transactionTags.transactionId} = ${transactions.id}
-          AND lower(${tags.name}) = ${tag.toLowerCase()}
-      )`,
-    ),
+    ...sharedFilterConditions(filters),
     filters.cursor
       ? cursorCondition(filters.onlyDeleted ?? false, filters.cursor)
       : undefined,
@@ -169,6 +213,76 @@ export async function listRows(
         desc(transactions.id),
       )
       .limit(filters.limit)
+  )
+}
+
+/** One exported row: the transaction, its category snapshot and rule name. */
+export interface ExportRow {
+  transaction: TransactionRow
+  /** Non-null in practice: category deletes are RESTRICTed while referenced. */
+  category: { id: string; name: string; color: string; icon: string } | null
+  /** The generating rule's title; null for manual rows (task 8.2, AC13.2). */
+  ruleTitle: string | null
+}
+
+/**
+ * The filter shape of the unpaginated export read: the list's filters minus
+ * the pagination-only fields (cursor, limit) and minus the trash switch —
+ * the export is always live rows only.
+ */
+export type ExportFilters = Omit<
+  ListFilters,
+  'cursor' | 'limit' | 'onlyDeleted'
+>
+
+/**
+ * The CSV export read (task 8.2): EVERY live row matching the filters — no
+ * cursor, no page size — oldest first (date ASC, then id ASC) so the file
+ * is deterministic and reads chronologically. The rule title is joined in
+ * SQL through the composite (rule_id, user_id) ownership join, so a
+ * generated row can name its rule and no other user's rule can ever match.
+ */
+export async function exportRows(
+  scope: Scope,
+  filters: ExportFilters,
+): Promise<ExportRow[]> {
+  return (
+    db
+      .select({
+        transaction: transactions,
+        category: {
+          id: categories.id,
+          name: categories.name,
+          color: categories.color,
+          icon: categories.icon,
+        },
+        ruleTitle: recurringRules.title,
+      })
+      .from(transactions)
+      // Composite ownership joins: (parent_id, user_id) pairs only (ADR-0004).
+      .leftJoin(
+        categories,
+        and(
+          eq(categories.id, transactions.categoryId),
+          eq(categories.userId, transactions.userId),
+        ),
+      )
+      .leftJoin(
+        recurringRules,
+        and(
+          eq(recurringRules.id, transactions.recurringRuleId),
+          eq(recurringRules.userId, transactions.userId),
+        ),
+      )
+      .where(
+        ownedFilter(
+          transactions,
+          scope,
+          isNull(transactions.deletedAt),
+          ...sharedFilterConditions(filters),
+        ),
+      )
+      .orderBy(asc(transactions.date), asc(transactions.id))
   )
 }
 
@@ -245,6 +359,47 @@ export async function deleteById(
     .where(ownedFilter(transactions, scope, eq(transactions.id, id)))
     .returning({ id: transactions.id })
   return row !== undefined
+}
+
+/** Purge-relevant columns of one soft-deleted row (Trash "empty"). */
+export interface DeletedForPurge {
+  id: string
+  /** Generated rows carry the ledger link their purge must clear (ADR-0007). */
+  recurringOccurrenceId: string | null
+}
+
+/**
+ * EVERY soft-deleted transaction in the scope, read INSIDE the caller's
+ * write transaction (emptyTrash, AC14.1). Manual rows carry a null link.
+ */
+export async function listDeletedForPurge(
+  scope: Scope,
+  tx: TransactionWrite,
+): Promise<DeletedForPurge[]> {
+  return tx
+    .select({
+      id: transactions.id,
+      recurringOccurrenceId: transactions.recurringOccurrenceId,
+    })
+    .from(transactions)
+    .where(ownedFilter(transactions, scope, isNotNull(transactions.deletedAt)))
+    .orderBy(asc(transactions.deletedAt), asc(transactions.id))
+}
+
+/**
+ * Hard-deletes EVERY soft-deleted transaction in the scope; tag links die
+ * via ON DELETE CASCADE, revision rows are never cascaded. Returns the
+ * deleted ids so the service's count is what the database actually removed.
+ */
+export async function deleteAllDeleted(
+  scope: Scope,
+  tx: TransactionWrite,
+): Promise<string[]> {
+  const rows = await tx
+    .delete(transactions)
+    .where(ownedFilter(transactions, scope, isNotNull(transactions.deletedAt)))
+    .returning({ id: transactions.id })
+  return rows.map((row) => row.id)
 }
 
 /**

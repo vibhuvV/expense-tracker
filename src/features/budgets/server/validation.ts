@@ -2,6 +2,15 @@ import { z } from 'zod'
 
 import { AppError } from '../../../lib/errors'
 
+/**
+ * Target for the phase-8 history/Trash functions (task 8.5): one budget
+ * ROW id. Input schemas conventionally live in ../schema — this one is
+ * defined here because task 8.5's file set covers server/ only; move it
+ * next to its siblings when schema.ts is next edited.
+ */
+export const budgetIdInput = z.strictObject({ id: z.uuid() })
+export type BudgetIdInput = z.infer<typeof budgetIdInput>
+
 /** Use the same friendly validation errors for RPCs and direct calls. */
 export function unwrapBudgetInput<T>(result: z.ZodSafeParseResult<T>): T {
   if (result.success) return result.data

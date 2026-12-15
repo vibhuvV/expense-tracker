@@ -17,12 +17,10 @@ import { BUDGET_STATUS_STYLES } from './budget-status'
 import { budgetMonthQuery, invalidateBudgets } from '../client/queries'
 import { readBudgetError } from '../client/request-error'
 import { setBudgetInput } from '../schema'
-import type {
-  BudgetProgress,
-  UnbudgetedCategory,
-} from '../schema'
+import type { BudgetProgress, UnbudgetedCategory } from '../schema'
 import { removeBudget, setBudget } from '../server/functions'
 import { BudgetDialog } from './budget-dialog'
+import { BudgetHistoryDialog } from './budget-history-dialog'
 
 interface BudgetsPageProps {
   userId: string
@@ -67,7 +65,10 @@ export function BudgetsPage({
       categoryId: string
       amount: string
       name: string
-    }) => setBudget({ data: { categoryId: input.categoryId, amount: input.amount, month } }),
+    }) =>
+      setBudget({
+        data: { categoryId: input.categoryId, amount: input.amount, month },
+      }),
     onSuccess: async (_dto, variables) => {
       await refresh()
       flash(`Budget saved for ${variables.name}.`)
@@ -109,7 +110,11 @@ export function BudgetsPage({
         description="Monthly limits per category."
         actions={
           <>
-            <MonthNav month={month} currentMonth={currentMonth} onChange={onMonthChange} />
+            <MonthNav
+              month={month}
+              currentMonth={currentMonth}
+              onChange={onMonthChange}
+            />
             {categories.isError ? (
               <button
                 type="button"
@@ -168,22 +173,20 @@ export function BudgetsPage({
         </div>
       )}
 
-      {data &&
-        data.budgets.length === 0 &&
-        data.unbudgeted.length === 0 && (
-          <EmptyState
-            icon={Wallet}
-            title={`No budgets for ${formatMonthHeading(month)}`}
-            body="Set a monthly limit per expense category and this page tracks your spending against it — press Set budget above. Categories with spending but no budget appear here once you record transactions."
-          />
-        )}
+      {data && data.budgets.length === 0 && data.unbudgeted.length === 0 && (
+        <EmptyState
+          icon={Wallet}
+          title={`No budgets for ${formatMonthHeading(month)}`}
+          body="Set a monthly limit per expense category and this page tracks your spending against it — press Set budget above. Categories with spending but no budget appear here once you record transactions."
+        />
+      )}
 
       {data && (data.budgets.length > 0 || data.unbudgeted.length > 0) && (
         <div className="space-y-8">
           {!canModify && (
             <p className="alert text-sm">
-              You are viewing a past month — budgets can only be set or
-              changed from {formatMonthHeading(currentMonth)} onward.
+              You are viewing a past month — budgets can only be set or changed
+              from {formatMonthHeading(currentMonth)} onward.
             </p>
           )}
 
@@ -206,6 +209,7 @@ export function BudgetsPage({
                   <BudgetCard
                     key={budget.id}
                     budget={budget}
+                    userId={userId}
                     canModify={canModify}
                     busy={busy}
                     month={month}
@@ -238,8 +242,8 @@ export function BudgetsPage({
             <section aria-label="Unbudgeted spending">
               <h2 className="text-lg font-semibold">Unbudgeted spending</h2>
               <p className="mt-1 text-sm text-base-content/70">
-                Expense categories with spending but no budget this month —
-                type a monthly limit to set one in a single step.
+                Expense categories with spending but no budget this month — type
+                a monthly limit to set one in a single step.
               </p>
               <ul className="mt-3 space-y-3">
                 {data.unbudgeted.map((category) => (
@@ -249,8 +253,7 @@ export function BudgetsPage({
                     canSet={canModify}
                     pending={
                       saveBudget.isPending &&
-                      saveBudget.variables.categoryId ===
-                        category.categoryId
+                      saveBudget.variables.categoryId === category.categoryId
                     }
                     onSet={async (amount) => {
                       await saveBudget.mutateAsync({
@@ -276,6 +279,7 @@ export function BudgetsPage({
 
 interface BudgetCardProps {
   budget: BudgetProgress
+  userId: string
   canModify: boolean
   busy: boolean
   month: string
@@ -286,6 +290,7 @@ interface BudgetCardProps {
 
 function BudgetCard({
   budget,
+  userId,
   canModify,
   busy,
   month,
@@ -368,6 +373,7 @@ function BudgetCard({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            <BudgetHistoryDialog userId={userId} budget={budget} />
             {canModify && (
               <BudgetDialog
                 budget={budget}
@@ -383,7 +389,7 @@ function BudgetCard({
                   aria-haspopup="dialog"
                   aria-label={`Remove ${budget.categoryName} budget`}
                   aria-disabled={busy}
-                  className="btn btn-ghost btn-sm text-error"
+                  className="btn btn-ghost btn-sm"
                 >
                   Remove
                 </button>
@@ -391,7 +397,6 @@ function BudgetCard({
               title="Remove budget"
               body={`Remove the budget for “${budget.categoryName}”? Past months keep their history; the category can be budgeted again at any time.`}
               confirmLabel="Remove budget"
-              destructive
               onConfirm={onRemove}
             />
           </div>

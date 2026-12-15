@@ -3,6 +3,7 @@ import {
   CalendarDays,
   ChartLine,
   Ellipsis,
+  FlaskConical,
   LayoutDashboard,
   Repeat,
   Settings,
@@ -26,6 +27,7 @@ type NavDestination =
   | '/budgets'
   | '/goals'
   | '/net-worth'
+  | '/simulator'
   | '/settings'
 
 interface NavItem {
@@ -42,6 +44,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: '/budgets', label: 'Budgets', icon: Wallet },
   { to: '/goals', label: 'Goals', icon: Target },
   { to: '/net-worth', label: 'Net worth', icon: ChartLine },
+  { to: '/simulator', label: 'Simulator', icon: FlaskConical },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
@@ -58,6 +61,7 @@ const MOBILE_OVERFLOW: readonly NavItem[] = [
   { to: '/budgets', label: 'Budgets', icon: Wallet },
   { to: '/goals', label: 'Goals', icon: Target },
   { to: '/net-worth', label: 'Net worth', icon: ChartLine },
+  { to: '/simulator', label: 'Simulator', icon: FlaskConical },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 

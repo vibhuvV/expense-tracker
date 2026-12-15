@@ -193,24 +193,102 @@ export const transactionIdInput = z.strictObject({ id: z.uuid() })
 export type TransactionIdInput = z.infer<typeof transactionIdInput>
 
 /**
- * List filters (AC3.8). `month` is the time window (a half-open calendar
- * range); explicit from/to ranges arrive with Phase 8 full search.
- * `tags` is AND semantics — the transaction must carry every listed tag
- * (matched case-insensitively). `q` is a case-insensitive contains on notes
- * with LIKE wildcards escaped. `recurring` filters generated rows (Phase 4
- * fills them; false = manual only).
+ * List filters (AC3.8, AC12.2). Wire contract for the filter bar — task 8.2
+ * (CSV export) must reuse it verbatim so the list and the export never
+ * drift (see ParsedListFilters / parseListFilters):
+ *
+ * - Time window: `month=YYYY-MM` XOR an explicit `from`/`to` range of real
+ *   calendar days — sending both is VALIDATION. Both range bounds are
+ *   INCLUSIVE calendar days; each endpoint may arrive alone as a one-sided
+ *   range ("from X onwards" / "until Y").
+ * - Amount bounds `amountMin`/`amountMax` arrive as RAW rupee strings from
+ *   the URL and are parsed ONCE through parseAmount() into paise — the same
+ *   one-authoritative-parse rule as createTransactionInput (ADR-0005).
+ *   Both bounds are INCLUSIVE (`amount >= min AND amount <= max`); like
+ *   every amount in the app they must be > 0, so "0" is rejected.
+ * - Categories: `categoryId` (singular deep-link alias, unchanged) and
+ *   `categoryIds` (up to 10) fold into ONE SQL IN-list — a union, not an
+ *   intersection, so the alias keeps its exact old meaning when sent alone.
+ * - `tags` is AND semantics — the transaction must carry every listed tag
+ *   (matched case-insensitively).
+ * - `q` is a case-insensitive contains across notes, tag names and the
+ *   category name (AC12.3); the LIKE wildcards `%`, `_` and `\` are literal
+ *   text — escaping lives in lib/like.ts, tested in tests/unit.
+ * - `recurring` filters generated rows (Phase 4 fills them; false = manual
+ *   only). Trash rows are never listed here.
  */
-export const listQuery = z.strictObject({
-  month: monthInput.optional(),
-  kind: transactionKindSchema.optional(),
-  categoryId: z.uuid().optional(),
-  tags: z.array(z.string().trim().min(1).max(30)).max(10).optional(),
-  q: z.string().trim().max(100).optional(),
-  recurring: z.boolean().optional(),
-  cursor: z.string().optional(),
-  pageSize: z.number().int().min(1).max(100).default(50),
-})
-export type ListQuery = z.infer<typeof listQuery>
+export const listQuery = z
+  .strictObject({
+    month: monthInput.optional(),
+    kind: transactionKindSchema.optional(),
+    categoryId: z.uuid().optional(),
+    categoryIds: z
+      .array(z.uuid())
+      .max(10, 'Filter by at most 10 categories.')
+      .optional(),
+    tags: z.array(z.string().trim().min(1).max(30)).max(10).optional(),
+    amountMin: amountInput.optional(),
+    amountMax: amountInput.optional(),
+    from: dateInput.optional(),
+    to: dateInput.optional(),
+    q: z.string().trim().max(100).optional(),
+    recurring: z.boolean().optional(),
+    cursor: z.string().optional(),
+    pageSize: z.number().int().min(1).max(100).default(50),
+  })
+  .superRefine((data, ctx) => {
+    // Competing time windows: a month and an explicit range cannot both
+    // filter one list. The issue lands on `month` (the older param) so the
+    // filter bar can clear it inline.
+    if (
+      data.month !== undefined &&
+      (data.from !== undefined || data.to !== undefined)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['month'],
+        message: 'Filter by a month or a date range — not both.',
+      })
+    }
+    // ISO day strings compare chronologically as plain text (ADR-0006).
+    if (
+      data.from !== undefined &&
+      data.to !== undefined &&
+      data.from > data.to
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['to'],
+        message: 'The end date must be on or after the start date.',
+      })
+    }
+    if (
+      data.amountMin !== undefined &&
+      data.amountMax !== undefined &&
+      data.amountMin > data.amountMax
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['amountMax'],
+        message: 'The maximum amount must be at least the minimum.',
+      })
+    }
+  })
+/**
+ * The RAW wire shape (what the browser sends): amount bounds are still
+ * rupee strings and `pageSize` may be absent. client/queries.ts and the
+ * filter bar route build their URL params against THIS type.
+ */
+export type ListQuery = z.input<typeof listQuery>
+
+/**
+ * The PARSED list filters (z.output): raw rupee strings have become integer
+ * paise, dates are validated ISO days and every cross-field rule has held.
+ * This is the reuse contract for task 8.2 — the CSV route parses URL
+ * filters with the SAME `listQuery` (or the service's `parseListFilters`)
+ * and then reads rows with exactly the list's filter semantics.
+ */
+export type ParsedListFilters = z.output<typeof listQuery>
 
 /** Trash page: newest deletion first, same cursor mechanics. */
 export const trashQuery = z.strictObject({

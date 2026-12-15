@@ -10,9 +10,10 @@
 import { z } from 'zod'
 
 import type { Scope } from '../../../db/owned'
+import { csvDocument } from '../../../lib/csv'
 import { isIsoDate, monthRange } from '../../../lib/dates'
 import { AppError } from '../../../lib/errors'
-import { MAX_AMOUNT_MINOR } from '../../../lib/money'
+import { formatMinorAsDecimal, MAX_AMOUNT_MINOR } from '../../../lib/money'
 import { getCategory } from '../../categories/server/service'
 import { clearTransactionLink } from '../../recurring/server/service'
 import {
@@ -22,7 +23,7 @@ import {
   trashQuery,
   updateTransactionInput,
   type CategorySnapshot,
-  type ListQuery,
+  type ParsedListFilters,
   type RevisionAction,
   type RevisionValue,
   type TransactionDto,
@@ -490,26 +491,56 @@ export async function purgeTransaction(
   })
 }
 
-/** The live list (AC3.2): newest first, cursor-paginated, filters applied. */
+/**
+ * Empty Trash (AC14.1): permanently purges EVERY soft-deleted transaction in
+ * the scope, in ONE write transaction (the per-user advisory lock makes the
+ * read → clear → delete sequence race-free against this user's other
+ * writes). Each row reuses exactly the per-row purge semantics of
+ * purgeTransaction: generated rows clear their ledger link first so the
+ * RESTRICT key cannot fail — the ledger ROW remains, so the occurrence is
+ * never regenerated (ADR-0007) — tag links cascade away with the row and
+ * revision rows outlive the purge. No new revision rows (same as purge);
+ * the existing delete revisions stay as the audit trail. Live rows are
+ * never touched (the soft delete is the safety net), an empty trash is a
+ * success with count 0, and nothing is refused — the confirmation lives in
+ * the UI (AC14.1 allows emptying the whole trash).
+ */
+export async function emptyTrash(scope: Scope): Promise<{ count: number }> {
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const doomed = await repo.listDeletedForPurge(scope, tx)
+    // Same guard as the per-row purge: only generated rows carry a ledger
+    // link, and only its clearing keeps the RESTRICT foreign key satisfied.
+    for (const row of doomed) {
+      if (row.recurringOccurrenceId !== null) {
+        await clearTransactionLink(scope, row.id, tx)
+      }
+    }
+    const purged = await repo.deleteAllDeleted(scope, tx)
+    // The delete's own RETURNING list is the count of truth, not the read.
+    return { count: purged.length }
+  })
+}
+
+/**
+ * The live list (AC3.2): newest first, cursor-paginated, filters applied.
+ * The wire shape is `listQuery` (see ParsedListFilters in schema.ts).
+ */
 export async function listTransactions(
   scope: Scope,
   input: unknown,
 ): Promise<{ items: TransactionDto[]; nextCursor: string | null }> {
-  const query = parseTransactionInput(listQuery, input)
-  return readPage(
-    scope,
-    {
-      cursor: query.cursor,
-      pageSize: query.pageSize,
-      month: query.month,
-      kind: query.kind,
-      categoryId: query.categoryId,
-      tags: query.tags,
-      q: query.q,
-      recurring: query.recurring,
-    },
-    false,
-  )
+  return readPage(scope, parseListFilters(input), false)
+}
+
+/**
+ * Shared validate+parse for the list-filter wire contract — THE reuse point
+ * for task 8.2: the CSV export route runs the URL's raw filters through
+ * THIS function so the export matches the list page exactly (same paise
+ * parse, same month-vs-range rule, same inclusive bounds), then reads rows
+ * with the same repo filters.
+ */
+export function parseListFilters(input: unknown): ParsedListFilters {
+  return parseTransactionInput(listQuery, input)
 }
 
 /** Trash page: only deleted rows, newest deletion first (AC3.4). */
@@ -525,18 +556,51 @@ export async function listTrash(
   )
 }
 
-/** The filters both pages share; list-only fields stay optional. */
+/** The filters both pages share (post-parse); list-only fields stay optional. */
 type PageQuery = Pick<
-  ListQuery,
+  ParsedListFilters,
   | 'cursor'
   | 'pageSize'
   | 'month'
   | 'kind'
   | 'categoryId'
+  | 'categoryIds'
   | 'tags'
   | 'q'
   | 'recurring'
+  | 'amountMin'
+  | 'amountMax'
+  | 'from'
+  | 'to'
 >
+
+/**
+ * The one list→repo filter mapping for BOTH surfaces that read rows with
+ * the list semantics (task 8.2): the paginated list and the CSV export.
+ * The singular deep-link `categoryId` folds into the same IN-list as a
+ * union — alone it means exactly what it always meant; with both present
+ * the filter widens rather than silently intersecting. An empty `q` means
+ * "no search". Pagination-only fields (limit, cursor) and the trash switch
+ * stay with the callers, which spread this over them.
+ */
+function listFiltersOf(query: PageQuery): repo.ExportFilters {
+  const categoryIds = [
+    ...(query.categoryIds ?? []),
+    ...(query.categoryId === undefined ? [] : [query.categoryId]),
+  ]
+  return {
+    month: query.month === undefined ? undefined : monthRangeOf(query.month),
+    dateFrom: query.from,
+    dateTo: query.to,
+    kind: query.kind,
+    categoryIds: categoryIds.length > 0 ? categoryIds : undefined,
+    tags: query.tags,
+    q: query.q === '' ? undefined : query.q,
+    recurring: query.recurring,
+    amountMinMinor: query.amountMin,
+    amountMaxMinor: query.amountMax,
+  }
+}
 
 async function readPage(
   scope: Scope,
@@ -546,12 +610,7 @@ async function readPage(
   const filters: repo.ListFilters = {
     onlyDeleted,
     limit: query.pageSize + 1, // one extra row detects the next page
-    month: query.month === undefined ? undefined : monthRangeOf(query.month),
-    kind: query.kind,
-    categoryId: query.categoryId,
-    tags: query.tags,
-    q: query.q === '' ? undefined : query.q,
-    recurring: query.recurring,
+    ...listFiltersOf(query),
     cursor:
       query.cursor === undefined
         ? undefined
@@ -607,4 +666,83 @@ export async function listRevisions(
   const { id } = parseTransactionInput(transactionIdInput, input)
   const rows = await repo.listRevisions(scope, TRANSACTION_ENTITY, id)
   return rows.map(toRevisionDto)
+}
+
+/**
+ * The CSV export (task 8.2, AC13.1–AC13.4). The wire filters are the LIST
+ * endpoint's, parsed ONCE through parseListFilters (minus cursor/pageSize,
+ * which belong to pagination and never reach this function), applied to one
+ * unpaginated live read. Column order is the PRD's (AC13.2); amounts go out
+ * as exact plain decimals from paise (AC13.4); the RFC 4180 writer in
+ * lib/csv owns quoting, CRLF, the BOM and formula neutralisation (AC13.3).
+ * The route adds transport only (session, headers) — everything that
+ * decides WHAT is exported lives here.
+ */
+export interface TransactionsCsvExport {
+  /** UTF-8 text (BOM included), CRLF rows, ready as the response body. */
+  csv: string
+  /** ASCII-safe Content-Disposition filename derived from the time filter. */
+  filename: string
+}
+
+/** Header row exactly as the PRD names the columns (AC13.2). */
+const EXPORT_HEADER: string[] = [
+  'Date',
+  'Type',
+  'Category',
+  'Amount',
+  'Currency',
+  'Tags',
+  'Notes',
+  'Recurring rule',
+]
+
+export async function exportTransactionsCsv(
+  scope: Scope,
+  input: unknown,
+): Promise<TransactionsCsvExport> {
+  const query = parseListFilters(input)
+  const rows = await repo.exportRows(scope, listFiltersOf(query))
+  const tagMap = await repo.tagsForTransactions(
+    scope,
+    rows.map((row) => row.transaction.id),
+  )
+  const lines = rows.map((row) => [
+    // The date column is the stored ISO day itself — never locale-formatted.
+    row.transaction.date,
+    row.transaction.kind,
+    row.category?.name ?? '',
+    // Exact plain decimal from integer paise — no symbol, no grouping.
+    formatMinorAsDecimal(row.transaction.amountMinor),
+    row.transaction.currency,
+    // Comma-space joined; quoting/escaping is the writer's job.
+    (tagMap.get(row.transaction.id) ?? []).join(', '),
+    row.transaction.notes ?? '',
+    row.ruleTitle ?? '',
+  ])
+  return {
+    csv: csvDocument([EXPORT_HEADER, ...lines]),
+    filename: exportFilename(query.month, query.from, query.to),
+  }
+}
+
+/**
+ * The download name mirrors the time filter so repeated exports sort in the
+ * browser: `transactions-2026-12.csv`, `transactions-2026-12-01_to_2026-12-31.csv`
+ * (one-sided ranges keep the missing side out: `transactions-from-…` /
+ * `transactions-until-…`), otherwise `transactions-all.csv`. Every
+ * component is an ISO string — ASCII-safe inside the quoted header value.
+ */
+function exportFilename(
+  month: string | undefined,
+  from: string | undefined,
+  to: string | undefined,
+): string {
+  if (month !== undefined) return `transactions-${month}.csv`
+  if (from !== undefined && to !== undefined) {
+    return `transactions-${from}_to_${to}.csv`
+  }
+  if (from !== undefined) return `transactions-from-${from}.csv`
+  if (to !== undefined) return `transactions-until-${to}.csv`
+  return 'transactions-all.csv'
 }

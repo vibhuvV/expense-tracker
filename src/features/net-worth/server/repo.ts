@@ -16,7 +16,17 @@
  *   snapshot on or before the month end, clamped at today; per-(currency,
  *   type) sums in SQL, cast ::bigint (ADR-0005, INT8 parser throws > 2^53).
  */
-import { and, asc, desc, eq, isNull, lte, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  sql,
+} from 'drizzle-orm'
 import type { ExtractTablesWithRelations } from 'drizzle-orm'
 import type {
   NodePgDatabase,
@@ -26,7 +36,12 @@ import type { PgTransaction } from 'drizzle-orm/pg-core'
 
 import { db } from '../../../db/client'
 import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
-import { entityRevisions, netWorthAccounts, netWorthSnapshots, users } from '../../../db/schema'
+import {
+  entityRevisions,
+  netWorthAccounts,
+  netWorthSnapshots,
+  users,
+} from '../../../db/schema'
 import type * as schema from '../../../db/schema'
 
 export type AccountRow = typeof netWorthAccounts.$inferSelect
@@ -63,24 +78,29 @@ export async function getUserTimeZone(
  * readers below can reuse one builder.
  */
 function latestSnapshots(scope: Scope, asOfDate: string) {
-  return db
-    .selectDistinctOn([netWorthSnapshots.accountId], {
-      accountId: netWorthSnapshots.accountId,
-      balanceMinor: netWorthSnapshots.balanceMinor,
-      asOfDate: netWorthSnapshots.asOfDate,
-    })
-    .from(netWorthSnapshots)
-    .where(
-      ownedFilter(
-        netWorthSnapshots,
-        scope,
-        lte(netWorthSnapshots.asOfDate, asOfDate),
-      ),
-    )
-    // DISTINCT ON requires the ordering to lead with its expressions; the
-    // greatest as_of_date per account wins the dedupe.
-    .orderBy(asc(netWorthSnapshots.accountId), desc(netWorthSnapshots.asOfDate))
-    .as('latest')
+  return (
+    db
+      .selectDistinctOn([netWorthSnapshots.accountId], {
+        accountId: netWorthSnapshots.accountId,
+        balanceMinor: netWorthSnapshots.balanceMinor,
+        asOfDate: netWorthSnapshots.asOfDate,
+      })
+      .from(netWorthSnapshots)
+      .where(
+        ownedFilter(
+          netWorthSnapshots,
+          scope,
+          lte(netWorthSnapshots.asOfDate, asOfDate),
+        ),
+      )
+      // DISTINCT ON requires the ordering to lead with its expressions; the
+      // greatest as_of_date per account wins the dedupe.
+      .orderBy(
+        asc(netWorthSnapshots.accountId),
+        desc(netWorthSnapshots.asOfDate),
+      )
+      .as('latest')
+  )
 }
 
 export interface AccountWithBalanceRow extends AccountRow {
@@ -238,7 +258,9 @@ export async function listMonthlySeries(
         : (() => {
             const parsed = Number(row.total)
             if (!Number.isSafeInteger(parsed)) {
-              throw new Error(`series total outside the safe range: ${String(row.total)}`)
+              throw new Error(
+                `series total outside the safe range: ${String(row.total)}`,
+              )
             }
             return parsed
           })(),
@@ -318,7 +340,9 @@ export async function insertAccount(
 export async function updateAccountById(
   scope: Scope,
   id: string,
-  changes: Partial<Pick<NewAccount, 'name' | 'type' | 'kind' | 'notes' | 'updatedAt'>>,
+  changes: Partial<
+    Pick<NewAccount, 'name' | 'type' | 'kind' | 'notes' | 'updatedAt'>
+  >,
   tx: NetWorthWrite,
 ): Promise<AccountRow | undefined> {
   const [row] = await tx
@@ -427,6 +451,107 @@ export async function writeRevision(
     .values(ownedValues(scope, { id: crypto.randomUUID(), ...values }))
 }
 
+/* ------------------------------------------------------------------ *
+ * Edit history and Trash (task 8.5, AC14.1/AC14.2). Same ownership
+ * discipline as above; the service caps and shapes the results.
+ * ------------------------------------------------------------------ */
+
+/** One account's revision history, newest first (ADR-0015), capped. */
+export async function listAccountRevisions(
+  scope: Scope,
+  entityType: string,
+  accountId: string,
+  limit: number,
+): Promise<RevisionRow[]> {
+  return db
+    .select()
+    .from(entityRevisions)
+    .where(
+      ownedFilter(
+        entityRevisions,
+        scope,
+        eq(entityRevisions.entityType, entityType),
+        eq(entityRevisions.entityId, accountId),
+      ),
+    )
+    .orderBy(desc(entityRevisions.createdAt), desc(entityRevisions.id))
+    .limit(limit)
+}
+
+/** Clears archived_at — unarchiveAccount's write (updateAccountById's
+ * change set does not include the archive column). */
+export async function restoreAccountById(
+  scope: Scope,
+  id: string,
+  now: Date,
+  tx: NetWorthWrite,
+): Promise<AccountRow | undefined> {
+  const [row] = await tx
+    .update(netWorthAccounts)
+    .set({ archivedAt: null, updatedAt: now })
+    .where(ownedFilter(netWorthAccounts, scope, eq(netWorthAccounts.id, id)))
+    .returning()
+  return row
+}
+
+/** Hard delete of a snapshot-less archived account; guarded by the service. */
+export async function deleteAccountById(
+  scope: Scope,
+  id: string,
+  tx: NetWorthWrite,
+): Promise<boolean> {
+  const [row] = await tx
+    .delete(netWorthAccounts)
+    .where(ownedFilter(netWorthAccounts, scope, eq(netWorthAccounts.id, id)))
+    .returning({ id: netWorthAccounts.id })
+  return row !== undefined
+}
+
+/** Ledger counts for the purge guard / canPurge flag (RESTRICT FK). */
+export async function snapshotCountsByAccount(
+  scope: Scope,
+  accountIds: string[],
+  executor: DbExecutor = db,
+): Promise<Map<string, number>> {
+  const map = new Map<string, number>()
+  if (accountIds.length === 0) return map
+  const rows = await executor
+    .select({
+      accountId: netWorthSnapshots.accountId,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(netWorthSnapshots)
+    .where(
+      ownedFilter(
+        netWorthSnapshots,
+        scope,
+        inArray(netWorthSnapshots.accountId, accountIds),
+      ),
+    )
+    .groupBy(netWorthSnapshots.accountId)
+  for (const row of rows) map.set(row.accountId, row.count)
+  return map
+}
+
+/** Trashed accounts (archived_at set), newest archive first (AC14.1). */
+export async function listArchivedAccounts(
+  scope: Scope,
+  limit: number,
+): Promise<AccountRow[]> {
+  return db
+    .select()
+    .from(netWorthAccounts)
+    .where(
+      ownedFilter(
+        netWorthAccounts,
+        scope,
+        isNotNull(netWorthAccounts.archivedAt),
+      ),
+    )
+    .orderBy(desc(netWorthAccounts.archivedAt), asc(netWorthAccounts.id))
+    .limit(limit)
+}
+
 /**
  * Serialize net-worth writes per user, even when that user has no rows to
  * lock (same shape as the other features' write transactions).
@@ -435,10 +560,13 @@ export function inWriteTransaction<T>(
   scope: Scope,
   run: (tx: NetWorthWrite) => Promise<T>,
 ): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`net-worth:${scope.userId}`}::text, 0))`,
-    )
-    return run(tx)
-  }, { isolationLevel: 'read committed' })
+  return db.transaction(
+    async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`net-worth:${scope.userId}`}::text, 0))`,
+      )
+      return run(tx)
+    },
+    { isolationLevel: 'read committed' },
+  )
 }

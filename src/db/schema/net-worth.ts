@@ -1,9 +1,11 @@
 /**
  * Net worth (Architecture §4, task 7.1, AC10.1–AC10.6). An account is a
  * manual balance tracker: `net_worth_snapshots` stores one SIGNED balance
- * per (account, date) — assets positive, liabilities negative (a −₹5,00,000
- * loan IS the loan; there is no absolute-value helpfulness anywhere) — so
- * net worth is one sum, and a paid-off balance (zero) is a real fact.
+ * per (account, date) exactly as entered — a liability's balance is the
+ * amount owed (positive when you owe, negative only for a credit); there is
+ * no absolute-value helpfulness anywhere, and the net arithmetic
+ * (assets − liabilities) lives in features/net-worth/assemble.ts. A
+ * paid-off balance (zero) is a real fact.
  *
  * `archived_at` (ADR-0015 shape, like budgets) soft-archives an account:
  * it leaves the CURRENT totals but its snapshots stay in every historical
@@ -46,7 +48,10 @@ import { users } from './auth'
 // The enums DERIVE from the feature's shared tuples (recurring/goals
 // pattern): contracts.ts imports nothing, so the Zod schemas and the pgEnums
 // share the exact same union.
-import { ACCOUNT_KINDS, ACCOUNT_TYPES } from '../../features/net-worth/contracts'
+import {
+  ACCOUNT_KINDS,
+  ACCOUNT_TYPES,
+} from '../../features/net-worth/contracts'
 import { MAX_AMOUNT_MINOR } from '../../lib/money'
 
 export const accountTypeEnum = pgEnum('account_type', ACCOUNT_TYPES)
@@ -100,7 +105,7 @@ export const netWorthSnapshots = pgTable(
     accountId: text('account_id').notNull(),
     /** ISO `YYYY-MM-DD` (ADR-0006) — the day the balance was true. */
     asOfDate: date('as_of_date', { mode: 'string' }).notNull(),
-    /** SIGNED paise (ADR-0005): assets > 0, liabilities < 0, zero = paid off. */
+    /** SIGNED paise, as entered (ADR-0005): owed balances > 0, credits < 0, zero = paid off. */
     balanceMinor: bigint('balance_minor', { mode: 'number' }).notNull(),
     /** Always the account's currency — written by the service, never input. */
     currency: char('currency', { length: 3 }).notNull(),

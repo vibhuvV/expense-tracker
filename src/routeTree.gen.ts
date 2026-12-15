@@ -23,6 +23,7 @@ import { Route as AuthedGoalsRouteImport } from './routes/_authed/goals'
 import { Route as AuthedNetWorthRouteImport } from './routes/_authed/net-worth'
 import { Route as AuthedRecurringRouteImport } from './routes/_authed/recurring'
 import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
+import { Route as AuthedSimulatorRouteImport } from './routes/_authed/simulator'
 import { Route as ApiConfigRouteImport } from './routes/api/config'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as AuthedSettingsCategoriesRouteImport } from './routes/_authed/settings_.categories'
@@ -30,6 +31,7 @@ import { Route as AuthedTransactionsIndexRouteImport } from './routes/_authed/tr
 import { Route as AuthedTransactionsTrashRouteImport } from './routes/_authed/transactions/trash'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiCronRecurringRouteImport } from './routes/api/cron/recurring'
+import { Route as ApiExportTransactionsDotcsvRouteImport } from './routes/api/export/transactions[.]csv'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -100,6 +102,11 @@ const AuthedSettingsRoute = AuthedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedSimulatorRoute = AuthedSimulatorRouteImport.update({
+  id: '/simulator',
+  path: '/simulator',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const ApiConfigRoute = ApiConfigRouteImport.update({
   id: '/api/config',
   path: '/api/config',
@@ -136,6 +143,12 @@ const ApiCronRecurringRoute = ApiCronRecurringRouteImport.update({
   path: '/api/cron/recurring',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiExportTransactionsDotcsvRoute =
+  ApiExportTransactionsDotcsvRouteImport.update({
+    id: '/api/export/transactions.csv',
+    path: '/api/export/transactions.csv',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -151,12 +164,14 @@ export interface FileRoutesByFullPath {
   '/net-worth': typeof AuthedNetWorthRoute
   '/recurring': typeof AuthedRecurringRoute
   '/settings': typeof AuthedSettingsRoute
+  '/simulator': typeof AuthedSimulatorRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cron/recurring': typeof ApiCronRecurringRoute
+  '/api/export/transactions.csv': typeof ApiExportTransactionsDotcsvRoute
   '/transactions/': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -173,12 +188,14 @@ export interface FileRoutesByTo {
   '/net-worth': typeof AuthedNetWorthRoute
   '/recurring': typeof AuthedRecurringRoute
   '/settings': typeof AuthedSettingsRoute
+  '/simulator': typeof AuthedSimulatorRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cron/recurring': typeof ApiCronRecurringRoute
+  '/api/export/transactions.csv': typeof ApiExportTransactionsDotcsvRoute
   '/transactions': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRoutesById {
@@ -197,12 +214,14 @@ export interface FileRoutesById {
   '/_authed/net-worth': typeof AuthedNetWorthRoute
   '/_authed/recurring': typeof AuthedRecurringRoute
   '/_authed/settings': typeof AuthedSettingsRoute
+  '/_authed/simulator': typeof AuthedSimulatorRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
   '/_authed/settings_/categories': typeof AuthedSettingsCategoriesRoute
   '/_authed/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cron/recurring': typeof ApiCronRecurringRoute
+  '/api/export/transactions.csv': typeof ApiExportTransactionsDotcsvRoute
   '/_authed/transactions/': typeof AuthedTransactionsIndexRoute
 }
 export interface FileRouteTypes {
@@ -221,12 +240,14 @@ export interface FileRouteTypes {
     | '/net-worth'
     | '/recurring'
     | '/settings'
+    | '/simulator'
     | '/api/config'
     | '/api/health'
     | '/settings/categories'
     | '/transactions/trash'
     | '/api/auth/$'
     | '/api/cron/recurring'
+    | '/api/export/transactions.csv'
     | '/transactions/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -243,12 +264,14 @@ export interface FileRouteTypes {
     | '/net-worth'
     | '/recurring'
     | '/settings'
+    | '/simulator'
     | '/api/config'
     | '/api/health'
     | '/settings/categories'
     | '/transactions/trash'
     | '/api/auth/$'
     | '/api/cron/recurring'
+    | '/api/export/transactions.csv'
     | '/transactions'
   id:
     | '__root__'
@@ -266,12 +289,14 @@ export interface FileRouteTypes {
     | '/_authed/net-worth'
     | '/_authed/recurring'
     | '/_authed/settings'
+    | '/_authed/simulator'
     | '/api/config'
     | '/api/health'
     | '/_authed/settings_/categories'
     | '/_authed/transactions/trash'
     | '/api/auth/$'
     | '/api/cron/recurring'
+    | '/api/export/transactions.csv'
     | '/_authed/transactions/'
   fileRoutesById: FileRoutesById
 }
@@ -287,6 +312,7 @@ export interface RootRouteChildren {
   ApiHealthRoute: typeof ApiHealthRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiCronRecurringRoute: typeof ApiCronRecurringRoute
+  ApiExportTransactionsDotcsvRoute: typeof ApiExportTransactionsDotcsvRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -389,6 +415,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/simulator': {
+      id: '/_authed/simulator'
+      path: '/simulator'
+      fullPath: '/simulator'
+      preLoaderRoute: typeof AuthedSimulatorRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/api/config': {
       id: '/api/config'
       path: '/api/config'
@@ -438,6 +471,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronRecurringRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/export/transactions.csv': {
+      id: '/api/export/transactions.csv'
+      path: '/api/export/transactions.csv'
+      fullPath: '/api/export/transactions.csv'
+      preLoaderRoute: typeof ApiExportTransactionsDotcsvRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -449,6 +489,7 @@ interface AuthedRouteChildren {
   AuthedNetWorthRoute: typeof AuthedNetWorthRoute
   AuthedRecurringRoute: typeof AuthedRecurringRoute
   AuthedSettingsRoute: typeof AuthedSettingsRoute
+  AuthedSimulatorRoute: typeof AuthedSimulatorRoute
   AuthedSettingsCategoriesRoute: typeof AuthedSettingsCategoriesRoute
   AuthedTransactionsTrashRoute: typeof AuthedTransactionsTrashRoute
   AuthedTransactionsIndexRoute: typeof AuthedTransactionsIndexRoute
@@ -462,6 +503,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedNetWorthRoute: AuthedNetWorthRoute,
   AuthedRecurringRoute: AuthedRecurringRoute,
   AuthedSettingsRoute: AuthedSettingsRoute,
+  AuthedSimulatorRoute: AuthedSimulatorRoute,
   AuthedSettingsCategoriesRoute: AuthedSettingsCategoriesRoute,
   AuthedTransactionsTrashRoute: AuthedTransactionsTrashRoute,
   AuthedTransactionsIndexRoute: AuthedTransactionsIndexRoute,
@@ -482,6 +524,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiHealthRoute: ApiHealthRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiCronRecurringRoute: ApiCronRecurringRoute,
+  ApiExportTransactionsDotcsvRoute: ApiExportTransactionsDotcsvRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

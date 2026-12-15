@@ -9,6 +9,7 @@
 import {
   and,
   asc,
+  desc,
   eq,
   gte,
   inArray,
@@ -33,6 +34,7 @@ import {
   recurringRules,
   users,
 } from '../../../db/schema'
+import { RECURRING_RULE_ENTITY } from '../../../db/schema/revisions'
 import type * as schema from '../../../db/schema'
 
 export type RecurringRuleRow = typeof recurringRules.$inferSelect
@@ -517,6 +519,69 @@ export async function writeRevision(
   await tx
     .insert(entityRevisions)
     .values(ownedValues(scope, { ...values, id: crypto.randomUUID() }))
+}
+
+/* ------------------------------------------------------------------ *
+ * Edit history and Trash (task 8.5, AC14.1/AC14.2). Same ownership
+ * discipline as above; the service caps and shapes the results.
+ * ------------------------------------------------------------------ */
+
+/** One rule's revision history, newest first (ADR-0015), capped. */
+export async function listRuleRevisions(
+  scope: Scope,
+  ruleId: string,
+  limit: number,
+  executor: DbExecutor = db,
+): Promise<RevisionRow[]> {
+  return executor
+    .select()
+    .from(entityRevisions)
+    .where(
+      ownedFilter(
+        entityRevisions,
+        scope,
+        eq(entityRevisions.entityType, RECURRING_RULE_ENTITY),
+        eq(entityRevisions.entityId, ruleId),
+      ),
+    )
+    .orderBy(desc(entityRevisions.createdAt), desc(entityRevisions.id))
+    .limit(limit)
+}
+
+/** Hard delete of a trashed rule (Trash purge); guarded by the service. */
+export async function deleteRuleById(
+  scope: Scope,
+  id: string,
+  tx: TransactionWrite,
+): Promise<boolean> {
+  const [row] = await tx
+    .delete(recurringRules)
+    .where(ownedFilter(recurringRules, scope, eq(recurringRules.id, id)))
+    .returning({ id: recurringRules.id })
+  return row !== undefined
+}
+
+/** Trashed rules (deleted_at set), newest deletion first, with snapshot. */
+export async function listDeletedRulesWithCategory(
+  scope: Scope,
+  limit: number,
+  executor: DbExecutor = db,
+): Promise<RecurringRuleWithCategory[]> {
+  return executor
+    .select(withCategory)
+    .from(recurringRules)
+    .leftJoin(
+      categories,
+      and(
+        eq(categories.id, recurringRules.categoryId),
+        eq(categories.userId, recurringRules.userId),
+      ),
+    )
+    .where(
+      ownedFilter(recurringRules, scope, isNotNull(recurringRules.deletedAt)),
+    )
+    .orderBy(desc(recurringRules.deletedAt), asc(recurringRules.id))
+    .limit(limit)
 }
 
 /**

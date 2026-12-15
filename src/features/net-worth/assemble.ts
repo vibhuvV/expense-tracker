@@ -6,11 +6,14 @@
  * safe-integer guards (ADR-0005: never floats, never summed across
  * currencies, overflow throws instead of rounding).
  *
- * Sign discipline: balances are stored SIGNED (liabilities negative), so
- * `liabilitiesMinor` is the signed sum of liability-kind balances — a loan
- * of ₹5,00,000 arrives as −50_000_000 — and `netMinor` is the plain signed
- * sum assets + liabilities. No absolute value is applied anywhere in this
- * feature; the presentation decides how to draw debt.
+ * Sign discipline (canonical, AC10.3): every snapshot balance is stored
+ * SIGNED exactly as entered. `liabilitiesMinor` is the sum of liability-kind
+ * balances AS ENTERED, and `netMinor = assetsMinor − liabilitiesMinor`:
+ * a liability entered POSITIVE (a ₹5,00,000 loan stored as +50_000_000) is
+ * money owed, so it SUBTRACTS from net; a liability entered NEGATIVE (a card
+ * in credit or an overpaid loan, stored as −10_000) subtracts a negative,
+ * i.e. adds back. Both signs stay meaningful — only the net arithmetic is
+ * fixed here. No absolute value is applied anywhere in this feature.
  */
 import { sumMinor } from '../../lib/money'
 import type { AccountType, CurrencyTotals, SeriesPoint } from './schema'
@@ -32,9 +35,9 @@ export interface SeriesRow {
 
 /**
  * Pivots (currency, type, total) rows into one CurrencyTotals per currency,
- * with net = assets + liabilities (signed). Currencies are NEVER mixed:
- * each currency's assets/liabilities/net come only from its own rows.
- * Deterministic: output is sorted by currency code ascending.
+ * with net = assets − liabilities (liabilities summed as entered). Currencies
+ * are NEVER mixed: each currency's assets/liabilities/net come only from its
+ * own rows. Deterministic: output is sorted by currency code ascending.
  */
 export function assembleCurrencyTotals(rows: TypeTotalRow[]): CurrencyTotals[] {
   const byCurrency = new Map<string, { assets: number; liabilities: number }>()
@@ -52,9 +55,13 @@ export function assembleCurrencyTotals(rows: TypeTotalRow[]): CurrencyTotals[] {
       currency,
       assetsMinor: cell.assets,
       liabilitiesMinor: cell.liabilities,
-      netMinor: sumMinor(cell.assets, cell.liabilities),
+      // AC10.3: net = assets − liabilities, liabilities as entered (signed).
+      // Negating a safe integer is exact; sumMinor guards the subtraction.
+      netMinor: sumMinor(cell.assets, -cell.liabilities),
     }))
-    .sort((a, b) => (a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0))
+    .sort((a, b) =>
+      a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0,
+    )
 }
 
 /**
@@ -74,5 +81,8 @@ export function assembleSeriesPoints(rows: SeriesRow[]): SeriesPoint[] {
   }
   return [...byMonth.entries()]
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-    .map(([month, monthRows]) => ({ month, totals: assembleCurrencyTotals(monthRows) }))
+    .map(([month, monthRows]) => ({
+      month,
+      totals: assembleCurrencyTotals(monthRows),
+    }))
 }

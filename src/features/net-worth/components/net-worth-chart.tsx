@@ -60,8 +60,11 @@ function seriesRows(points: SeriesPoint[], currency: string): SeriesRow[] {
 }
 
 /** Axis ticks stay compact (-₹15L); tooltips and tables stay exact.
- * The net/liabilities domains go negative, so the compact form takes the
- * sign as a prefix on the absolute value (dashboard-charts precedent). */
+ * Liabilities are entered as POSITIVE money owed, so that trace sits above
+ * zero; historical rows kept the old negative-entered convention and credit
+ * balances stay negative, and the net line legitimately dips below zero —
+ * the compact form therefore prefixes the sign only on actual negatives
+ * (dashboard-charts precedent). */
 function axisMoney(value: unknown, currency: string): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return ''
   const rounded = Math.round(value)
@@ -107,7 +110,9 @@ function ChartTooltip({
               }}
               className="size-2 shrink-0 rounded-full"
             />
-            <span className="text-base-content/70">{String(entry.name ?? '')}</span>
+            <span className="text-base-content/70">
+              {String(entry.name ?? '')}
+            </span>
             <span className="ml-auto pl-3 font-medium tabular-nums">
               {exactMoney(entry.value, currency)}
             </span>

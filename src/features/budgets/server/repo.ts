@@ -9,7 +9,17 @@
  * first day, per category (`DISTINCT ON`), never archived. Spent totals
  * are aggregated in SQL per (category, currency) and cast ::bigint.
  */
-import { and, asc, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from 'drizzle-orm'
 import type { ExtractTablesWithRelations } from 'drizzle-orm'
 import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres'
 import type { PgTransaction } from 'drizzle-orm/pg-core'
@@ -78,34 +88,36 @@ export async function listEffectiveForMonth(
   scope: Scope,
   monthStart: string,
 ): Promise<EffectiveBudgetRow[]> {
-  return db
-    .selectDistinctOn([budgets.categoryId], {
-      id: budgets.id,
-      userId: budgets.userId,
-      categoryId: budgets.categoryId,
-      amountMinor: budgets.amountMinor,
-      currency: budgets.currency,
-      effectiveFrom: budgets.effectiveFrom,
-      archivedAt: budgets.archivedAt,
-      createdAt: budgets.createdAt,
-      updatedAt: budgets.updatedAt,
-      ...categorySnapshot,
-    })
-    .from(budgets)
-    .innerJoin(categories, joinCategory)
-    .where(
-      ownedFilter(
-        budgets,
-        scope,
-        isNull(budgets.archivedAt),
-        sql`${budgets.effectiveFrom} <= ${monthStart}`,
-        eq(categories.isArchived, false),
-        eq(categories.kind, 'expense'),
-      ),
-    )
-    // DISTINCT ON requires the ordering to lead with its expressions; the
-    // greatest effective_from per category wins the dedupe.
-    .orderBy(asc(budgets.categoryId), desc(budgets.effectiveFrom))
+  return (
+    db
+      .selectDistinctOn([budgets.categoryId], {
+        id: budgets.id,
+        userId: budgets.userId,
+        categoryId: budgets.categoryId,
+        amountMinor: budgets.amountMinor,
+        currency: budgets.currency,
+        effectiveFrom: budgets.effectiveFrom,
+        archivedAt: budgets.archivedAt,
+        createdAt: budgets.createdAt,
+        updatedAt: budgets.updatedAt,
+        ...categorySnapshot,
+      })
+      .from(budgets)
+      .innerJoin(categories, joinCategory)
+      .where(
+        ownedFilter(
+          budgets,
+          scope,
+          isNull(budgets.archivedAt),
+          sql`${budgets.effectiveFrom} <= ${monthStart}`,
+          eq(categories.isArchived, false),
+          eq(categories.kind, 'expense'),
+        ),
+      )
+      // DISTINCT ON requires the ordering to lead with its expressions; the
+      // greatest effective_from per category wins the dedupe.
+      .orderBy(asc(budgets.categoryId), desc(budgets.effectiveFrom))
+  )
 }
 
 export interface SpentRow {
@@ -135,10 +147,13 @@ export async function listSpentByCategory(
       total: sql<number>`sum(${transactions.amountMinor})::bigint`,
     })
     .from(transactions)
-    .innerJoin(categories, and(
-      eq(categories.id, transactions.categoryId),
-      eq(categories.userId, transactions.userId),
-    ))
+    .innerJoin(
+      categories,
+      and(
+        eq(categories.id, transactions.categoryId),
+        eq(categories.userId, transactions.userId),
+      ),
+    )
     .where(
       ownedFilter(
         transactions,
@@ -245,6 +260,93 @@ export async function writeRevision(
     .values(ownedValues(scope, { id: crypto.randomUUID(), ...values }))
 }
 
+/* ------------------------------------------------------------------ *
+ * Edit history and Trash (task 8.5, AC14.1/AC14.2). Same ownership
+ * discipline as above; the service caps and shapes the results.
+ * ------------------------------------------------------------------ */
+
+/** One budget row's revision history, newest first (ADR-0015), capped. */
+export async function listBudgetRevisions(
+  scope: Scope,
+  entityType: string,
+  budgetId: string,
+  limit: number,
+): Promise<RevisionRow[]> {
+  return db
+    .select()
+    .from(entityRevisions)
+    .where(
+      ownedFilter(
+        entityRevisions,
+        scope,
+        eq(entityRevisions.entityType, entityType),
+        eq(entityRevisions.entityId, budgetId),
+      ),
+    )
+    .orderBy(desc(entityRevisions.createdAt), desc(entityRevisions.id))
+    .limit(limit)
+}
+
+/** Row lock held to the end of the write transaction (restore/purge). */
+export async function lockBudgetById(
+  scope: Scope,
+  id: string,
+  tx: BudgetWrite,
+): Promise<BudgetRow | undefined> {
+  const [row] = await tx
+    .select()
+    .from(budgets)
+    .where(ownedFilter(budgets, scope, eq(budgets.id, id)))
+    .for('update')
+  return row
+}
+
+/** Hard delete of a trashed (archived) budget row; guarded by the service. */
+export async function deleteBudgetById(
+  scope: Scope,
+  id: string,
+  tx: BudgetWrite,
+): Promise<boolean> {
+  const [row] = await tx
+    .delete(budgets)
+    .where(ownedFilter(budgets, scope, eq(budgets.id, id)))
+    .returning({ id: budgets.id })
+  return row !== undefined
+}
+
+/** An archived budget row plus its category's name and archived flag. */
+export interface ArchivedBudgetWithCategory extends BudgetRow {
+  categoryName: string
+  /** canRestore is false while the category itself is archived (AC8.6). */
+  categoryIsArchived: boolean
+}
+
+/** Trashed budgets (archived_at set), newest removal first (AC14.1). */
+export async function listArchivedWithCategory(
+  scope: Scope,
+  limit: number,
+): Promise<ArchivedBudgetWithCategory[]> {
+  return db
+    .select({
+      id: budgets.id,
+      userId: budgets.userId,
+      categoryId: budgets.categoryId,
+      amountMinor: budgets.amountMinor,
+      currency: budgets.currency,
+      effectiveFrom: budgets.effectiveFrom,
+      archivedAt: budgets.archivedAt,
+      createdAt: budgets.createdAt,
+      updatedAt: budgets.updatedAt,
+      categoryName: categories.name,
+      categoryIsArchived: categories.isArchived,
+    })
+    .from(budgets)
+    .innerJoin(categories, joinCategory)
+    .where(ownedFilter(budgets, scope, isNotNull(budgets.archivedAt)))
+    .orderBy(desc(budgets.archivedAt), asc(budgets.id))
+    .limit(limit)
+}
+
 /**
  * Serialize budget writes per user, even when that user has no rows to
  * lock (same shape as the other features' write transactions).
@@ -253,10 +355,13 @@ export function inWriteTransaction<T>(
   scope: Scope,
   run: (tx: BudgetWrite) => Promise<T>,
 ): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`budgets:${scope.userId}`}::text, 0))`,
-    )
-    return run(tx)
-  }, { isolationLevel: 'read committed' })
+  return db.transaction(
+    async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`budgets:${scope.userId}`}::text, 0))`,
+      )
+      return run(tx)
+    },
+    { isolationLevel: 'read committed' },
+  )
 }

@@ -15,4 +15,12 @@ export const budgetsKeys = {
   /** The month page read model (budgets with status + the unbudgeted list). */
   month: (userId: string, month?: string) =>
     [...budgetsKeys.root(userId), 'month', month ?? null] as const,
+  /** AC14.2: one budget row's edit history. Nested under the root so the
+   * aggregate invalidation refreshes open history too. */
+  revisions: (userId: string, budgetRowId: string) =>
+    [...budgetsKeys.root(userId), 'revisions', budgetRowId] as const,
+  /** AC14.1: the budgets' Trash entries (one capped list, no cursor).
+   * Nested under the root so the aggregate invalidation refreshes the
+   * Trash too — every budget mutation covers lists and Trash together. */
+  trash: (userId: string) => [...budgetsKeys.root(userId), 'trash'] as const,
 }

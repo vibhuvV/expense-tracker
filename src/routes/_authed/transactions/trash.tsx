@@ -3,7 +3,8 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { authClient } from '../../../features/auth/client/auth-client'
 import { TrashPage } from '../../../features/transactions/components/trash-page'
 
-/** Trash (AC3.4): restore or delete forever, per transaction. */
+/** Unified Trash (AC14.1): restore or permanently delete anything removed
+ * — transactions, rules, budgets, goals and accounts in one list. */
 export const Route = createFileRoute('/_authed/transactions/trash')({
   component: TrashRoute,
 })

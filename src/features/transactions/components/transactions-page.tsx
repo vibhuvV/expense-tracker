@@ -4,8 +4,8 @@ import {
   useQueries,
   useQueryClient,
 } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { CalendarDays, Download, Plus, X } from 'lucide-react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { MonthNav } from '../../../components/month-nav'
@@ -21,12 +21,18 @@ import {
   collectRecentTransactions,
   tagSuggestions as collectTagSuggestions,
 } from '../client/recent'
+import {
+  activeFilterCount,
+  hasSearchFilters,
+  mergeFilters,
+  transactionsCsvHref,
+} from '../client/filters'
 import { invalidateTransactions, transactionsQuery } from '../client/queries'
 import type {
   CreateTransactionPayload,
   UpdateTransactionChanges,
 } from '../client/draft'
-import type { TransactionDto, TransactionKind } from '../schema'
+import type { ListQuery, TransactionDto, TransactionKind } from '../schema'
 import {
   createTransaction,
   softDeleteTransaction,
@@ -39,6 +45,8 @@ import {
 import { TransactionDetailDialog } from './transaction-detail-dialog'
 import { TransactionList } from './transaction-list'
 import { TransactionsEmptyState } from './transactions-empty-state'
+import { TransactionFilterBar } from './transaction-filter-bar'
+import { ActiveFilterChips } from './active-filter-chips'
 
 const KIND_TABS = [
   { value: undefined, label: 'All' },
@@ -52,16 +60,18 @@ interface TransactionsPageProps {
   today: string
   /** The month being viewed (URL default applied by the route). */
   month: string
-  /** The kind filter from the URL; undefined = all. */
-  kind?: TransactionKind
   /**
-   * Deep-link category pre-filter (insight cards land here pre-filtered);
-   * undefined = every category. The route clears it on local navigation so
-   * a card's category never silently outlives the month it explained.
+   * The complete URL-derived filters (the route resolves month XOR range).
+   * The list query, the chip row and the export link all read this one
+   * object, so the download always matches what is on screen.
    */
-  categoryId?: string
+  filters: ListQuery
   onMonthChange: (month: string) => void
   onKindChange: (kind: TransactionKind | undefined) => void
+  /** Applies one filter change; the route writes the URL. */
+  onFiltersChange: (next: ListQuery) => void
+  /** AC12.2 — strips every filter back to the bare month view. */
+  onClearFilters: () => void
   /** Router links supplied by the route (features stay router-free). */
   trashSlot?: ReactNode
   /** AC5.9 "Make recurring" — the route navigates to /recurring?draft=. */
@@ -69,32 +79,37 @@ interface TransactionsPageProps {
 }
 
 /**
- * The transactions page (AC3.2, AC3.7, AC3.8, AC4.1–AC4.5): URL-driven month
- * and kind filters, day-grouped list, quick-add dialog, detail + history.
+ * The transactions page (AC3.2, AC3.7, AC3.8, AC4.1–AC4.5, AC12.1–AC12.3):
+ * URL-driven filters (month nav or custom range, kind tabs, the filter bar
+ * with its active-filter chips), day-grouped list, quick-add dialog, detail
+ * + history, and an export link carrying the current filters (AC13.3).
  */
 export function TransactionsPage({
   userId,
   today,
   month,
-  kind,
-  categoryId,
+  filters,
   onMonthChange,
   onKindChange,
+  onFiltersChange,
+  onClearFilters,
   trashSlot,
   onMakeRecurring,
 }: TransactionsPageProps) {
   const client = useQueryClient()
   const style = useDateFormat()
+  const kind = filters.kind
   const dialog = useRef<TransactionDialogHandle>(null)
   // Mirrors the dialog's open state (the dialog reports transitions) so the
   // `n` hotkey stands down while it is up and the pickers load on demand.
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [detailTransaction, setDetailTransaction] =
     useState<TransactionDto | null>(null)
   const [flashMessage, flash] = useFlash()
 
   const query = useInfiniteQuery(
-    transactionsQuery(userId, { month, kind, categoryId, pageSize: 50 }),
+    transactionsQuery(userId, { ...filters, pageSize: 50 }),
   )
   // Both kinds' active categories for the add/edit dialog's picker. One tiny
   // request each, only while the dialog is open; the dialog itself stays a
@@ -118,6 +133,41 @@ export function TransactionsPage({
   const categoriesPending = categoryQueries.some((entry) => entry.isPending)
   const categoriesError = categoryQueries.find((entry) => entry.isError)?.error
     .message
+
+  // The filter bar's category multi-select and the chips' category names.
+  // Archived rows are included: filtering by an old category is legitimate,
+  // and the deep-link chip must be able to NAME its category (BACKLOG #38).
+  const filtersNeeded = filtersOpen || hasSearchFilters(filters)
+  const filterCategoryQueries = useQueries({
+    queries: [
+      {
+        ...categoriesQuery(userId, { kind: 'expense', includeArchived: true }),
+        enabled: filtersNeeded,
+      },
+      {
+        ...categoriesQuery(userId, { kind: 'income', includeArchived: true }),
+        enabled: filtersNeeded,
+      },
+    ],
+  })
+  const filterCategories = {
+    expense: filterCategoryQueries[0].data ?? [],
+    income: filterCategoryQueries[1].data ?? [],
+  }
+  const filterCategoriesPending = filterCategoryQueries.some(
+    (entry) => entry.isPending && entry.fetchStatus !== 'idle',
+  )
+  const filterCategoriesError = filterCategoryQueries.find(
+    (entry) => entry.isError,
+  )?.error.message
+  const categoryName = useCallback(
+    (id: string) =>
+      [...filterCategories.expense, ...filterCategories.income].find(
+        (category) => category.id === id,
+      )?.name,
+    [filterCategories],
+  )
+
   const items = useMemo(
     () => query.data?.pages.flatMap((page) => page.items) ?? [],
     [query.data],
@@ -131,6 +181,12 @@ export function TransactionsPage({
   const suggestions = useMemo(
     () => collectTagSuggestions(recentTransactions),
     [recentTransactions],
+  )
+
+  const applyFilters = useCallback(
+    (change: Partial<ListQuery>) =>
+      onFiltersChange(mergeFilters(filters, change)),
+    [filters, onFiltersChange],
   )
 
   const refresh = () => invalidateTransactions(client, userId)
@@ -177,6 +233,14 @@ export function TransactionsPage({
 
   const openCreate = () => dialog.current?.openCreate()
 
+  const activeCount = activeFilterCount(filters)
+  const rangeLabel =
+    filters.from !== undefined && filters.to !== undefined
+      ? `${formatDay(filters.from, style)} – ${formatDay(filters.to, style)}`
+      : filters.from !== undefined
+        ? `From ${formatDay(filters.from, style)}`
+        : `Until ${formatDay(filters.to ?? '', style)}`
+
   return (
     <>
       <PageHeader
@@ -185,6 +249,16 @@ export function TransactionsPage({
         actions={
           <>
             {trashSlot}
+            <a
+              className="btn btn-ghost btn-sm"
+              href={transactionsCsvHref(filters)}
+              // A plain link (AC13.3): the browser's own download UX, and
+              // the filter params stay visible and shareable in the URL.
+              download="transactions.csv"
+            >
+              <Download aria-hidden="true" className="size-4" />
+              Export CSV
+            </a>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -199,11 +273,36 @@ export function TransactionsPage({
       />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <MonthNav
-          month={month}
-          currentMonth={monthOf(today)}
-          onChange={onMonthChange}
-        />
+        {/* A custom range and the month nav are mutually exclusive (the
+            schema's month-XOR-range rule) — the range summary replaces the
+            nav and dismisses back to the month view. */}
+        {filters.from !== undefined || filters.to !== undefined ? (
+          <div
+            role="group"
+            aria-label="Date range filter"
+            className="flex items-center gap-1 text-sm"
+          >
+            <CalendarDays
+              aria-hidden="true"
+              className="size-4 text-base-content/60"
+            />
+            <span className="tabular-nums">{rangeLabel}</span>
+            <button
+              type="button"
+              className="btn btn-square btn-sm btn-ghost"
+              aria-label="Clear the date range and return to months"
+              onClick={() => applyFilters({ from: undefined, to: undefined })}
+            >
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+        ) : (
+          <MonthNav
+            month={month}
+            currentMonth={monthOf(today)}
+            onChange={onMonthChange}
+          />
+        )}
         <div
           role="tablist"
           aria-label="Transaction type filter"
@@ -226,6 +325,31 @@ export function TransactionsPage({
             )
           })}
         </div>
+      </div>
+
+      <div className="mb-4 space-y-2">
+        <TransactionFilterBar
+          filters={filters}
+          today={today}
+          open={filtersOpen}
+          onOpenChange={setFiltersOpen}
+          activeCount={activeCount}
+          hasActiveFilters={activeCount > 0}
+          tagSuggestions={suggestions}
+          categories={filterCategories}
+          categoriesPending={filterCategoriesPending}
+          categoriesError={filterCategoriesError}
+          onCategoriesRetry={() => {
+            for (const entry of filterCategoryQueries) void entry.refetch()
+          }}
+          onChange={applyFilters}
+          onClear={onClearFilters}
+        />
+        <ActiveFilterChips
+          filters={filters}
+          categoryName={categoryName}
+          onChange={onFiltersChange}
+        />
       </div>
 
       <p role="status" className="sr-only" aria-live="polite">
@@ -265,11 +389,13 @@ export function TransactionsPage({
         <TransactionsEmptyState
           kind={kind}
           month={month}
-          onAdd={(filtered) =>
+          filtered={hasSearchFilters(filters)}
+          onAdd={(filteredKind) =>
             dialog.current?.openCreate(
-              filtered ? { kind: filtered } : undefined,
+              filteredKind ? { kind: filteredKind } : undefined,
             )
           }
+          onClearFilters={onClearFilters}
         />
       )}
 

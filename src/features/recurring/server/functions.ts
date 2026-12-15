@@ -30,8 +30,12 @@ import {
   deleteRule as deleteRuleService,
   getRule as getRuleService,
   getRuleDraftFromTransaction as getRuleDraftFromTransactionService,
+  listRuleRevisions as listRuleRevisionsService,
+  listRuleTrash as listRuleTrashService,
   listRules as listRulesService,
   pauseRule as pauseRuleService,
+  purgeRule as purgeRuleService,
+  restoreRule as restoreRuleService,
   resumeRule as resumeRuleService,
   updateRule as updateRuleService,
 } from './service'
@@ -176,4 +180,42 @@ export const deleteRule = createServerFn({ method: 'POST' })
     runProtected(context.requestId, () =>
       deleteRuleService(context.scope, data, new Date()),
     ),
+  )
+
+/** AC14.2: one rule's edit history, newest first (capped). */
+export const listRuleRevisions = createServerFn({ method: 'GET' })
+  .middleware([sessionMiddleware])
+  .validator(recurringValidator(ruleIdInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      listRuleRevisionsService(context.scope, data),
+    ),
+  )
+
+/** AC14.1: restore a soft-deleted rule (never backfills; AC14.3 via the run
+ * stamp reset). */
+export const restoreRule = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(recurringValidator(ruleIdInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      restoreRuleService(context.scope, data, new Date()),
+    ),
+  )
+
+/** AC14.1: permanently delete a trashed rule (AC5.10 guard re-asserted). */
+export const purgeRule = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(recurringValidator(ruleIdInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      purgeRuleService(context.scope, data),
+    ),
+  )
+
+/** AC14.1: the rules' Trash entries (capped, newest deletion first). */
+export const listRuleTrash = createServerFn({ method: 'GET' })
+  .middleware([sessionMiddleware])
+  .handler(({ context }) =>
+    runProtected(context.requestId, () => listRuleTrashService(context.scope)),
   )

@@ -5,17 +5,15 @@
  *
  * Money: balances arrive as STRINGS with an optional leading `+`/`-` and are
  * parsed once through parseAmount() via parseSignedBalance (ADR-0005) —
- * balances are SIGNED (liabilities negative, zero legitimate), unlike
- * transaction amounts. The enums derive from ./contracts (recurring
+ * balances are SIGNED as entered (zero legitimate), unlike transaction
+ * amounts; a liability's balance is the amount owed (positive when you owe,
+ * negative only for a credit). The enums derive from ./contracts (recurring
  * pattern), so the pgEnums and these schemas share one union.
  */
 import { z } from 'zod'
 
 import { isIsoDate } from '../../lib/dates'
-import {
-  AmountParseError,
-  type AmountParseFailure,
-} from '../../lib/money'
+import { AmountParseError, type AmountParseFailure } from '../../lib/money'
 import { ACCOUNT_KINDS, ACCOUNT_TYPES } from './contracts'
 import { parseSignedBalance } from './balance'
 
@@ -32,7 +30,7 @@ export type AccountKind = z.infer<typeof accountKindSchema>
 /** Field messages for the parseSignedBalance rejections. */
 const BALANCE_MESSAGES: Record<AmountParseFailure, string> = {
   empty: 'Enter a balance.',
-  sign: 'Use a leading minus for what you owe, not an inner one.',
+  sign: 'Use a leading minus only for a negative balance, not an inner one.',
   format: 'Enter a number, like 1,250.50 or -1,250.50.',
   decimals: 'Use at most 2 decimals.',
   // Unreachable via parseSignedBalance (a zero balance is legitimate and
@@ -120,8 +118,9 @@ export type AccountWithBalance = z.infer<typeof accountWithBalanceDto>
 
 /**
  * Per-currency totals (AC10.3) — NEVER summed across currencies (ADR-0005).
- * `liabilitiesMinor` is the SIGNED sum of liability-kind balances (negative
- * when owed) and `netMinor` = assets + liabilities; no absolute values.
+ * `liabilitiesMinor` is the SIGNED sum of liability-kind balances AS ENTERED
+ * (positive when owed, negative for a credit) and `netMinor` =
+ * assetsMinor − liabilitiesMinor; no absolute values.
  */
 export const currencyTotalsDto = z.object({
   currency: z.string().length(3),
@@ -231,9 +230,7 @@ export type BalanceEntryInput = z.infer<typeof balanceEntryInput>
  */
 export const saveSnapshotsInput = z.strictObject({
   asOfDate: dateInput.optional(),
-  balances: z
-    .array(balanceEntryInput)
-    .min(1, 'Enter at least one balance.'),
+  balances: z.array(balanceEntryInput).min(1, 'Enter at least one balance.'),
 })
 export type SaveSnapshotsInput = z.infer<typeof saveSnapshotsInput>
 
