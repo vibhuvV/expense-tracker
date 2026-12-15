@@ -29,6 +29,18 @@ async function quickAdd(
   await expect(dialog).toBeHidden()
 }
 
+async function checkDashboardLayout(page: Page) {
+  await expect(
+    page.getByRole('region', { name: "This month's key numbers" }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Savings rate' }),
+  ).toBeVisible()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth))
+}
+
 async function setTheme(page: Page, theme: 'light' | 'dark') {
   await page.getByRole('button', { name: /Theme: .*\. Change theme\./ }).click()
   await page.getByRole('menuitemradio', { name: theme }).click()
@@ -85,7 +97,10 @@ test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
 
   const budgetsMobile = page.getByRole('article', { name: 'Groceries' })
   await expect(budgetsMobile).toBeVisible()
-  await page.screenshot({ path: '/tmp/phase6-shots/budgets-mobile-light.png', fullPage: true })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/budgets-mobile-light.png',
+    fullPage: true,
+  })
 
   // Dialog open (mobile, light).
   await page.getByRole('button', { name: 'Set budget' }).first().click()
@@ -95,9 +110,15 @@ test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
 
   // Desktop, light.
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.screenshot({ path: '/tmp/phase6-shots/budgets-desktop-light.png', fullPage: true })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/budgets-desktop-light.png',
+    fullPage: true,
+  })
   await setTheme(page, 'dark')
-  await page.screenshot({ path: '/tmp/phase6-shots/budgets-desktop-dark.png', fullPage: true })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/budgets-desktop-dark.png',
+    fullPage: true,
+  })
 
   // Goals: one with a target date (required monthly saving) and one without.
   await page.goto('/goals')
@@ -131,28 +152,51 @@ test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
   // Match the visible "Saved …" line: the closed entry dialog also holds a
   // ₹25,000.00 preview inside this article's subtree, so an unscoped amount
   // match resolves to the hidden one first.
-  await expect(japan.getByText(/Saved ₹25,000\.00 of ₹1,50,000\.00/)).toBeVisible()
+  await expect(
+    japan.getByText(/Saved ₹25,000\.00 of ₹1,50,000\.00/),
+  ).toBeVisible()
 
-  await page.screenshot({ path: '/tmp/phase6-shots/goals-desktop-dark.png', fullPage: true })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/goals-desktop-dark.png',
+    fullPage: true,
+  })
   await setTheme(page, 'light')
-  await page.screenshot({ path: '/tmp/phase6-shots/goals-desktop-light.png', fullPage: true })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/goals-desktop-light.png',
+    fullPage: true,
+  })
 
   // Mobile goals (light) with the entry dialog open.
   await page.setViewportSize({ width: 375, height: 812 })
   const fund = page.getByRole('article', { name: 'Emergency fund' })
-  await fund.getByRole('button', { name: 'Add funds to Emergency fund' }).click()
+  await fund
+    .getByRole('button', { name: 'Add funds to Emergency fund' })
+    .click()
   await page.waitForTimeout(300)
-  await page.screenshot({ path: '/tmp/phase6-shots/goal-entry-dialog-mobile.png' })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/goal-entry-dialog-mobile.png',
+  })
   await page.keyboard.press('Escape')
-  await page.screenshot({ path: '/tmp/phase6-shots/goals-mobile-light.png', fullPage: true })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/goals-mobile-light.png',
+    fullPage: true,
+  })
 
   // Dashboard with the strip + goals widget (desktop light, mobile dark).
   await page.goto('/dashboard')
   await page.setViewportSize({ width: 1280, height: 800 })
+  await checkDashboardLayout(page)
   await page.waitForTimeout(500)
-  await page.screenshot({ path: '/tmp/phase6-shots/dashboard-desktop-light.png', fullPage: true })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/dashboard-desktop-light.png',
+    fullPage: true,
+  })
   await page.setViewportSize({ width: 375, height: 812 })
   await setTheme(page, 'dark')
+  await checkDashboardLayout(page)
   await page.waitForTimeout(500)
-  await page.screenshot({ path: '/tmp/phase6-shots/dashboard-mobile-dark.png', fullPage: true })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/dashboard-mobile-dark.png',
+    fullPage: true,
+  })
 })

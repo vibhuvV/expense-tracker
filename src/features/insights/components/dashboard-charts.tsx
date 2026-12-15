@@ -114,10 +114,7 @@ function ChartCard({
   children: ReactNode
 }) {
   return (
-    <section
-      aria-label={title}
-      className="rounded-box border border-base-300 p-4"
-    >
+    <section aria-label={title} className="dashboard-panel p-4 sm:p-5">
       <h3 className="text-sm font-semibold">{title}</h3>
       {description ? (
         <p className="mt-0.5 text-xs text-base-content/60">{description}</p>
@@ -202,7 +199,9 @@ function ChartTooltip({
               }}
               className="size-2 shrink-0 rounded-full"
             />
-            <span className="text-base-content/70">{String(entry.name ?? '')}</span>
+            <span className="text-base-content/70">
+              {String(entry.name ?? '')}
+            </span>
             <span className="ml-auto pl-3 font-medium tabular-nums">
               {exactMoney(entry.value, currency)}
             </span>
@@ -222,7 +221,11 @@ const AXIS_TICK = { fontSize: 11 } as const
  * --------------------------------------------------------------------- */
 
 /** Income vs expenses vs savings over the 12 months ending at `month`. */
-export function TrendChartCard({ series }: { series: DashboardMonth['series'] }) {
+export function TrendChartCard({
+  series,
+}: {
+  series: DashboardMonth['series']
+}) {
   const theme = useChartTheme()
   const months = series.months
   const currencies = currenciesOf([
@@ -280,8 +283,13 @@ export function TrendChartCard({ series }: { series: DashboardMonth['series'] })
                     <ChartTooltip {...props} currency={currency} />
                   )}
                 />
-                <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+                <Legend
+                  iconType="circle"
+                  iconSize={8}
+                  wrapperStyle={{ fontSize: 12 }}
+                />
                 <Bar
+                  isAnimationActive={false}
                   dataKey="income"
                   name="Income"
                   fill={theme.success}
@@ -289,6 +297,7 @@ export function TrendChartCard({ series }: { series: DashboardMonth['series'] })
                   maxBarSize={18}
                 />
                 <Bar
+                  isAnimationActive={false}
                   dataKey="expenses"
                   name="Expenses"
                   fill={theme.error}
@@ -296,6 +305,7 @@ export function TrendChartCard({ series }: { series: DashboardMonth['series'] })
                   maxBarSize={18}
                 />
                 <Line
+                  isAnimationActive={false}
                   dataKey="savings"
                   name="Savings"
                   stroke={theme.primary}
@@ -333,10 +343,11 @@ export function CategoryChartCard({
         )
         const other = byCurrency(categories.other).get(currency) ?? 0
         // Slices + Other add up to the month's full expense total (100%).
-        const otherShare = Math.round(
-          (100 - slices.reduce((sum, slice) => sum + slice.sharePercent, 0)) *
-            10,
-        ) / 10
+        const otherShare =
+          Math.round(
+            (100 - slices.reduce((sum, slice) => sum + slice.sharePercent, 0)) *
+              10,
+          ) / 10
         const rows = [
           ...slices.map((slice) => ({
             // Stable React key even when two categories display alike.
@@ -383,7 +394,10 @@ export function CategoryChartCard({
               />
             }
           >
-            <ResponsiveContainer width="100%" height={Math.max(200, rows.length * 34 + 40)}>
+            <ResponsiveContainer
+              width="100%"
+              height={Math.max(200, rows.length * 34 + 40)}
+            >
               <BarChart
                 data={rows}
                 layout="vertical"
@@ -411,7 +425,13 @@ export function CategoryChartCard({
                   )}
                   cursor={{ fill: theme.grid, fillOpacity: 0.3 }}
                 />
-                <Bar dataKey="amount" name="Spent" radius={[0, 3, 3, 0]} maxBarSize={18}>
+                <Bar
+                  isAnimationActive={false}
+                  dataKey="amount"
+                  name="Spent"
+                  radius={[0, 3, 3, 0]}
+                  maxBarSize={18}
+                >
                   {rows.map((row) => (
                     <Cell key={row.id} fill={row.fill} />
                   ))}
@@ -426,14 +446,21 @@ export function CategoryChartCard({
 }
 
 /** Month-over-month: this month vs last month, income and expenses. */
-export function MonthOverMonthCard({ series }: { series: DashboardMonth['series'] }) {
+export function MonthOverMonthCard({
+  series,
+}: {
+  series: DashboardMonth['series']
+}) {
   const theme = useChartTheme()
   const months = series.months
   const previous = months.at(-2)
   const current = months.at(-1)
   if (!previous || !current) return null
   const currencies = currenciesOf([
-    previous.income, previous.expenses, current.income, current.expenses,
+    previous.income,
+    previous.expenses,
+    current.income,
+    current.expenses,
   ])
   if (currencies.length === 0) return null
   return (
@@ -461,7 +488,11 @@ export function MonthOverMonthCard({ series }: { series: DashboardMonth['series'
             table={
               <HiddenTable
                 caption={`${title}. Exact amounts.`}
-                head={['', formatMonthShort(previous.month), formatMonthShort(current.month)]}
+                head={[
+                  '',
+                  formatMonthShort(previous.month),
+                  formatMonthShort(current.month),
+                ]}
                 rows={rows.map((row) => [
                   row.metric,
                   formatMoney(row.lastMonth, currency),
@@ -495,8 +526,13 @@ export function MonthOverMonthCard({ series }: { series: DashboardMonth['series'
                   )}
                   cursor={{ fill: theme.grid, fillOpacity: 0.3 }}
                 />
-                <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+                <Legend
+                  iconType="circle"
+                  iconSize={8}
+                  wrapperStyle={{ fontSize: 12 }}
+                />
                 <Bar
+                  isAnimationActive={false}
                   dataKey="lastMonth"
                   name={`Last month (${formatMonthShort(previous.month)})`}
                   fill={theme.secondary}
@@ -504,6 +540,7 @@ export function MonthOverMonthCard({ series }: { series: DashboardMonth['series'
                   maxBarSize={28}
                 />
                 <Bar
+                  isAnimationActive={false}
                   dataKey="thisMonth"
                   name={`This month (${formatMonthShort(current.month)})`}
                   fill={theme.primary}
@@ -526,7 +563,10 @@ export function FixedVariableCard({
   fixedVsVariable: FixedVsVariable
 }) {
   const theme = useChartTheme()
-  const currencies = currenciesOf([fixedVsVariable.fixed, fixedVsVariable.variable])
+  const currencies = currenciesOf([
+    fixedVsVariable.fixed,
+    fixedVsVariable.variable,
+  ])
   if (currencies.length === 0) return null
   return (
     <>
@@ -556,9 +596,10 @@ export function FixedVariableCard({
               />
             }
           >
-            <ResponsiveContainer width="100%" height={220}>
+            <ResponsiveContainer width="100%" height={260}>
               <PieChart>
                 <Pie
+                  isAnimationActive={false}
                   data={rows}
                   dataKey="amount"
                   nameKey="name"
@@ -576,7 +617,11 @@ export function FixedVariableCard({
                     <ChartTooltip {...props} currency={currency} />
                   )}
                 />
-                <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+                <Legend
+                  iconType="circle"
+                  iconSize={8}
+                  wrapperStyle={{ fontSize: 12 }}
+                />
               </PieChart>
             </ResponsiveContainer>
           </ChartCard>

@@ -1,10 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { CalendarDays } from 'lucide-react'
 
-import {
-  formatDay,
-  formatDayHeading,
-} from '../../../components/format'
+import { formatDay, formatDayHeading } from '../../../components/format'
 import { LoadingSkeleton } from '../../../components/loading-skeleton'
 import { Money } from '../../../components/money'
 import { useDateFormat } from '../../../hooks/use-date-format'
@@ -34,10 +31,7 @@ export function UpcomingBillsCard({
   const items = query.data?.items.slice(0, 4) ?? []
 
   return (
-    <section
-      aria-label="Upcoming bills"
-      className="rounded-box border border-base-300 p-4"
-    >
+    <section aria-label="Upcoming bills" className="dashboard-panel p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">Upcoming bills</h3>
         {query.data && items.length > 0 ? (

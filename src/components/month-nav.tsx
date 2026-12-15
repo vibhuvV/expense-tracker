@@ -19,7 +19,10 @@ export function MonthNav({ month, currentMonth, onChange }: MonthNavProps) {
   const previous = addMonths(`${month}-01`, -1).slice(0, 7)
   const next = addMonths(`${month}-01`, 1).slice(0, 7)
   return (
-    <nav aria-label="Month" className="flex items-center gap-1">
+    <nav
+      aria-label="Month"
+      className="flex max-w-full items-center rounded-box border border-base-300/70 bg-base-100 p-1 shadow-xs"
+    >
       <button
         type="button"
         className="btn btn-square btn-sm btn-ghost"
@@ -28,7 +31,7 @@ export function MonthNav({ month, currentMonth, onChange }: MonthNavProps) {
       >
         <ChevronLeft aria-hidden="true" className="size-4" />
       </button>
-      <h2 className="min-w-36 text-center text-sm font-semibold tabular-nums">
+      <h2 className="w-36 min-w-0 text-center text-sm font-semibold tabular-nums">
         {formatMonthHeading(month)}
       </h2>
       <button
@@ -41,7 +44,7 @@ export function MonthNav({ month, currentMonth, onChange }: MonthNavProps) {
       </button>
       <button
         type="button"
-        className="btn btn-ghost btn-sm"
+        className="btn btn-ghost btn-sm text-primary disabled:bg-transparent disabled:text-base-content/60"
         aria-label={`Back to the current month, ${formatMonthHeading(currentMonth)}`}
         disabled={month === currentMonth}
         onClick={() => onChange(currentMonth)}

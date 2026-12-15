@@ -1,4 +1,13 @@
-import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  PiggyBank,
+  Percent,
+  Minus,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Money } from '../../../components/money'
@@ -34,11 +43,12 @@ function DeltaBadge({
   const flat = delta.amountMinor === 0
   const Icon = flat ? Minus : up ? TrendingUp : TrendingDown
   const good = flat ? null : up === upIsGood
-  const change = delta.percent === null
-    ? formatMoney(delta.amountMinor, delta.currency)
-    : roundPercent(delta.percent)
+  const change =
+    delta.percent === null
+      ? formatMoney(delta.amountMinor, delta.currency)
+      : roundPercent(delta.percent)
   return (
-    <span className="badge badge-ghost badge-sm gap-0.5 font-normal">
+    <span className="inline-flex flex-wrap items-center gap-x-1 text-xs font-medium tabular-nums">
       <Icon
         aria-hidden="true"
         className={`size-3 ${
@@ -47,26 +57,35 @@ function DeltaBadge({
       />
       {/* Own span so screen readers and tests see one clean value. */}
       <span>{change}</span>
-      <span className="text-base-content/60">vs last month</span>
+      <span className="text-base-content/70">vs last month</span>
     </span>
   )
 }
 
 function KpiCard({
+  icon: Icon,
   title,
   delta,
   upIsGood,
   children,
 }: {
+  icon: LucideIcon
   title: string
   delta?: CurrencyDelta
   upIsGood?: boolean
   children: ReactNode
 }) {
   return (
-    <div className="rounded-box border border-base-300 p-4">
-      <h3 className="text-xs font-medium text-base-content/60">{title}</h3>
-      <div className="mt-1 space-y-0.5">{children}</div>
+    <div className="dashboard-panel min-w-0 p-3 sm:p-4">
+      <h3 className="flex items-center gap-2 text-xs font-medium text-base-content/80 sm:text-sm">
+        <span className="grid size-7 shrink-0 place-items-center rounded-field bg-primary/10 text-primary">
+          <Icon aria-hidden="true" className="size-4" />
+        </span>
+        {title}
+      </h3>
+      <div className="mt-3 space-y-0.5 tracking-tight tabular-nums [overflow-wrap:anywhere]">
+        {children}
+      </div>
       {delta ? (
         <div className="mt-2">
           <DeltaBadge delta={delta} upIsGood={upIsGood ?? true} />
@@ -85,7 +104,11 @@ function AmountLines({
   signed?: boolean
 }) {
   if (totals.length === 0) {
-    return <p className="text-lg font-semibold text-base-content/40">—</p>
+    return (
+      <p className="block text-base font-semibold sm:text-xl xl:text-2xl text-base-content/40">
+        —
+      </p>
+    )
   }
   return (
     <>
@@ -93,7 +116,7 @@ function AmountLines({
         <Money
           key={total.currency}
           value={`${signed && total.amountMinor > 0 ? '+' : ''}${formatMoney(total.amountMinor, total.currency)}`}
-          className={`text-lg font-semibold ${
+          className={`block text-base font-semibold sm:text-xl xl:text-2xl ${
             signed && total.amountMinor < 0 ? 'text-error' : ''
           }`}
         />
@@ -115,21 +138,36 @@ export function KpiCards({
       aria-label="This month's key numbers"
       className="grid grid-cols-2 gap-3 lg:grid-cols-4"
     >
-      <KpiCard title="Income" delta={deltas.income[0]} upIsGood>
+      <KpiCard
+        icon={ArrowDownLeft}
+        title="Income"
+        delta={deltas.income[0]}
+        upIsGood
+      >
         <AmountLines totals={kpis.income} />
       </KpiCard>
-      <KpiCard title="Expenses" delta={deltas.expenses[0]} upIsGood={false}>
+      <KpiCard
+        icon={ArrowUpRight}
+        title="Expenses"
+        delta={deltas.expenses[0]}
+        upIsGood={false}
+      >
         <AmountLines totals={kpis.expenses} />
       </KpiCard>
-      <KpiCard title="Savings">
+      <KpiCard icon={PiggyBank} title="Savings">
         <AmountLines totals={kpis.savings} signed />
       </KpiCard>
-      <KpiCard title="Savings rate">
+      <KpiCard icon={Percent} title="Savings rate">
         {kpis.savingsRate.length === 0 ? (
-          <p className="text-lg font-semibold text-base-content/40">—</p>
+          <p className="block text-base font-semibold sm:text-xl xl:text-2xl text-base-content/40">
+            —
+          </p>
         ) : (
           kpis.savingsRate.map((entry) => (
-            <p key={entry.currency} className="text-lg font-semibold">
+            <p
+              key={entry.currency}
+              className="block text-base font-semibold sm:text-xl xl:text-2xl"
+            >
               {entry.rate === null ? (
                 <span className="text-base-content/40">—</span>
               ) : (

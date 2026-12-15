@@ -6,10 +6,7 @@ import { LoadingSkeleton } from '../../../components/loading-skeleton'
 import { MonthNav } from '../../../components/month-nav'
 import { PageHeader } from '../../../components/page-header'
 import { formatMonthHeading, monthOf } from '../../../components/format'
-import {
-  dashboardMonthQuery,
-  monthInsightsQuery,
-} from '../client/queries'
+import { dashboardMonthQuery, monthInsightsQuery } from '../client/queries'
 import type { DashboardMonth } from '../schema'
 import { BudgetStrip } from './budget-strip'
 import {
@@ -139,20 +136,24 @@ export function DashboardPage({
         <div className="space-y-6">
           <KpiCards kpis={data.kpis} deltas={data.deltas} />
 
-          <BudgetStrip userId={userId} month={month} onSeeAll={onSeeAllBudgets} />
+          <BudgetStrip
+            userId={userId}
+            month={month}
+            onSeeAll={onSeeAllBudgets}
+          />
 
-          <section aria-label="Charts" className="grid gap-4 lg:grid-cols-2">
-            <div className="lg:col-span-2">
+          <section aria-label="Charts" className="grid gap-4 lg:grid-cols-6">
+            <div className="grid gap-4 lg:col-span-4">
               <TrendChartCard series={data.series} />
             </div>
-            {/* The wrapper keeps the category card at its own height instead
-                of stretching to match the stacked column beside it. */}
-            <div className="self-start">
+            <div className="grid gap-4 lg:col-span-2">
+              <FixedVariableCard fixedVsVariable={data.fixedVsVariable} />
+            </div>
+            <div className="grid gap-4 lg:col-span-3">
               <CategoryChartCard categories={data.categories} />
             </div>
-            <div className="grid gap-4">
+            <div className="grid gap-4 lg:col-span-3">
               <MonthOverMonthCard series={data.series} />
-              <FixedVariableCard fixedVsVariable={data.fixedVsVariable} />
             </div>
           </section>
 
@@ -206,7 +207,11 @@ export function DashboardPage({
       {/* The bills projection is month-independent (a 30-day window from the
           server's today), so it shows on empty and error months too. */}
       <div className="mt-6">
-        <UpcomingBillsCard userId={userId} today={today} onSeeAll={onSeeAllBills} />
+        <UpcomingBillsCard
+          userId={userId}
+          today={today}
+          onSeeAll={onSeeAllBills}
+        />
       </div>
     </>
   )

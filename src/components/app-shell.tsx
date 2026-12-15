@@ -9,6 +9,7 @@ import {
   Settings,
   Target,
   Wallet,
+  ChartNoAxesCombined,
 } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { useRef } from 'react'
@@ -50,39 +51,52 @@ const NAV_ITEMS: readonly NavItem[] = [
 
 /** The five mobile tab slots: four primary destinations plus "More".
  * The overflow destinations stay reachable through the sheet and the sidebar. */
-const MOBILE_TABS: readonly NavItem[] = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-  { to: '/recurring', label: 'Recurring', icon: Repeat },
-  { to: '/calendar', label: 'Calendar', icon: CalendarDays },
-]
+const MOBILE_TABS = NAV_ITEMS.slice(0, 4)
+const MOBILE_OVERFLOW = NAV_ITEMS.slice(4)
 
-const MOBILE_OVERFLOW: readonly NavItem[] = [
-  { to: '/budgets', label: 'Budgets', icon: Wallet },
-  { to: '/goals', label: 'Goals', icon: Target },
-  { to: '/net-worth', label: 'Net worth', icon: ChartLine },
-  { to: '/simulator', label: 'Simulator', icon: FlaskConical },
-  { to: '/settings', label: 'Settings', icon: Settings },
-]
+function Brand() {
+  return (
+    <Link
+      to="/dashboard"
+      className="flex items-center gap-2 text-base font-semibold tracking-tight"
+    >
+      <span className="grid size-8 place-items-center rounded-box bg-primary text-primary-content">
+        <ChartNoAxesCombined aria-hidden="true" className="size-5" />
+      </span>
+      Expense Tracker
+    </Link>
+  )
+}
 
 function Sidebar() {
   return (
     <aside className="hidden w-60 shrink-0 flex-col border-r border-base-300 bg-base-200 md:sticky md:top-0 md:flex md:h-dvh">
-      <div className="flex items-center justify-between gap-2 px-5 pb-2 pt-5">
-        <Link
-          to="/dashboard"
-          className="text-lg font-semibold tracking-tight text-base-content"
-        >
-          Expense Tracker
-        </Link>
+      <div className="flex items-center justify-between gap-2 px-4 pb-4 pt-5">
+        <Brand />
         <ThemeMenu />
       </div>
-      <nav aria-label="Primary" className="flex-1 px-3 py-2">
-        <ul className="menu w-full gap-1">
+      <nav
+        aria-label="Primary"
+        className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
+      >
+        <ul className="menu w-full gap-1 p-0">
           {NAV_ITEMS.map((item) => (
-            <li key={item.to}>
-              <Link to={item.to} activeProps={{ className: 'menu-active' }}>
-                <item.icon aria-hidden="true" className="size-4" />
+            <li
+              key={item.to}
+              className={
+                item.to === '/budgets' || item.to === '/settings'
+                  ? 'mt-3 border-t border-base-300/70 pt-3'
+                  : undefined
+              }
+            >
+              <Link
+                to={item.to}
+                className="gap-3 rounded-field px-3 py-3 text-sm font-medium"
+                activeProps={{
+                  className: 'bg-primary text-primary-content shadow-sm',
+                }}
+              >
+                <item.icon aria-hidden="true" className="size-4.5" />
                 {item.label}
               </Link>
             </li>
@@ -99,17 +113,11 @@ function Sidebar() {
 function MobileTopBar() {
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-base-300 bg-base-100/90 px-4 py-2.5 backdrop-blur md:hidden">
-      <span className="text-base font-semibold tracking-tight">
-        Expense Tracker
-      </span>
+      <Brand />
       <ThemeMenu />
     </header>
   )
 }
-
-/** Name, email and sign-out (AC1.5). The signed-in layout only renders once
- * the session is known, so `undefined` here is just the root pending state —
- * show skeletons, never an empty "signed in as nobody". */
 
 function MobileMoreSheet() {
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -125,7 +133,7 @@ function MobileMoreSheet() {
         ref={triggerRef}
         type="button"
         onClick={() => dialogRef.current?.showModal()}
-        className="flex w-full flex-col items-center gap-1 py-2 text-[0.6875rem] text-base-content/60"
+        className="flex w-full flex-col items-center gap-1 py-2 text-[clamp(0.625rem,2.8vw,0.75rem)] text-base-content/75"
       >
         <Ellipsis aria-hidden="true" className="size-5" />
         More
@@ -137,7 +145,7 @@ function MobileMoreSheet() {
         onClose={returnFocusToTrigger}
       >
         <nav aria-label="More destinations">
-          <ul className="menu w-full gap-1">
+          <ul className="menu w-full gap-1 p-0">
             {MOBILE_OVERFLOW.map((item) => (
               <li key={item.to}>
                 <Link
@@ -171,11 +179,13 @@ function BottomTabBar() {
           <li key={item.to}>
             <Link
               to={item.to}
-              inactiveProps={{ className: 'text-base-content/60' }}
-              activeProps={{ className: 'text-primary' }}
+              inactiveProps={{ className: 'text-base-content/75' }}
+              activeProps={{
+                className: 'block bg-primary/10 font-semibold text-primary',
+              }}
             >
               {({ isActive }) => (
-                <span className="flex flex-col items-center gap-1 py-2 text-[0.6875rem]">
+                <span className="flex flex-col items-center gap-1 py-2 text-[clamp(0.625rem,2.8vw,0.75rem)]">
                   <item.icon
                     aria-hidden="true"
                     className={`size-5 ${isActive ? 'text-primary' : ''}`}

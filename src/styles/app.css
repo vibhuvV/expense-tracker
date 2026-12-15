@@ -275,3 +275,10 @@
   color: var(--color-primary);
   font-weight: 600;
 }
+
+.dashboard-panel {
+  border: 1px solid color-mix(in srgb, var(--color-base-300) 72%, transparent);
+  border-radius: var(--radius-box);
+  background: light-dark(var(--color-primary-content), var(--color-base-200));
+  box-shadow: 0 2px 4px rgb(30 18 48 / 4%);
+}

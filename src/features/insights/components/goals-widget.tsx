@@ -24,18 +24,13 @@ export function GoalsWidget({
   const id = useId()
   const query = useQuery(goalsQuery(userId))
   const goals = query.data ?? []
-  const active = goals
-    .filter((goal) => goal.status === 'active')
-    .slice(0, 3)
+  const active = goals.filter((goal) => goal.status === 'active').slice(0, 3)
 
   // No goals at all → no widget (the goals page owns the invite).
   if (query.isSuccess && goals.length === 0) return null
 
   return (
-    <section
-      aria-label="Savings goals"
-      className="rounded-box border border-base-300 p-4"
-    >
+    <section aria-label="Savings goals" className="dashboard-panel p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">Savings goals</h3>
         <button
@@ -91,7 +86,9 @@ export function GoalsWidget({
                   <span className="shrink-0 text-xs text-base-content/60 tabular-nums">
                     <Money
                       value={formatMoney(goal.savedMinor, goal.currency)}
-                      className={goal.savedMinor < 0 ? 'text-error' : 'text-base-content'}
+                      className={
+                        goal.savedMinor < 0 ? 'text-error' : 'text-base-content'
+                      }
                     />{' '}
                     /{' '}
                     <Money
