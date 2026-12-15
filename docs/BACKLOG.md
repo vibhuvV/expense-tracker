@@ -3,10 +3,32 @@
 Ideas that are worth keeping but are **not** in iteration 1. Nothing here gets built without first being added to
 `docs/IMPLEMENTATION_PLAN.md` and approved. Add new ideas here instead of expanding the current phase.
 
+## Product priorities for the next iteration
+
+**Start with people who track spending manually on a phone and want to avoid surprises before payday.**
+This is a proposed audience to test. The [PRD](PRD.md#3-users) currently describes one owner.
+The biggest unknown is whether people will keep their records current enough to trust the answers.
+
+| Order | User question | Smallest useful change | How to test it |
+| --- | --- | --- | --- |
+| 1 | Can I keep up with daily spending? | Pair guided first use (#45) with faster repeat entry (#46). Start with one purchase and one upcoming bill. | Watch five people use a phone with sample data. Aim for four to finish unaided and a median repeat entry under five seconds, matching the PRD. |
+| 2 | Did I miss anything this week? | Build a short weekly review (#47) around existing transactions, budgets and bills. Link each finding to the relevant record. | Run a two-week diary study. Check whether people return in week two without prompting and can name a correction or decision the review helped them make. |
+| 3 | What can I spend before my next income arrives? | Prototype a cash estimate (#48) using a balance the user confirms. | Give participants a scenario with rent already paid, an upcoming EMI and a delayed salary. Check that they can explain the estimate and spot missing information. |
+| Conditional | How do I catch up after missing a week? | If participants abandon entry because of backlogs, move CSV import (#2) ahead of the cash estimate. | Import the same sample statement twice, including a manually entered expense and two legitimate identical purchases. Verify the final ledger with the participant. |
+
+**Measure usefulness** by how many participants complete a second weekly review and identify a decision it helped them make.
+Record task outcomes and timing with consent. Leave financial details out of study notes and logs.
+These are proposed experiments, not observed results. Use sample data until privacy work (#20) and release gates (#26, #37 and Phase 9) are addressed.
+
+**Keep optional work separate.** Prioritize corrections to automatically posted bills (#5) if people repeatedly find incorrect entries.
+Try annual budgets (#10) when irregular expenses cause surprises. Defer dashboard customization (#50) until people can identify information they repeatedly struggle to find.
+
+## Idea register
+
 | # | Idea | Why it is deferred | Depends on |
 | --- | --- | --- | --- |
 | 1 | Link transactions to net-worth accounts and derive balances | Iteration 1 uses manual snapshots | Phase 7 data model |
-| 2 | CSV import, then bank integrations | No external integrations in iteration 1 | 1 |
+| 2 | CSV import with column mapping, a preview, duplicate review and undo by batch, then bank integrations | Test file import separately from bank connectivity. Reimporting a file should flag likely matches without discarding legitimate repeat purchases. | #1 for account mapping |
 | 3 | Multi-currency: FX-rates table, per-currency minor units, conversion in read models | Schema is ready (`amount_minor` + `currency`); UI is INR only | — |
 | 4 | Shared and household accounts (membership, owner set in `Scope`) | Single user in iteration 1 | — |
 | 5 | Review queue for generated bills (confirm, edit or skip before posting) | Spec requires automatic posting; needs a `skipped` status on the ledger | Phase 4 |
@@ -49,3 +71,12 @@ Ideas that are worth keeping but are **not** in iteration 1. Nothing here gets b
 | 42 | Budgets are INR-only: `listForMonth` compares budget amounts against INR spend, so non-INR spend on a budgeted category appears in neither budgets nor unbudgeted (unbudgeted non-INR rows DO appear, sorted by raw minor units across currencies — cosmetic). Schema is currency-ready; needs the FX/currency decision from ADR-0005's multi-currency note | Documented Phase 6 simplification, pinned by tests | multi-currency |
 | 43 | `assertBalance`'s >9e15 branch in the net-worth service is unreachable via the public path — parseAmount caps input at 13 rupee digits (9,999,999,999,999.99). Kept as defence-in-depth; revisit only if the wire contract ever widens | Pinned as contract by the Phase 7 edge suite | — |
 | 44 | Net-worth snapshots list shows future-dated rows (the series/current reads clamp at today, the audit list deliberately does not). Hide or badge future rows if that reads oddly in the UI | Design choice recorded in Phase 7 | when wanted |
+| 45 | Guided first use with contextual empty states | Let people skip setup, add a real purchase, see its effect and optionally add their next bill. Avoid requiring a complete budget or account history. | Existing quick-add and recurring forms |
+| 46 | Faster repeat entry and clearer transaction rows | Show category icons with text, align amounts and distinguish generated entries. Let users reuse a recent purchase with today's date, review the amount and explicitly save a new entry. | Existing transaction form and day groups |
+| 47 | Weekly review with direct actions | Show the last seven days of recorded spending, affected monthly budgets and bills due in the next seven days. Let users inspect generated entries, correct mistakes and add missing purchases. Distinguish missing records from confirmed zero spending. | Existing calendar, filters and budgets. Skipping a generated occurrence depends on #5. |
+| 48 | Cash available until a chosen date | Start from confirmed spendable cash today. Deduct unpaid commitments before the next income and a user-chosen reserve. Show the calculation, shortfall and balance timestamp. Exclude expected income, avoid double-counting paid bills and require confirmation of uncertain items. | Prototype with manual confirmation. Automatic balances depend on #1. |
+| 49 | Consistent controls and feedback across pages | Extend the dashboard styling to forms, lists, dialogs and empty states. Check keyboard focus, contrast, narrow screens and long amounts in both themes. | Coordinate with the Phase 9 accessibility audit (9.4) |
+| 50 | Optional dashboard preferences | Let people pin or hide sections and restore the default order. Test whether simpler defaults solve the problem first. | Feedback from #47 |
+| 51 | Trace concurrent queries on a single PostgreSQL client | The test run raised a pg deprecation warning. Locate the call sites with a warning trace and verify transaction behavior before upgrading. | Before pg 9 |
+| 52 | Investigate aborted requests in production preview | A passing browser journey logged an unexpected aborted request. Reproduce during navigation and distinguish client cancellations from actual failed saves before changing error reporting. | Reproduce with the visual journey |
+| 53 | Benchmark dashboard loading with realistic history | Check the PRD target of under one second with about 5,000 synthetic transactions. Record cold and warm timings and isolate slow queries before optimizing. | Phase 9 performance work |
