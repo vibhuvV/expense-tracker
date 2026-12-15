@@ -6,7 +6,10 @@ import { page } from 'vitest/browser'
 import type { CategoryDto } from '../../src/features/categories/schema'
 import { BudgetsPage } from '../../src/features/budgets/components/budgets-page'
 import { budgetsKeys } from '../../src/features/budgets/client/queries'
-import type { BudgetMonth, BudgetProgress } from '../../src/features/budgets/schema'
+import type {
+  BudgetMonth,
+  BudgetProgress,
+} from '../../src/features/budgets/schema'
 import {
   listBudgetsForMonth,
   removeBudget,
@@ -18,7 +21,11 @@ import { listCategories } from '../../src/features/categories/server/functions'
 // queries read fixtures seeded into the cache; the mocked server functions
 // only answer for unseeded keys or mutations).
 vi.mock('../../src/features/budgets/server/functions', () => ({
+  listBudgetTrash: vi.fn(),
+  restoreBudget: vi.fn(),
+  purgeBudget: vi.fn(),
   listBudgetsForMonth: vi.fn(),
+  listBudgetRevisions: vi.fn(),
   setBudget: vi.fn(),
   removeBudget: vi.fn(),
 }))
@@ -169,9 +176,7 @@ test('AC8.2: an ok budget shows success styling with spent, budget and remaining
   const { container } = renderBudgets({ budgets: [okBudget] })
 
   const card = page.getByRole('article', { name: 'Groceries' })
-  await expect
-    .element(card.getByText('OK', { exact: true }))
-    .toBeVisible()
+  await expect.element(card.getByText('OK', { exact: true })).toBeVisible()
   expect(
     container.querySelector('article[data-status="ok"] progress')!.className,
   ).toContain('progress-success')
@@ -191,9 +196,7 @@ test('AC8.2: exactly 80 % renders the warning state (DTO-driven)', async () => {
       .className,
   ).toContain('progress-warning')
   const card = page.getByRole('article', { name: 'Transport' })
-  await expect
-    .element(card.getByText('Warning', { exact: true }))
-    .toBeVisible()
+  await expect.element(card.getByText('Warning', { exact: true })).toBeVisible()
   await expect.element(card.getByText('₹1,000.00')).toBeVisible()
 })
 
@@ -204,17 +207,13 @@ test('AC8.2: exactly 100 % renders the over state (DTO-driven)', async () => {
     container.querySelector('article[data-status="over"] progress')!.className,
   ).toContain('progress-error')
   const card = page.getByRole('article', { name: 'Groceries' })
-  await expect
-    .element(card.getByText('Over', { exact: true }))
-    .toBeVisible()
+  await expect.element(card.getByText('Over', { exact: true })).toBeVisible()
   await expect.element(card.getByText('Fully spent')).toBeVisible()
 })
 
 test('AC8.2: an overspent budget shows the over amount in the error colour', async () => {
   renderBudgets({
-    budgets: [
-      { ...overBudget, spentMinor: 600_000, remainingMinor: -100_000 },
-    ],
+    budgets: [{ ...overBudget, spentMinor: 600_000, remainingMinor: -100_000 }],
   })
 
   const card = page.getByRole('article', { name: 'Groceries' })
@@ -235,10 +234,10 @@ test('AC8.5: the unbudgeted one-click set saves the raw amount and invalidates b
   })
 
   const row = page.getByRole('article', { name: 'Eating out' })
-  await expect
-    .element(row.getByText('Spent so far ₹1,200.00'))
-    .toBeVisible()
-  await row.getByRole('textbox', { name: 'Monthly budget for Eating out' }).fill('2,000')
+  await expect.element(row.getByText('Spent so far ₹1,200.00')).toBeVisible()
+  await row
+    .getByRole('textbox', { name: 'Monthly budget for Eating out' })
+    .fill('2,000')
   await row.getByRole('button', { name: 'Set budget' }).click()
 
   expect(setBudget).toHaveBeenCalledWith({
@@ -259,14 +258,18 @@ test('AC8.5: the one-click set reports contract messages and never calls the ser
   renderBudgets({ unbudgeted })
 
   const row = page.getByRole('article', { name: 'Eating out' })
-  await row.getByRole('textbox', { name: 'Monthly budget for Eating out' }).fill('abc')
+  await row
+    .getByRole('textbox', { name: 'Monthly budget for Eating out' })
+    .fill('abc')
   await row.getByRole('button', { name: 'Set budget' }).click()
   await expect
     .element(page.getByText('Enter a number, like 1,250.50.'))
     .toBeVisible()
   expect(setBudget).not.toHaveBeenCalled()
 
-  await row.getByRole('textbox', { name: 'Monthly budget for Eating out' }).fill('')
+  await row
+    .getByRole('textbox', { name: 'Monthly budget for Eating out' })
+    .fill('')
   await row.getByRole('button', { name: 'Set budget' }).click()
   await expect.element(page.getByText('Enter an amount.')).toBeVisible()
   expect(setBudget).not.toHaveBeenCalled()
@@ -315,7 +318,9 @@ test('AC8.1: the set-budget dialog saves against the viewed month', async () => 
     .element(dialog.getByText(/Monthly limit for June 2026/))
     .toBeVisible()
 
-  await dialog.getByRole('combobox', { name: 'Category' }).selectOptions(GROCERIES)
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOptions(GROCERIES)
   await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('5000')
   await expect.element(dialog.getByText(/Sets a limit of/)).toBeVisible()
   await dialog.getByRole('button', { name: 'Save budget' }).click()
@@ -367,7 +372,9 @@ test('AC8.3: past months hide the set/edit affordances and disable the inline se
   })
 
   await expect
-    .element(page.getByText(/budgets can only be set or changed from June 2026/))
+    .element(
+      page.getByText(/budgets can only be set or changed from June 2026/),
+    )
     .toBeVisible()
   await expect
     .element(page.getByRole('button', { name: 'Set budget' }).first())
@@ -377,6 +384,8 @@ test('AC8.3: past months hide the set/edit affordances and disable the inline se
     .element(page.getByRole('button', { name: 'Edit Groceries budget' }))
     .not.toBeInTheDocument()
   await expect
-    .element(page.getByRole('textbox', { name: 'Monthly budget for Eating out' }))
+    .element(
+      page.getByRole('textbox', { name: 'Monthly budget for Eating out' }),
+    )
     .toBeDisabled()
 })

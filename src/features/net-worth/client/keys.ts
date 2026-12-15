@@ -8,8 +8,6 @@
  * test) — the same server chain a query factory needs and a mutation-only
  * importer must never load.
  */
-import type { QueryClient } from '@tanstack/react-query'
-
 export const netWorthKeys = {
   /** Root of every net-worth query; prefix-matches everything below it. */
   root: (userId: string) => ['net-worth', userId] as const,
@@ -22,14 +20,12 @@ export const netWorthKeys = {
   /** The recent per-account snapshot rows for the history table. */
   snapshots: (userId: string) =>
     [...netWorthKeys.root(userId), 'snapshots'] as const,
-}
-
-/**
- * One helper for the aggregate: a snapshot save (or an account
- * create/edit/archive) moves the current balances, the chart and the
- * snapshot history together. Net worth is independent of transactions —
- * no cross-feature invalidation.
- */
-export function invalidateNetWorth(client: QueryClient, userId: string) {
-  return client.invalidateQueries({ queryKey: netWorthKeys.root(userId) })
+  /** AC14.2: one account's edit history. Nested under the root so the
+   * aggregate invalidation refreshes open history too. */
+  revisions: (userId: string, accountId: string) =>
+    [...netWorthKeys.root(userId), 'revisions', accountId] as const,
+  /** AC14.1: the accounts' Trash entries (one capped list, no cursor).
+   * Nested under the root so the aggregate invalidation refreshes the
+   * Trash too — every account mutation covers lists and Trash together. */
+  trash: (userId: string) => [...netWorthKeys.root(userId), 'trash'] as const,
 }

@@ -91,9 +91,11 @@ function renderPage(kind: 'expense') {
         userId={USER}
         today="2026-03-15"
         month={MONTH}
-        kind={kind}
+        filters={{ month: MONTH, kind, pageSize: 50 }}
         onMonthChange={vi.fn()}
         onKindChange={vi.fn()}
+        onFiltersChange={vi.fn()}
+        onClearFilters={vi.fn()}
       />
     </QueryClientProvider>,
   )

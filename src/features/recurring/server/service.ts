@@ -22,6 +22,7 @@
 import { getCategory } from '../../categories/server/service'
 import type { RecurringFrequency } from '../contracts'
 import { nextOccurrence, occurrencesBetween } from '../engine/schedule'
+import type { RevisionDto } from '../../transactions/schema'
 import {
   createRuleInput,
   draftFromTransactionInput,
@@ -79,6 +80,15 @@ const RULES_LIST_CAP = 200
 
 /** AC5.8's yearly cost window: [today, today + 1 year). */
 const YEARLY_COST_MONTHS = 12
+
+/**
+ * Phase 8 caps (task 8.5): rules, their history and the Trash are
+ * low-volume read models — capped newest-first reads, no cursor paging
+ * (same rationale as RULES_LIST_CAP). Documented for the unified Trash /
+ * history UI: nothing older than the cap is reachable.
+ */
+export const REVISIONS_CAP = 200
+export const TRASH_CAP = 200
 
 /** Field-level revision payload: { [field]: { before, after } } (ADR-0015). */
 type FieldDiff = Record<string, { before: RevisionValue; after: RevisionValue }>
@@ -704,6 +714,173 @@ export async function deleteRule(
     )
     return { id }
   })
+}
+
+/**
+ * One rule's edit history (AC14.2): newest first, capped at REVISIONS_CAP.
+ * Foreign ids return an empty list — never a leak (ADR-0004).
+ */
+export async function listRuleRevisions(
+  scope: Scope,
+  input: unknown,
+): Promise<RevisionDto[]> {
+  const { id } = parseRecurringInput(ruleIdInput, input)
+  const rows = await repo.listRuleRevisions(scope, id, REVISIONS_CAP)
+  return rows.map(toRevisionDto)
+}
+
+function toRevisionDto(row: repo.RevisionRow): RevisionDto {
+  return {
+    id: row.id,
+    action: row.action,
+    // The writer only ever stores RevisionValue-shaped diffs; the jsonb
+    // column's wide type is narrowed here at the boundary (transactions
+    // precedent).
+    diff: row.diff as RevisionDto['diff'],
+    createdAt: row.createdAt.toISOString(),
+  }
+}
+
+/**
+ * Trash restore (AC14.1): un-soft-deletes a rule whose deleted_at is set.
+ * Cancel is terminal (AC5.5), so a cancelled rule is refused even if a
+ * deleted_at was set on it another way. Restoring never backfills (A5,
+ * Architecture §6): an ACTIVE rule's generation restarts from today —
+ * generate_from_date moves forward to max(generate_from_date, today), the
+ * same rule resumeRule applies — and the run stamp is cleared so the
+ * materialiser picks the rule up on the user's next request (AC14.3). A
+ * paused rule returns paused. The revision row commits in the SAME
+ * transaction (ADR-0015).
+ */
+export async function restoreRule(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<RecurringRuleDto> {
+  const { id } = parseRecurringInput(ruleIdInput, input)
+  const today = await todayFor(scope, now)
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const existing = await repo.lockRuleById(scope, id, tx)
+    if (!existing) throw new AppError('NOT_FOUND', 'Recurring rule not found.')
+    if (!existing.deletedAt) {
+      throw new AppError('CONFLICT', 'This rule is not in Trash.')
+    }
+    assertNotCancelled(existing)
+
+    const generateFromDate =
+      existing.status === 'active' && existing.generateFromDate < today
+        ? today
+        : existing.generateFromDate
+    const updated = await repo.updateRuleById(
+      scope,
+      id,
+      { deletedAt: null, generateFromDate, updatedAt: now },
+      tx,
+    )
+    if (!updated) throw new AppError('NOT_FOUND', 'Recurring rule not found.')
+
+    const diff: FieldDiff = {
+      deletedAt: { before: existing.deletedAt.toISOString(), after: null },
+    }
+    if (generateFromDate !== existing.generateFromDate) {
+      diff.generateFromDate = {
+        before: existing.generateFromDate,
+        after: generateFromDate,
+      }
+    }
+    await repo.writeRevision(
+      scope,
+      {
+        entityType: RECURRING_RULE_ENTITY,
+        entityId: id,
+        action: 'restore',
+        diff,
+        createdAt: now,
+      },
+      tx,
+    )
+    // The restored rule may be due TODAY — clear the stamp so the user's
+    // next request re-runs the materialiser (AC5.2/ADR-0008, as resume).
+    if (existing.status === 'active') {
+      await repo.clearRunStamp(scope, tx)
+    }
+    return toDtoWithCount(
+      scope,
+      requireRule(await repo.findRuleWithCategoryById(scope, id, tx)),
+      today,
+      tx,
+    )
+  })
+}
+
+/**
+ * Trash purge (AC14.1): hard-deletes an already soft-deleted rule. The
+ * AC5.10 guard is re-asserted (a rule with ledger occurrences is refused) —
+ * deleted rules never have any by definition (deleteRule refuses them), so
+ * this is a state assert, not a UI constraint. No new revision row, exactly
+ * like the transactions purge: the existing delete revision remains as the
+ * audit trail and revision rows are never cascaded, so history outlives
+ * the purge (ADR-0015).
+ */
+export async function purgeRule(
+  scope: Scope,
+  input: unknown,
+): Promise<RuleIdInput> {
+  const { id } = parseRecurringInput(ruleIdInput, input)
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const existing = await repo.lockRuleById(scope, id, tx)
+    if (!existing) throw new AppError('NOT_FOUND', 'Recurring rule not found.')
+    if (!existing.deletedAt) {
+      throw new AppError(
+        'CONFLICT',
+        'Move the rule to Trash before deleting it permanently.',
+      )
+    }
+    const occurrences = await repo.countOccurrencesByRule(scope, id, tx)
+    if (occurrences > 0) {
+      throw new AppError(
+        'CONFLICT',
+        `This rule still has ${occurrences} ledger occurrence(s) and cannot be deleted.`,
+      )
+    }
+    if (!(await repo.deleteRuleById(scope, id, tx))) {
+      throw new AppError('NOT_FOUND', 'Recurring rule not found.')
+    }
+    return { id }
+  })
+}
+
+/** One unified-Trash entry (AC14.1) — the shape the Trash page merges. */
+export interface RuleTrashItem {
+  entityType: typeof RECURRING_RULE_ENTITY
+  entityId: string
+  label: string
+  /** ISO 8601 instant of the soft delete (the Trash list sorts on it). */
+  deletedAt: string
+  canRestore: boolean
+  canPurge: boolean
+}
+
+/**
+ * The rules' Trash list (AC14.1): trashed rules, newest deletion first,
+ * capped at TRASH_CAP, with the restore/purge flags. canPurge mirrors the
+ * purge guard: only rules without ledger occurrences (all of them, given
+ * the AC5.10 delete rule — computed, not assumed).
+ */
+export async function listRuleTrash(scope: Scope): Promise<RuleTrashItem[]> {
+  const rows = await repo.listDeletedRulesWithCategory(scope, TRASH_CAP)
+  const counts = await repo.occurrenceCountsByRule(
+    scope,
+    rows.map((row) => row.rule.id),
+  )
+  return rows.map((row) => ({
+    entityType: RECURRING_RULE_ENTITY,
+    entityId: row.rule.id,
+    label: row.rule.title,
+    deletedAt: row.rule.deletedAt?.toISOString() ?? '',
+    canRestore: row.rule.status !== 'cancelled',
+    canPurge: (counts.get(row.rule.id) ?? 0) === 0,
+  }))
 }
 
 /** The rules list (AC5.8): capped, with the unfiltered total. */

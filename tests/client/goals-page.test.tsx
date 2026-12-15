@@ -17,7 +17,11 @@ import {
 // queries read fixtures seeded into the cache; the mocked server functions
 // answer the mutations).
 vi.mock('../../src/features/goals/server/functions', () => ({
+  listGoalTrash: vi.fn(),
+  unarchiveGoal: vi.fn(),
+  purgeGoal: vi.fn(),
   listGoals: vi.fn(),
+  listGoalRevisions: vi.fn(),
   createGoal: vi.fn(),
   updateGoal: vi.fn(),
   archiveGoal: vi.fn(),
@@ -115,14 +119,16 @@ test('AC11.1: goal cards show progress, amounts and the required monthly saving'
     .element(card.getByText(/Saved ₹3,000\.00 of ₹12,000\.00/))
     .toBeVisible()
   await expect.element(card.getByText('₹9,000.00')).toBeVisible()
+  await expect.element(card.getByText(/Target date: 15 Mar 2027/)).toBeVisible()
   await expect
-    .element(card.getByText(/Target date: 15 Mar 2027/))
+    .element(
+      card.getByText(/Save ₹5,000\.00 per month to finish by 15 Mar 2027\./),
+    )
     .toBeVisible()
   await expect
-    .element(card.getByText(/Save ₹5,000\.00 per month to finish by 15 Mar 2027\./))
-    .toBeVisible()
-  await expect
-    .element(card.getByRole('progressbar', { name: 'Progress saving for Japan trip' }))
+    .element(
+      card.getByRole('progressbar', { name: 'Progress saving for Japan trip' }),
+    )
     .toBeVisible()
 })
 
@@ -143,7 +149,9 @@ test('AC11.1: an absent target date shows the em dash too', async () => {
     .element(card.getByText(/Monthly saving: — \(no target date set\)/))
     .toBeVisible()
   // Nothing saved → the withdraw trigger is disabled.
-  const withdraw = card.getByRole('button', { name: 'Withdraw from Rainy day fund' })
+  const withdraw = card.getByRole('button', {
+    name: 'Withdraw from Rainy day fund',
+  })
   await expect.element(withdraw).toHaveAttribute('aria-disabled', 'true')
 })
 
@@ -210,9 +218,7 @@ test('AC11.3: withdraw is guarded below the available amount', async () => {
   await dialog.getByRole('textbox', { name: 'Amount' }).fill('99999')
   await dialog.getByRole('button', { name: 'Withdraw' }).click()
   await expect
-    .element(
-      page.getByText('That is more than the ₹3,000.00 saved so far.'),
-    )
+    .element(page.getByText('That is more than the ₹3,000.00 saved so far.'))
     .toBeVisible()
   expect(withdrawGoalEntry).not.toHaveBeenCalled()
 
@@ -233,15 +239,11 @@ test('AC11.2: archive asks for confirmation and reports it', async () => {
   await page.getByRole('button', { name: 'Archive Japan trip' }).click()
   const dialog = page.getByRole('dialog', { name: 'Archive goal' })
   await expect.element(dialog).toBeVisible()
-  await expect
-    .element(dialog.getByText(/Archive “Japan trip”/))
-    .toBeVisible()
+  await expect.element(dialog.getByText(/Archive “Japan trip”/)).toBeVisible()
 
   await dialog.getByRole('button', { name: 'Archive goal' }).click()
   expect(archiveGoal).toHaveBeenCalledWith({ data: { id: japanTrip.id } })
-  await expect
-    .element(page.getByText('Archived Japan trip.'))
-    .toBeVisible()
+  await expect.element(page.getByText('Archived Japan trip.')).toBeVisible()
 })
 
 test('AC11.1: achieve asks for confirmation and warns it is permanent', async () => {
@@ -254,9 +256,7 @@ test('AC11.1: achieve asks for confirmation and warns it is permanent', async ()
   await page.getByRole('button', { name: 'Mark Japan trip achieved' }).click()
   const dialog = page.getByRole('dialog', { name: 'Mark goal achieved' })
   await expect.element(dialog).toBeVisible()
-  await expect
-    .element(dialog.getByText(/permanent/))
-    .toBeVisible()
+  await expect.element(dialog.getByText(/permanent/)).toBeVisible()
 
   await dialog.getByRole('button', { name: 'Mark achieved' }).click()
   expect(achieveGoal).toHaveBeenCalledWith({ data: { id: japanTrip.id } })
@@ -271,4 +271,50 @@ test('AC11.1: with no goals the page shows the empty state', async () => {
   await expect
     .element(page.getByRole('heading', { name: 'No goals yet' }))
     .toBeVisible()
+})
+
+// The e2e spec (tests/e2e/visual.spec.ts) clicks the UNSCOPED 'New goal'
+// button, so strict mode demands exactly one in every query state. Fixed
+// to the budgets precedent: the PageHeader action is the ONLY create
+// trigger — the empty state points at it in copy instead of rendering its
+// own dialog (which caused the one-off strict-mode flake). The header
+// action is unconditional, so it is present in pending/error/empty/loaded.
+test('empty and loaded: exactly one New goal trigger, and it opens the dialog', async () => {
+  // Empty page: one trigger (in the banner), copy pointing at it.
+  renderGoals([])
+  const triggers = page.getByRole('button', { name: 'New goal' })
+  expect(await triggers.elements()).toHaveLength(1)
+  await expect.element(page.getByText(/Press New goal above/)).toBeVisible()
+
+  const headerTrigger = page
+    .getByRole('banner')
+    .getByRole('button', { name: 'New goal' })
+  const dialog = page.getByRole('dialog', { name: 'New goal' })
+
+  // Opening (scoped to the header banner), closing and reopening never
+  // exposes more than one 'New goal' dialog.
+  await headerTrigger.click()
+  await expect.element(dialog).toBeVisible()
+  expect(await dialog.elements()).toHaveLength(1)
+  // Two 'Close dialog' buttons live inside one dialog (header X + footer)
+  // — closing either is the point; `.first()` is the established choice.
+  await dialog.getByRole('button', { name: 'Close dialog' }).first().click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  await headerTrigger.click()
+  await expect.element(dialog).toBeVisible()
+  expect(
+    await page.getByRole('dialog', { name: 'New goal' }).elements(),
+  ).toHaveLength(1)
+
+  // Loaded page: still exactly one trigger — the per-card dialogs are
+  // 'Edit <name>' — and it still opens.
+  cleanup()
+  renderGoals([japanTrip])
+  expect(await triggers.elements()).toHaveLength(1)
+  await page
+    .getByRole('banner')
+    .getByRole('button', { name: 'New goal' })
+    .click()
+  await expect.element(dialog).toBeVisible()
+  expect(await dialog.elements()).toHaveLength(1)
 })

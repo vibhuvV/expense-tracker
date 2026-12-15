@@ -36,6 +36,7 @@ import {
 } from '../../src/features/categories/server/service'
 import {
   createTransaction,
+  emptyTrash,
   listRevisions,
   listTransactions,
   listTrash,
@@ -1008,12 +1009,25 @@ describe('filters: year ends, escaping, trash exclusion (AC3.8)', () => {
     ])
   })
 
-  test('q matches notes only, and an empty q means no filter', async () => {
-    await addTx(scopeA, { amount: '10', notes: 'vendor lunch' })
-    // The category NAME is not searched (contract: notes contains only).
-    expect((await listTransactions(scopeA, { q: 'Coffee' })).items).toEqual([])
+  test('q matches notes, tag names and category names; empty q means no filter (Phase 8 scope)', async () => {
+    const byNote = await addTx(scopeA, { amount: '10', notes: 'vendor lunch' })
+    // The scope grew in Phase 8: the category NAME and TAG names match too.
+    const byCategory = await addTx(scopeA, { amount: '11' }) // category: Coffee
+    const byTag = await addTx(scopeA, { amount: '12', tags: ['takeaway'] })
+
+    const matched = (await listTransactions(scopeA, { q: 'coFFee' })).items.map(
+      (row) => row.id,
+    )
+    expect(matched).toContain(byCategory.id)
+    const tagged = (
+      await listTransactions(scopeA, { q: 'TAKEAWAY' })
+    ).items.map((row) => row.id)
+    expect(tagged).toEqual([byTag.id])
+    expect((await listTransactions(scopeA, { q: 'lunch' })).items).toEqual([
+      expect.objectContaining({ id: byNote.id }),
+    ])
     // '' is stored as "no filter", not "match nothing".
-    expect((await listTransactions(scopeA, { q: '' })).items).toHaveLength(1)
+    expect((await listTransactions(scopeA, { q: '' })).items).toHaveLength(3)
   })
 
   test('a literal backslash in q matches only notes containing a backslash', async () => {
@@ -1501,5 +1515,223 @@ describe('two-user isolation: trash, purge and cursors (ADR-0004)', () => {
     expect(
       (await listTransactions(scopeB, {})).items.map((row) => row.id),
     ).toEqual([])
+  })
+})
+
+describe('emptyTrash (AC14.1)', () => {
+  test('purges every soft-deleted row only; live rows, tag names and history survive', async () => {
+    const live = await addTx(scopeA, { amount: '10', tags: ['keep'] })
+    const trashed1 = await addTx(scopeA, { amount: '20', tags: ['gone'] })
+    const trashed2 = await addTx(scopeA, {
+      kind: 'income',
+      amount: '30',
+      categoryId: incomeA,
+    })
+    await softDeleteTransaction(scopeA, { id: trashed1.id }, DELETED_AT)
+    await softDeleteTransaction(scopeA, { id: trashed2.id }, RESTORED_AT)
+
+    expect(await emptyTrash(scopeA)).toEqual({ count: 2 })
+
+    // Only the live row remains, untouched.
+    const remaining = await db
+      .select({
+        id: transactionsTable.id,
+        deletedAt: transactionsTable.deletedAt,
+      })
+      .from(transactionsTable)
+    expect(remaining).toEqual([{ id: live.id, deletedAt: null }])
+    expect((await listTrash(scopeA, {})).items).toEqual([])
+
+    // The purged rows' tag links are gone but the shared dictionary keeps
+    // the name (unlinking is not deletion — same as a single purge).
+    expect(
+      await db
+        .select()
+        .from(transactionTags)
+        .where(
+          inArray(transactionTags.transactionId, [trashed1.id, trashed2.id]),
+        ),
+    ).toEqual([])
+    expect(
+      (await db.select({ name: tagsTable.name }).from(tagsTable))
+        .map((row) => row.name)
+        .sort(),
+    ).toEqual(['gone', 'keep'])
+    expect(
+      (await listTransactions(scopeA, {})).items.find(
+        (row) => row.id === live.id,
+      )?.tags,
+    ).toEqual(['keep'])
+
+    // Revision rows outlive the purge (ADR-0015) — readable for both.
+    for (const purged of [trashed1, trashed2]) {
+      expect(
+        (await revisionsOf(scopeA, purged.id)).map((r) => r.action),
+      ).toEqual(['delete', 'create'])
+    }
+  })
+
+  test('an empty trash succeeds with count 0, twice, and touches nothing', async () => {
+    const live = await addTx(scopeA, { amount: '10' })
+    expect(await emptyTrash(scopeA)).toEqual({ count: 0 })
+    expect(await emptyTrash(scopeA)).toEqual({ count: 0 })
+    expect(
+      (await listTransactions(scopeA, {})).items.map((row) => row.id),
+    ).toEqual([live.id])
+
+    // After one row is purged, the trash is empty again: count 0.
+    await softDeleteTransaction(scopeA, { id: live.id }, DELETED_AT)
+    expect(await emptyTrash(scopeA)).toEqual({ count: 1 })
+    expect(await emptyTrash(scopeA)).toEqual({ count: 0 })
+    expect(await db.select().from(transactionsTable)).toEqual([])
+  })
+
+  test('generated rows clear their ledger links without regenerating (ADR-0007)', async () => {
+    const ruleId = (
+      await db
+        .insert(recurringRules)
+        .values({
+          id: crypto.randomUUID(),
+          userId: userA,
+          kind: 'expense',
+          title: 'Rent',
+          amountMinor: 2_400_000,
+          currency: 'INR',
+          categoryId: expenseA,
+          frequency: 'monthly',
+          startDate: '2026-06-10',
+          generateFromDate: '2026-06-10',
+          status: 'active',
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .returning({ id: recurringRules.id })
+    )[0]?.id
+    if (!ruleId) throw new Error('rule insert returned no row')
+    expect((await materializeForUser(scopeA, NOW)).transactionsCreated).toBe(1)
+    const [generated] = await db
+      .select({ id: transactionsTable.id })
+      .from(transactionsTable)
+      .where(eq(transactionsTable.recurringRuleId, ruleId))
+    if (!generated) throw new Error('materialiser created no transaction')
+    await softDeleteTransaction(scopeA, { id: generated.id }, DELETED_AT)
+
+    expect(await emptyTrash(scopeA)).toEqual({ count: 1 })
+
+    // The ledger row REMAINS with a cleared link (ADR-0007).
+    const occurrences = await db
+      .select()
+      .from(recurringOccurrences)
+      .where(eq(recurringOccurrences.ruleId, ruleId))
+    expect(occurrences).toHaveLength(1)
+    expect(occurrences[0]?.dueDate).toBe('2026-06-10')
+    expect(occurrences[0]?.transactionId).toBeNull()
+
+    const nextDay = await materializeForUser(
+      scopeA,
+      new Date('2026-07-15T10:30:00.000Z'),
+    )
+    expect(nextDay.transactionsCreated).toBe(1)
+    const dates = await db
+      .select({ date: transactionsTable.date })
+      .from(transactionsTable)
+      .where(eq(transactionsTable.recurringRuleId, ruleId))
+    expect(dates.map((row) => row.date)).toEqual(['2026-07-10'])
+  })
+
+  test('a MIXED trash (generated + manual) empties in one call; only the ledger row survives', async () => {
+    // One rule occurrence AND one manual row share the trash: the empty must
+    // clear the generated row's ledger link and hard-delete both, then a
+    // later materialiser run posts only the NEXT occurrence — the manual row
+    // never comes back and the emptied occurrence is never regenerated.
+    const ruleId = (
+      await db
+        .insert(recurringRules)
+        .values({
+          id: crypto.randomUUID(),
+          userId: userA,
+          kind: 'expense',
+          title: 'Rent',
+          amountMinor: 2_400_000,
+          currency: 'INR',
+          categoryId: expenseA,
+          frequency: 'monthly',
+          startDate: '2026-06-10',
+          generateFromDate: '2026-06-10',
+          status: 'active',
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .returning({ id: recurringRules.id })
+    )[0]?.id
+    if (!ruleId) throw new Error('rule insert returned no row')
+    expect((await materializeForUser(scopeA, NOW)).transactionsCreated).toBe(1)
+    const [generated] = await db
+      .select({ id: transactionsTable.id })
+      .from(transactionsTable)
+      .where(eq(transactionsTable.recurringRuleId, ruleId))
+    if (!generated) throw new Error('materialiser created no transaction')
+    const manual = await addTx(scopeA, { amount: '77', date: '2026-06-12' })
+
+    await softDeleteTransaction(scopeA, { id: generated.id }, DELETED_AT)
+    await softDeleteTransaction(scopeA, { id: manual.id }, DELETED_AT)
+
+    expect(await emptyTrash(scopeA)).toEqual({ count: 2 })
+    expect(await listTransactions(scopeA, {})).toEqual({
+      items: [],
+      nextCursor: null,
+    })
+
+    // The ledger row remains, unlinked; the manual row is gone entirely.
+    const occurrences = await db
+      .select({ transactionId: recurringOccurrences.transactionId })
+      .from(recurringOccurrences)
+      .where(eq(recurringOccurrences.ruleId, ruleId))
+    expect(occurrences).toEqual([{ transactionId: null }])
+    expect(
+      await db
+        .select({ id: transactionsTable.id })
+        .from(transactionsTable)
+        .where(eq(transactionsTable.id, manual.id)),
+    ).toEqual([])
+
+    // Idempotency after the mixed empty: only 2026-07-10 is posted.
+    const nextDay = await materializeForUser(
+      scopeA,
+      new Date('2026-07-15T10:30:00.000Z'),
+    )
+    expect(nextDay.transactionsCreated).toBe(1)
+    const dates = await db
+      .select({ date: transactionsTable.date })
+      .from(transactionsTable)
+      .where(eq(transactionsTable.recurringRuleId, ruleId))
+    expect(dates.map((row) => row.date)).toEqual(['2026-07-10'])
+  })
+
+  test('two-user isolation: user A’s empty never touches user B’s trash', async () => {
+    const aLive = await addTx(scopeA, { amount: '10' })
+    const aTrashed = await addTx(scopeA, { amount: '20' })
+    const bLive = await addTx(scopeB, { amount: '30' })
+    const bTrashed = await addTx(scopeB, { amount: '40' })
+    await softDeleteTransaction(scopeA, { id: aTrashed.id }, DELETED_AT)
+    await softDeleteTransaction(scopeB, { id: bTrashed.id }, DELETED_AT)
+
+    expect(await emptyTrash(scopeA)).toEqual({ count: 1 })
+
+    expect(
+      (await listTransactions(scopeA, {})).items.map((row) => row.id),
+    ).toEqual([aLive.id])
+    expect((await listTrash(scopeA, {})).items).toEqual([])
+    // B is untouched by A's empty — trash and live rows alike.
+    expect((await listTrash(scopeB, {})).items.map((row) => row.id)).toEqual([
+      bTrashed.id,
+    ])
+    expect(
+      (await listTransactions(scopeB, {})).items.map((row) => row.id),
+    ).toEqual([bLive.id])
+
+    // B can still empty their own trash afterwards.
+    expect(await emptyTrash(scopeB)).toEqual({ count: 1 })
+    expect((await listTrash(scopeB, {})).items).toEqual([])
   })
 })

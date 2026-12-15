@@ -1,5 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 
+import { invalidateHealthScore } from '../../health-score/client/keys'
 import type { RuleFilters } from '../schema'
 import {
   calendarDay,
@@ -7,6 +9,8 @@ import {
   getRule,
   getRuleDraftFromTransaction,
   getUpcomingBills,
+  listRuleRevisions,
+  listRuleTrash,
   listRules,
 } from '../server/functions'
 import {
@@ -20,7 +24,6 @@ import { readRecurringError } from './request-error'
 export {
   calendarDayKeys,
   calendarKeys,
-  invalidateRecurring,
   recurringKeys,
   upcomingKeys,
 } from './keys'
@@ -100,6 +103,40 @@ export function openRuleQuery(userId: string, ruleId: string) {
   })
 }
 
+/** AC14.2: one rule's edit history, newest first (capped). */
+export function ruleRevisionsQuery(userId: string, ruleId: string) {
+  return queryOptions({
+    queryKey: recurringKeys.revisions(userId, ruleId),
+    queryFn: async ({ signal }) => {
+      try {
+        return await listRuleRevisions({ data: { id: ruleId }, signal })
+      } catch (error) {
+        throw new Error(
+          (await readRecurringError(error, 'Could not load the history.'))
+            .message,
+        )
+      }
+    },
+  })
+}
+
+/** AC14.1: the rules' Trash entries (capped, newest deletion first). */
+export function ruleTrashQuery(userId: string) {
+  return queryOptions({
+    queryKey: recurringKeys.trash(userId),
+    queryFn: async ({ signal }) => {
+      try {
+        return await listRuleTrash({ signal })
+      } catch (error) {
+        throw new Error(
+          (await readRecurringError(error, 'Could not load the deleted rules.'))
+            .message,
+        )
+      }
+    },
+  })
+}
+
 /**
  * One month of per-day income/expense totals (calendar redesign). The
  * browser sends only the month — "today" is injected server-side in the
@@ -138,4 +175,26 @@ export function calendarDayQuery(userId: string, date: string) {
       }
     },
   })
+}
+
+/**
+ * One helper for the aggregate: rules (including their Trash), upcoming
+ * and both calendar families, plus the health score (8.4 handoff — every
+ * rule change can move the current-month components). Callers that can
+ * also surface a newly generated transaction (create, resume, cancel…)
+ * chain the transactions feature's own invalidation helper alongside
+ * this one.
+ *
+ * Defined HERE, not in keys.ts: it composes another feature's invalidator
+ * (a server-function chain), and keys must stay loadable by mutation-only
+ * importers without dragging any server graph in.
+ */
+export function invalidateRecurring(client: QueryClient, userId: string) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: recurringKeys.root(userId) }),
+    client.invalidateQueries({ queryKey: upcomingKeys.root(userId) }),
+    client.invalidateQueries({ queryKey: calendarKeys.root(userId) }),
+    client.invalidateQueries({ queryKey: calendarDayKeys.root(userId) }),
+    invalidateHealthScore(client, userId),
+  ])
 }

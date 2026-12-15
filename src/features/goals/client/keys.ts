@@ -13,4 +13,12 @@ export const goalsKeys = {
   root: (userId: string) => ['goals', userId] as const,
   /** The goals list with live progress (the page and the dashboard widget). */
   list: (userId: string) => [...goalsKeys.root(userId), 'list'] as const,
+  /** AC14.2: one goal's edit history. Nested under the root so the
+   * aggregate invalidation refreshes open history too. */
+  revisions: (userId: string, goalId: string) =>
+    [...goalsKeys.root(userId), 'revisions', goalId] as const,
+  /** AC14.1: the goals' Trash entries (one capped list, no cursor).
+   * Nested under the root so the aggregate invalidation refreshes the
+   * Trash too — every goal mutation covers lists and Trash together. */
+  trash: (userId: string) => [...goalsKeys.root(userId), 'trash'] as const,
 }

@@ -1,14 +1,15 @@
-import type { QueryClient } from '@tanstack/react-query'
-
 import type { RuleFilters } from '../schema'
 
 /**
  * Recurring query keys (Architecture §7 conventions, mirroring the
  * transactions feature): the rules list, the "Make recurring" draft, the
- * deep-linked rule, the upcoming-bills projection, and the calendar read
- * models. One invalidation helper covers the whole aggregate — every rule
- * change can move the rules list, the calendar projection AND the calendar
- * grids, and a posted transaction moves the calendar days too.
+ * deep-linked rule, the upcoming-bills projection, the calendar read
+ * models and the rules' Trash entries. One invalidation helper — now in
+ * queries.ts, because it composes the health-score feature's invalidator
+ * and keys must stay free of server-function chains — covers the whole
+ * aggregate: every rule change can move the rules list, the rules'
+ * Trash, the calendar projection AND the calendar grids, and a posted
+ * transaction moves the calendar days too.
  *
  * Keys live apart from the query factories so cross-feature invalidation
  * can import them without dragging the server-function graph into a
@@ -26,6 +27,14 @@ export const recurringKeys = {
   /** AC6.4 deep link: one rule fetched for the dialog (?rule=). */
   open: (userId: string, ruleId: string) =>
     [...recurringKeys.root(userId), 'rule', ruleId] as const,
+  /** AC14.2: one rule's edit history, newest first (capped). Nested under
+   * the root so the aggregate invalidation refreshes open history too. */
+  revisions: (userId: string, ruleId: string) =>
+    [...recurringKeys.root(userId), 'revisions', ruleId] as const,
+  /** AC14.1: the rules' Trash entries (one capped list, no cursor). Nested
+   * under the root so the aggregate invalidation refreshes the Trash too —
+   * every rule mutation therefore covers both the lists and the Trash. */
+  trash: (userId: string) => [...recurringKeys.root(userId), 'trash'] as const,
 }
 
 /** The upcoming-bills projection family (?month= calendar). */
@@ -50,19 +59,4 @@ export const calendarDayKeys = {
   root: (userId: string) => ['calendarDay', userId] as const,
   day: (userId: string, date: string) =>
     [...calendarDayKeys.root(userId), date] as const,
-}
-
-/**
- * One helper for the aggregate: rules + upcoming + both calendar families.
- * Callers that can also surface a newly generated transaction (create,
- * resume, cancel…) chain the transactions feature's own invalidation
- * helper alongside this one.
- */
-export function invalidateRecurring(client: QueryClient, userId: string) {
-  return Promise.all([
-    client.invalidateQueries({ queryKey: recurringKeys.root(userId) }),
-    client.invalidateQueries({ queryKey: upcomingKeys.root(userId) }),
-    client.invalidateQueries({ queryKey: calendarKeys.root(userId) }),
-    client.invalidateQueries({ queryKey: calendarDayKeys.root(userId) }),
-  ])
 }

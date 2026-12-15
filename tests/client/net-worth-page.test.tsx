@@ -22,7 +22,11 @@ import {
 // queries read fixtures seeded into the cache; the mocked server functions
 // answer the mutations).
 vi.mock('../../src/features/net-worth/server/functions', () => ({
+  listNetWorthTrash: vi.fn(),
+  unarchiveNetWorthAccount: vi.fn(),
+  purgeNetWorthAccount: vi.fn(),
   listNetWorthAccounts: vi.fn(),
+  listNetWorthAccountRevisions: vi.fn(),
   saveNetWorthSnapshots: vi.fn(),
   getNetWorthSeries: vi.fn(),
   createNetWorthAccount: vi.fn(),
@@ -60,9 +64,10 @@ const accountRow = (
   ...partial,
 })
 
-// AC10.1–AC10.4 fixtures: an asset with a balance, a liability (negative),
-// an asset with no snapshot yet, and an ARCHIVED account whose history
-// stays but which is excluded from the current totals.
+// AC10.1–AC10.4 fixtures: an asset with a balance, a liability entered as
+// POSITIVE money owed (the sign convention of AC10.3), an asset with no
+// snapshot yet, and an ARCHIVED account whose history stays but which is
+// excluded from the current totals.
 const bank = accountRow({
   id: 'acc-bank',
   name: 'HDFC Savings',
@@ -77,7 +82,7 @@ const loan = accountRow({
   type: 'liability',
   kind: 'loan',
   sortOrder: 1,
-  currentBalanceMinor: -5_000_000, // -₹50,000.00
+  currentBalanceMinor: 5_000_000, // ₹50,000.00 owed
   lastSnapshotDate: '2026-05-20',
 })
 const wallet = accountRow({
@@ -101,17 +106,22 @@ const oldFd = accountRow({
 const currentFixture: NetWorthCurrent = {
   asOfDate: TODAY,
   accounts: [bank, loan, wallet, oldFd],
-  // Server-computed: archived Old FD is NOT in these totals.
+  // Server-computed: archived Old FD is NOT in these totals. Liabilities are
+  // positive money owed; net = assets − liabilities.
   totals: [
     {
       currency: 'INR',
       assetsMinor: 100_000_00,
-      liabilitiesMinor: -5_000_000,
-      netMinor: 95_000_00,
+      liabilitiesMinor: 5_000_000,
+      netMinor: 5_000_000, // ₹50,000.00
     },
   ],
 }
 
+// One series with BOTH sign conventions in history — April keeps an
+// old-convention row (liability entered negative, a credit), May/June use
+// the current positive-entered convention, and June's net dips negative.
+// The chart's zero-crossing domain and signed axis ticks must read all of it.
 const seriesFixture: NetWorthSeries = {
   points: [
     {
@@ -120,8 +130,8 @@ const seriesFixture: NetWorthSeries = {
         {
           currency: 'INR',
           assetsMinor: 150_000_00,
-          liabilitiesMinor: -5_000_000,
-          netMinor: 145_000_00,
+          liabilitiesMinor: -5_000_000, // old row: credit balance
+          netMinor: 200_000_00, // ₹2,00,000.00 (liability adds back)
         },
       ],
     },
@@ -131,8 +141,8 @@ const seriesFixture: NetWorthSeries = {
         {
           currency: 'INR',
           assetsMinor: 120_000_00,
-          liabilitiesMinor: -5_000_000,
-          netMinor: 115_000_00,
+          liabilitiesMinor: 5_000_000, // positive: money owed
+          netMinor: 70_000_00, // ₹70,000.00
         },
       ],
     },
@@ -141,9 +151,9 @@ const seriesFixture: NetWorthSeries = {
       totals: [
         {
           currency: 'INR',
-          assetsMinor: 100_000_00,
-          liabilitiesMinor: -5_000_000,
-          netMinor: 95_000_00,
+          assetsMinor: 10_000_00,
+          liabilitiesMinor: 5_000_000,
+          netMinor: -40_000_00, // net legitimately negative
         },
       ],
     },
@@ -163,7 +173,7 @@ const snapshotsFixture: SnapshotDto[] = [
     accountId: loan.id,
     accountName: loan.name,
     asOfDate: '2026-05-20',
-    balanceMinor: -5_000_000,
+    balanceMinor: 5_000_000,
     currency: 'INR',
     createdAt: '2026-05-20T10:00:00.000Z',
   },
@@ -188,36 +198,29 @@ test('AC10.3: account balances and the per-currency totals render from fixtures'
   renderNetWorth()
 
   const bankCard = page.getByRole('article', { name: 'HDFC Savings' })
-  await expect
-    .element(bankCard.getByText('₹1,00,000.00'))
-    .toBeInTheDocument()
+  await expect.element(bankCard.getByText('₹1,00,000.00')).toBeInTheDocument()
   await expect
     .element(bankCard.getByText('Last saved 1 Jun 2026'))
     .toBeInTheDocument()
 
   const loanCard = page.getByRole('article', { name: 'Car loan' })
-  await expect
-    .element(loanCard.getByText('-₹50,000.00'))
-    .toBeInTheDocument()
+  await expect.element(loanCard.getByText('₹50,000.00')).toBeInTheDocument()
 
   await expect
-    .element(page.getByRole('article', { name: 'Wallet cash' }).getByText('No balance yet'))
+    .element(
+      page
+        .getByRole('article', { name: 'Wallet cash' })
+        .getByText('No balance yet'),
+    )
     .toBeInTheDocument()
 
-  // The totals tiles: assets, signed liabilities, net — exact paise.
+  // The totals tiles: assets, liabilities (positive money owed), net —
+  // exact paise; here liabilities and net coincide at ₹50,000.00 (2 tiles).
   const totals = page.getByRole('region', { name: 'Current net worth' })
-  await expect
-    .element(totals.getByText('₹1,00,000.00').first())
-    .toBeVisible()
-  await expect
-    .element(totals.getByText('-₹50,000.00').first())
-    .toBeVisible()
-  await expect
-    .element(totals.getByText('₹95,000.00').first())
-    .toBeVisible()
-  await expect
-    .element(page.getByText(/As of 15 Jun 2026/))
-    .toBeVisible()
+  await expect.element(totals.getByText('₹1,00,000.00').first()).toBeVisible()
+  expect(totals.getByText('₹50,000.00').elements()).toHaveLength(2)
+  await expect.element(totals.getByText('₹50,000.00').first()).toBeVisible()
+  await expect.element(page.getByText(/As of 15 Jun 2026/)).toBeVisible()
 })
 
 test('AC10.2: the form submits RAW balance strings with the chosen date', async () => {
@@ -233,10 +236,10 @@ test('AC10.2: the form submits RAW balance strings with the chosen date', async 
   const dateField = page.getByRole('textbox', { name: 'As of date' })
   await expect.element(dateField).toHaveValue(TODAY)
 
-  // The loan input arrives prefilled with its formatted signed balance;
+  // The loan input arrives prefilled with its formatted (positive) balance;
   // the untouched wallet (no snapshot) contributes nothing.
   const loanInput = page.getByRole('textbox', { name: 'Balance — Car loan' })
-  await expect.element(loanInput).toHaveValue('-₹50,000.00')
+  await expect.element(loanInput).toHaveValue('₹50,000.00')
 
   await page
     .getByRole('textbox', { name: 'Balance — HDFC Savings' })
@@ -248,7 +251,7 @@ test('AC10.2: the form submits RAW balance strings with the chosen date', async 
       asOfDate: TODAY,
       balances: [
         { accountId: 'acc-bank', balance: '2,00,000' },
-        { accountId: 'acc-loan', balance: '-₹50,000.00' },
+        { accountId: 'acc-loan', balance: '₹50,000.00' },
       ],
     },
   })
@@ -260,7 +263,9 @@ test('AC10.2: the form submits RAW balance strings with the chosen date', async 
 test('AC10.2: an invalid balance shows the contract message and never submits', async () => {
   renderNetWorth()
 
-  await page.getByRole('textbox', { name: 'Balance — HDFC Savings' }).fill('5.005')
+  await page
+    .getByRole('textbox', { name: 'Balance — HDFC Savings' })
+    .fill('5.005')
   await page.getByRole('button', { name: 'Save balances' }).click()
 
   await expect.element(page.getByText('Use at most 2 decimals.')).toBeVisible()
@@ -286,9 +291,7 @@ test('AC10.3: archived accounts show in history context, not as current assets',
 
   // The current totals (server fixture) exclude it: assets stay ₹1,00,000.00.
   const totals = page.getByRole('region', { name: 'Current net worth' })
-  await expect
-    .element(totals.getByText('₹1,00,000.00').first())
-    .toBeVisible()
+  await expect.element(totals.getByText('₹1,00,000.00').first()).toBeVisible()
 })
 
 test('AC10.4: the chart has text tables and the history table mirrors it, newest first', async () => {
@@ -296,9 +299,19 @@ test('AC10.4: the chart has text tables and the history table mirrors it, newest
 
   const chartTable = page.getByRole('table', { name: /Net worth over time/ })
   await expect.element(chartTable).toBeInTheDocument()
-  await expect.element(chartTable.getByText('₹1,45,000.00')).toBeInTheDocument()
+  // Mixed sign conventions in one series: April's old-convention row (a
+  // negative liability that adds back), May's positive-entered liabilities,
+  // and June's net legitimately below zero — all rendered as signed text.
+  await expect.element(chartTable.getByText('₹2,00,000.00')).toBeInTheDocument()
+  await expect.element(chartTable.getByText('-₹50,000.00')).toBeInTheDocument()
+  await expect.element(chartTable.getByText('₹70,000.00')).toBeInTheDocument()
+  // May and June both carry ₹50,000.00 of positive-entered liabilities.
+  expect(chartTable.getByText('₹50,000.00').elements()).toHaveLength(2)
+  await expect.element(chartTable.getByText('-₹40,000.00')).toBeInTheDocument()
 
-  const historyTable = page.getByRole('table', { name: /Net worth history in INR/ })
+  const historyTable = page.getByRole('table', {
+    name: /Net worth history in INR/,
+  })
   await expect.element(historyTable.getByText('Jun 2026')).toBeInTheDocument()
   // Newest first: Jun's net appears before Apr's in the table's text.
   const historyText = (historyTable.element() as HTMLElement).textContent
@@ -308,13 +321,15 @@ test('AC10.4: the chart has text tables and the history table mirrors it, newest
   expect(aprIndex).toBeGreaterThan(junIndex)
 
   // The per-account snapshot list renders too.
-  const snapshotsTable = page.getByRole('table', { name: /Recent balance snapshots/ })
+  const snapshotsTable = page.getByRole('table', {
+    name: /Recent balance snapshots/,
+  })
   await expect
     .element(snapshotsTable.getByText('HDFC Savings'))
     .toBeInTheDocument()
 })
 
-test('AC10.6: with no accounts the page shows the empty state with a call to action', async () => {
+test('AC10.6: with no accounts the page points at the one header trigger', async () => {
   renderNetWorth({
     asOfDate: TODAY,
     accounts: [],
@@ -324,16 +339,24 @@ test('AC10.6: with no accounts the page shows the empty state with a call to act
   await expect
     .element(page.getByRole('heading', { name: 'No accounts yet' }))
     .toBeVisible()
+  // Budgets precedent: the header action is the ONLY create trigger; the
+  // empty state references it in copy instead of its own dialog.
+  expect(
+    await page.getByRole('button', { name: 'New account' }).elements(),
+  ).toHaveLength(1)
   await expect
-    .element(page.getByRole('button', { name: 'New account' }).first())
+    .element(
+      page.getByRole('banner').getByRole('button', { name: 'New account' }),
+    )
     .toBeVisible()
+  await expect.element(page.getByText(/Press New account above/)).toBeVisible()
 })
 
 test('AC10.1: the account dialog validates against the contract and sends raw fields', async () => {
   renderNetWorth()
   vi.mocked(createNetWorthAccount).mockResolvedValue(bank)
 
-  await page.getByRole('button', { name: 'New account' }).first().click()
+  await page.getByRole('button', { name: 'New account' }).click()
   const dialog = page.getByRole('dialog', { name: 'New account' })
   await expect.element(dialog).toBeVisible()
 
@@ -357,9 +380,7 @@ test('AC10.1: archiving asks for confirmation and reports it', async () => {
   await page.getByRole('button', { name: 'Archive HDFC Savings' }).click()
   const dialog = page.getByRole('dialog', { name: 'Archive account' })
   await expect.element(dialog).toBeVisible()
-  await expect
-    .element(dialog.getByText(/Archive “HDFC Savings”/))
-    .toBeVisible()
+  await expect.element(dialog.getByText(/Archive “HDFC Savings”/)).toBeVisible()
 
   await dialog.getByRole('button', { name: 'Archive account' }).click()
   expect(archiveNetWorthAccount).toHaveBeenCalledWith({ data: { id: bank.id } })

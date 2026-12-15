@@ -136,6 +136,26 @@ export function formatMoney(amountMinor: number, currency: string): string {
 }
 
 /**
+ * Integer minor units as PLAIN decimal text, e.g. `123450` → `1234.50`,
+ * `30000000000` → `300000000.00` (task 8.2, AC13.1/AC13.4): no currency
+ * symbol, no digit grouping — the exact-amount shape a spreadsheet expects
+ * in a CSV Amount column. Same integer arithmetic as formatMoney; negative
+ * amounts (signed balances) get a leading minus.
+ */
+export function formatMinorAsDecimal(amountMinor: number): string {
+  if (!Number.isSafeInteger(amountMinor)) {
+    throw new RangeError(
+      `formatMinorAsDecimal() expects a safe integer amount, got ${String(amountMinor)}`,
+    )
+  }
+  const sign = amountMinor < 0 ? '-' : ''
+  const abs = Math.abs(amountMinor)
+  const rupees = Math.trunc(abs / 100)
+  const paise = String(abs % 100).padStart(2, '0')
+  return `${sign}${rupees}.${paise}`
+}
+
+/**
  * Adds amounts (or any minor-unit numbers) with a safe-integer guard on
  * every input and on the running total, so an overflow throws instead of
  * silently rounding (Architecture §5).

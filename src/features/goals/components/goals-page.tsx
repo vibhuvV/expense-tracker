@@ -22,10 +22,8 @@ import {
   updateGoal,
   withdrawGoalEntry,
 } from '../server/functions'
-import {
-  GoalDialog,
-  type GoalDialogPayload,
-} from './goal-dialog'
+import { GoalDialog, type GoalDialogPayload } from './goal-dialog'
+import { GoalHistoryDialog } from './goal-history-dialog'
 import {
   GoalEntryDialog,
   type GoalEntryKind,
@@ -42,8 +40,8 @@ interface GoalsPageProps {
  * The goals page (AC11.1–AC11.3): goal cards with progress, the required
  * monthly saving (the server computes it against its own today — null for
  * past/absent target dates), add/withdraw entries, achieve and archive.
- * Archived goals are hidden: archive is the only removal in iteration 1
- * (no restore exists), so the page stays an active workspace.
+ * Archived goals leave the page — they can be restored from Trash — so
+ * the page stays an active workspace.
  */
 export function GoalsPage({ userId, today }: GoalsPageProps) {
   const client = useQueryClient()
@@ -78,7 +76,8 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
         target?: string
         targetDate?: string | null
       } = { id: payload.id }
-      if (payload.changes.name !== undefined) changes.name = payload.changes.name
+      if (payload.changes.name !== undefined)
+        changes.name = payload.changes.name
       if (payload.changes.target !== undefined)
         changes.target = payload.changes.target
       if (payload.changes.targetDate !== undefined)
@@ -100,8 +99,7 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
       name: string
       payload: GoalEntryPayload
     }) => {
-      const fn =
-        input.kind === 'withdraw' ? withdrawGoalEntry : addGoalEntry
+      const fn = input.kind === 'withdraw' ? withdrawGoalEntry : addGoalEntry
       return fn({ data: input.payload })
     },
     onSuccess: async (_dto, input) => {
@@ -120,9 +118,8 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
         return await archiveGoal({ data: { id: input.id } })
       } catch (error) {
         throw new Error(
-          (
-            await readGoalError(error, 'Could not archive the goal. Try again.')
-          ).message,
+          (await readGoalError(error, 'Could not archive the goal. Try again.'))
+            .message,
         )
       }
     },
@@ -138,9 +135,8 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
         return await achieveGoal({ data: { id: input.id } })
       } catch (error) {
         throw new Error(
-          (
-            await readGoalError(error, 'Could not update the goal. Try again.')
-          ).message,
+          (await readGoalError(error, 'Could not update the goal. Try again.'))
+            .message,
         )
       }
     },
@@ -165,7 +161,13 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
       <PageHeader
         title="Goals"
         description="Save towards what matters."
-        actions={<GoalDialog today={today} disabled={busy} onSave={(payload) => saveGoal.mutateAsync(payload)} />}
+        actions={
+          <GoalDialog
+            today={today}
+            disabled={busy}
+            onSave={(payload) => saveGoal.mutateAsync(payload)}
+          />
+        }
       />
 
       {query.isPending && (
@@ -197,18 +199,14 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
         </div>
       )}
 
+      {/* ONE canonical create trigger — the header action (the budgets
+          precedent). A second, empty-state copy of the dialog made the
+          unscoped 'New goal' e2e click a strict-mode coin flip. */}
       {query.isSuccess && active.length === 0 && achieved.length === 0 && (
         <EmptyState
           icon={Target}
           title="No goals yet"
-          body="Create a goal with a target amount — and an optional target date to see how much to save each month."
-          action={
-            <GoalDialog
-              today={today}
-              disabled={busy}
-              onSave={(payload) => saveGoal.mutateAsync(payload)}
-            />
-          }
+          body="Create a goal with a target amount — and an optional target date to see how much to save each month. Press New goal above."
         />
       )}
 
@@ -220,6 +218,7 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
               <GoalCard
                 key={goal.id}
                 goal={goal}
+                userId={userId}
                 today={today}
                 style={style}
                 busy={busy}
@@ -263,6 +262,7 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
               <GoalCard
                 key={goal.id}
                 goal={goal}
+                userId={userId}
                 today={today}
                 style={style}
                 busy={busy}
@@ -296,6 +296,7 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
 
 interface GoalCardProps {
   goal: GoalDto
+  userId: string
   today: string
   style: ReturnType<typeof useDateFormat>
   busy: boolean
@@ -308,6 +309,7 @@ interface GoalCardProps {
 
 function GoalCard({
   goal,
+  userId,
   today,
   style,
   busy,
@@ -352,11 +354,11 @@ function GoalCard({
                 ? `Target date: ${formatDay(goal.targetDate, style)}`
                 : 'No target date'}
               {' · '}
-              {goal.entryCount}{' '}
-              {goal.entryCount === 1 ? 'entry' : 'entries'}
+              {goal.entryCount} {goal.entryCount === 1 ? 'entry' : 'entries'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1">
+            <GoalHistoryDialog userId={userId} goal={goal} />
             {!achieved && (
               <>
                 <GoalEntryDialog
@@ -381,7 +383,12 @@ function GoalCard({
                   today={today}
                   onSave={(payload) => onEntry('withdraw', payload)}
                 />
-                <GoalDialog goal={goal} today={today} disabled={busy} onSave={onSave} />
+                <GoalDialog
+                  goal={goal}
+                  today={today}
+                  disabled={busy}
+                  onSave={onSave}
+                />
                 <ConfirmDialog
                   trigger={
                     <button
@@ -389,7 +396,7 @@ function GoalCard({
                       aria-haspopup="dialog"
                       aria-label={`Mark ${goal.name} achieved`}
                       aria-disabled={busy}
-                      className="btn btn-ghost btn-sm"
+                      className="btn btn-ghost btn-sm text-success"
                     >
                       Achieve
                     </button>
@@ -414,7 +421,7 @@ function GoalCard({
                 </button>
               }
               title="Archive goal"
-              body={`Archive “${goal.name}”? Archived goals leave the page and cannot be restored in this version; its recorded entries are kept.`}
+              body={`Archive “${goal.name}”? Archived goals leave the page — you can restore them from Trash. Its recorded entries are kept.`}
               confirmLabel="Archive goal"
               destructive
               onConfirm={onArchive}
@@ -437,8 +444,7 @@ function GoalCard({
               value={formatMoney(goal.savedMinor, goal.currency)}
               className={`font-medium ${goal.savedMinor < 0 ? 'text-error' : ''}`}
             />{' '}
-            of{' '}
-            <Money value={formatMoney(goal.targetMinor, goal.currency)} />
+            of <Money value={formatMoney(goal.targetMinor, goal.currency)} />
           </span>
           {remaining > 0 && (
             <span className="text-base-content/60">

@@ -41,6 +41,7 @@ import {
   updateRule,
 } from '../server/functions'
 import { RuleDialog, type RuleDialogHandle } from './rule-dialog'
+import { RuleHistoryDialog } from './rule-history-dialog'
 
 const STATUS_TABS: ReadonlyArray<{
   value: RecurringRuleStatus | undefined
@@ -308,21 +309,12 @@ export function RecurringPage({
       {query.data &&
         items.length === 0 &&
         (status === undefined && query.data.total === 0 ? (
-          // AC6.5: nothing at all — explain what rules do and offer the CTA.
+          // AC6.5: nothing at all — explain what rules do and point at the
+          // header CTA (ONE canonical trigger, the budgets precedent).
           <EmptyState
             icon={Repeat}
             title="No recurring rules yet"
-            body="A rule posts a real transaction on every due date — rent on the 1st, salary monthly, that yearly renewal. Create one and the calendar starts filling in."
-            action={
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                aria-haspopup="dialog"
-                onClick={openCreate}
-              >
-                Create a rule
-              </button>
-            }
+            body="A rule posts a real transaction on every due date — rent on the 1st, salary monthly, that yearly renewal. Press Create a rule above and the calendar starts filling in."
           />
         ) : (
           <EmptyState
@@ -356,6 +348,7 @@ export function RecurringPage({
               <RuleRow
                 key={rule.id}
                 rule={rule}
+                userId={userId}
                 busy={busy}
                 onEdit={() => dialog.current?.openEdit(rule)}
                 onPauseToggle={() =>
@@ -410,6 +403,7 @@ export function RecurringPage({
 
 interface RuleRowProps {
   rule: RecurringRuleDto
+  userId: string
   busy: boolean
   onEdit: () => void
   onPauseToggle: () => void
@@ -419,6 +413,7 @@ interface RuleRowProps {
 
 function RuleRow({
   rule,
+  userId,
   busy,
   onEdit,
   onPauseToggle,
@@ -497,93 +492,98 @@ function RuleRow({
           </div>
         </dl>
 
-        {cancellable && (
-          <div className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={busy}
-              onClick={onEdit}
-            >
-              <Pencil aria-hidden="true" className="size-4" />
-              Edit
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={busy}
-              onClick={onPauseToggle}
-            >
-              {rule.status === 'active' ? (
-                <>
-                  <Pause aria-hidden="true" className="size-4" />
-                  Pause
-                </>
-              ) : (
-                <>
-                  <Play aria-hidden="true" className="size-4" />
-                  Resume
-                </>
-              )}
-            </button>
-            <ConfirmDialog
-              trigger={
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  className="btn btn-ghost btn-sm"
-                  disabled={busy}
-                >
-                  Cancel rule
-                </button>
-              }
-              title="Cancel rule"
-              body={`Cancel “${rule.title}”? No future transactions will be posted. Cancelling is permanent — the rule cannot be reused, resumed or deleted, though its posted transactions are kept.`}
-              confirmLabel="Cancel rule"
-              destructive
-              onConfirm={onCancel}
-            />
-            {deletable ? (
+        {/* History stays reachable for every status — cancelled rules are
+            final, but their past is still worth reading (AC14.2). */}
+        <div className="flex flex-wrap items-center gap-1">
+          <RuleHistoryDialog userId={userId} rule={rule} />
+          {cancellable && (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={onEdit}
+              >
+                <Pencil aria-hidden="true" className="size-4" />
+                Edit
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={onPauseToggle}
+              >
+                {rule.status === 'active' ? (
+                  <>
+                    <Pause aria-hidden="true" className="size-4" />
+                    Pause
+                  </>
+                ) : (
+                  <>
+                    <Play aria-hidden="true" className="size-4" />
+                    Resume
+                  </>
+                )}
+              </button>
               <ConfirmDialog
                 trigger={
                   <button
                     type="button"
                     aria-haspopup="dialog"
-                    className="btn btn-ghost btn-sm text-error"
+                    className="btn btn-ghost btn-sm"
                     disabled={busy}
+                  >
+                    Cancel rule
+                  </button>
+                }
+                title="Cancel rule"
+                body={`Cancel “${rule.title}”? No future transactions will be posted. Cancelling is permanent — the rule cannot be reused, resumed or deleted, though its posted transactions are kept.`}
+                confirmLabel="Cancel rule"
+                destructive
+                onConfirm={onCancel}
+              />
+              {deletable ? (
+                <ConfirmDialog
+                  trigger={
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      className="btn btn-ghost btn-sm text-error"
+                      disabled={busy}
+                    >
+                      <Trash2 aria-hidden="true" className="size-4" />
+                      Delete
+                    </button>
+                  }
+                  title="Delete rule"
+                  body={`Delete “${rule.title}” permanently? Only rules that have never posted a transaction can be deleted.`}
+                  confirmLabel="Delete rule"
+                  destructive
+                  onConfirm={onDelete}
+                />
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm text-error"
+                    disabled
+                    aria-describedby={`${id}-delete-hint`}
                   >
                     <Trash2 aria-hidden="true" className="size-4" />
                     Delete
                   </button>
-                }
-                title="Delete rule"
-                body={`Delete “${rule.title}” permanently? Only rules that have never posted a transaction can be deleted.`}
-                confirmLabel="Delete rule"
-                destructive
-                onConfirm={onDelete}
-              />
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm text-error"
-                  disabled
-                  aria-describedby={`${id}-delete-hint`}
-                >
-                  <Trash2 aria-hidden="true" className="size-4" />
-                  Delete
-                </button>
-                <p
-                  id={`${id}-delete-hint`}
-                  className="w-full text-xs text-base-content/60"
-                >
-                  This rule has posted transactions — cancel it instead of
-                  deleting it.
-                </p>
-              </>
-            )}
-          </div>
-        )}
+                  <p
+                    id={`${id}-delete-hint`}
+                    className="w-full text-xs text-base-content/60"
+                  >
+                    This rule has posted transactions — cancel it instead of
+                    deleting it.
+                  </p>
+                </>
+              )}
+            </>
+          )}
+        </div>
         {rule.status === 'cancelled' && (
           <p className="text-xs text-base-content/60">
             Cancelled

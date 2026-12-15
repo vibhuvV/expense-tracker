@@ -21,6 +21,7 @@ import {
 } from '../schema'
 import {
   createTransaction as createTransactionService,
+  emptyTrash as emptyTrashService,
   listRevisions as listRevisionsService,
   listTransactions as listTransactionsService,
   listTrash as listTrashService,
@@ -103,6 +104,13 @@ export const purgeTransaction = createServerFn({ method: 'POST' })
     runProtected(context.requestId, () =>
       purgeTransactionService(context.scope, data),
     ),
+  )
+
+/** Empty Trash (AC14.1): no input to validate — the scope IS the request. */
+export const emptyTrash = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .handler(({ context }) =>
+    runProtected(context.requestId, () => emptyTrashService(context.scope)),
   )
 
 /**

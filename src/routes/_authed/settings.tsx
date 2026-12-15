@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Tag } from 'lucide-react'
 
 import { SettingsPage } from '../../components/settings-page'
@@ -10,13 +10,16 @@ import {
 import { updateProfile } from '../../features/auth/server/functions'
 
 /**
- * Settings (AC17.1–AC17.2): thin composition — the session supplies the
+ * Settings (AC17.1–AC17.3): thin composition — the session supplies the
  * current values, the auth feature's updateProfile persists them, and the
  * session is refetched afterwards so the new name shows up immediately
  * (Better Auth re-reads the user row per request). The time zone and date
  * format live on the user row but are not part of the default client
  * session type, so they are read defensively with the database defaults
- * as fallback.
+ * as fallback. Change password and sign out everywhere go through the
+ * Better Auth client's own endpoints; this file only maps their result
+ * shapes into errors the form can show (the client resolves rather than
+ * throws).
  */
 export const Route = createFileRoute('/_authed/settings')({
   component: SettingsRoute,
@@ -24,6 +27,7 @@ export const Route = createFileRoute('/_authed/settings')({
 
 function SettingsRoute() {
   const { data: session, refetch } = authClient.useSession()
+  const navigate = useNavigate()
   if (!session) return null // The protected parent handles session loading.
 
   const user = session.user as {
@@ -51,6 +55,30 @@ function SettingsRoute() {
         const updated = await updateProfile({ data: input })
         await refetch()
         return updated
+      }}
+      onChangePassword={async ({ currentPassword, newPassword }) => {
+        // revokeOtherSessions stays off: keeping this session alive is the
+        // least surprising behaviour; "Sign out everywhere" is its own,
+        // explicit action below.
+        const { error } = await authClient.changePassword({
+          currentPassword,
+          newPassword,
+        })
+        if (error) {
+          // Wrong current password arrives as 400 INVALID_PASSWORD; every
+          // other failure keeps the same shape. One friendly line each —
+          // and the passwords themselves never appear in any message.
+          throw new Error(
+            error.code === 'INVALID_PASSWORD'
+              ? 'That current password does not match — try again.'
+              : 'Could not change the password. Try again.',
+          )
+        }
+      }}
+      onSignOutEverywhere={async () => {
+        const { error } = await authClient.revokeSessions()
+        if (error) return 'Could not sign out everywhere. Try again.'
+        await navigate({ to: '/login' })
       }}
       categoriesSlot={
         <Link

@@ -125,7 +125,9 @@ export async function lockGoalById(
 export async function updateGoalById(
   scope: Scope,
   id: string,
-  changes: Partial<Pick<NewGoal, 'name' | 'targetMinor' | 'targetDate' | 'status'>> &
+  changes: Partial<
+    Pick<NewGoal, 'name' | 'targetMinor' | 'targetDate' | 'status'>
+  > &
     Pick<NewGoal, 'updatedAt'>,
   tx: GoalWrite,
 ): Promise<GoalRow | undefined> {
@@ -173,6 +175,83 @@ export async function writeRevision(
     .values(ownedValues(scope, { id: crypto.randomUUID(), ...values }))
 }
 
+/* ------------------------------------------------------------------ *
+ * Edit history and Trash (task 8.5, AC14.1/AC14.2). Same ownership
+ * discipline as above; the service caps and shapes the results.
+ * ------------------------------------------------------------------ */
+
+/** One entity's revision history, newest first (ADR-0015), capped. The
+ * entity type is a parameter because this feature writes TWO ('savings_goal'
+ * and 'goal_entry') and the goal history shows only the goal's own. */
+export async function listRevisions(
+  scope: Scope,
+  entityType: string,
+  entityId: string,
+  limit: number,
+  executor: DbExecutor = db,
+): Promise<RevisionRow[]> {
+  return executor
+    .select()
+    .from(entityRevisions)
+    .where(
+      ownedFilter(
+        entityRevisions,
+        scope,
+        eq(entityRevisions.entityType, entityType),
+        eq(entityRevisions.entityId, entityId),
+      ),
+    )
+    .orderBy(desc(entityRevisions.createdAt), desc(entityRevisions.id))
+    .limit(limit)
+}
+
+/** The AC11.2 purge-guard count: entries reference the goal (RESTRICT FK). */
+export async function countEntriesByGoal(
+  scope: Scope,
+  goalId: string,
+  executor: DbExecutor = db,
+): Promise<number> {
+  const [row] = await executor
+    .select({ count: sql<number>`count(*)::int` })
+    .from(goalEntries)
+    .where(ownedFilter(goalEntries, scope, eq(goalEntries.goalId, goalId)))
+  return row?.count ?? 0
+}
+
+/** Hard delete of an entry-less archived goal; guarded by the service. */
+export async function deleteGoalById(
+  scope: Scope,
+  id: string,
+  tx: GoalWrite,
+): Promise<boolean> {
+  const [row] = await tx
+    .delete(savingsGoals)
+    .where(ownedFilter(savingsGoals, scope, eq(savingsGoals.id, id)))
+    .returning({ id: savingsGoals.id })
+  return row !== undefined
+}
+
+/**
+ * Trashed goals (status 'archived'), newest archive first. There is no
+ * archived_at column: archived goals cannot be edited, re-achieved or
+ * receive entries (assertEditable), so updatedAt still IS the archive
+ * instant — the Trash reads it as the deletion date.
+ */
+export async function listArchivedGoals(
+  scope: Scope,
+  limit: number,
+  executor: DbExecutor = db,
+): Promise<GoalRow[]> {
+  return executor
+    .select()
+    .from(savingsGoals)
+    .where(
+      ownedFilter(savingsGoals, scope, eq(savingsGoals.status, 'archived')),
+    )
+    .orderBy(desc(savingsGoals.updatedAt), asc(savingsGoals.id))
+    .limit(limit)
+}
+
 /** One goal's aggregated progress, inside a write transaction (fresh after
  * an entry insert). */
 export async function goalProgress(
@@ -200,10 +279,13 @@ export function inWriteTransaction<T>(
   scope: Scope,
   run: (tx: GoalWrite) => Promise<T>,
 ): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`goals:${scope.userId}`}::text, 0))`,
-    )
-    return run(tx)
-  }, { isolationLevel: 'read committed' })
+  return db.transaction(
+    async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`goals:${scope.userId}`}::text, 0))`,
+      )
+      return run(tx)
+    },
+    { isolationLevel: 'read committed' },
+  )
 }

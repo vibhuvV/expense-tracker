@@ -6,6 +6,7 @@ import {
 
 import { budgetsKeys } from '../../budgets/client/keys'
 import { goalsKeys } from '../../goals/client/keys'
+import { invalidateHealthScore } from '../../health-score/client/keys'
 import { insightsKeys } from '../../insights/client/keys'
 import {
   calendarDayKeys,
@@ -45,8 +46,9 @@ export const transactionKeys = {
  * than the list (Architecture §9: transactions, insights, budgets and
  * calendar are invalidated together): the dashboard KPIs and series
  * (insights), the budgets' spent figures and statuses, the goals' progress
- * views, the calendar day grids, and the upcoming projection (a posted
- * bill stops being projected).
+ * views, the calendar day grids, the upcoming projection (a posted
+ * bill stops being projected), and the health score (8.4 handoff — the
+ * score's current-month components read the ledger).
  */
 export function invalidateTransactions(client: QueryClient, userId: string) {
   return Promise.all([
@@ -62,6 +64,7 @@ export function invalidateTransactions(client: QueryClient, userId: string) {
     client.invalidateQueries({ queryKey: upcomingKeys.root(userId) }),
     client.invalidateQueries({ queryKey: calendarKeys.root(userId) }),
     client.invalidateQueries({ queryKey: calendarDayKeys.root(userId) }),
+    invalidateHealthScore(client, userId),
   ])
 }
 

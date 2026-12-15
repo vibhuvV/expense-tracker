@@ -23,6 +23,7 @@ import { AppError } from '../../../lib/errors'
 import { MAX_AMOUNT_MINOR } from '../../../lib/money'
 import { getCategory } from '../../categories/server/service'
 import type { CategoryDto } from '../../categories/schema'
+import type { RevisionDto } from '../../transactions/schema'
 import { buildBudgetMonth, type BudgetRowLike } from '../assemble'
 import {
   budgetMonthQuery,
@@ -34,10 +35,19 @@ import {
 } from '../schema'
 import * as repo from './repo'
 import type { BudgetRow, EffectiveBudgetRow } from './repo'
-import { parseBudgetInput } from './validation'
+import { budgetIdInput, parseBudgetInput } from './validation'
 
 /** entity_revisions discriminator for this feature. */
 export const BUDGET_ENTITY = 'budget'
+
+/**
+ * Phase 8 caps (task 8.5): a budget row's history and the Trash are
+ * low-volume read models — capped newest-first reads, no cursor paging.
+ * Documented for the unified Trash / history UI: nothing older than the
+ * cap is reachable.
+ */
+export const REVISIONS_CAP = 200
+export const TRASH_CAP = 200
 
 /** Iteration 1 is single-currency (INR); multi-currency is a later phase. */
 const DEFAULT_CURRENCY = 'INR'
@@ -74,11 +84,15 @@ async function requireCategory(
   if (!category) throw new AppError('NOT_FOUND', 'Category not found.')
   if (check === 'expense') {
     if (category.kind !== 'expense') {
-      throw new AppError('VALIDATION', 'Choose an expense category for a budget.', {
-        fieldErrors: {
-          categoryId: `This is a ${category.kind} category — budgets are monthly expense limits.`,
+      throw new AppError(
+        'VALIDATION',
+        'Choose an expense category for a budget.',
+        {
+          fieldErrors: {
+            categoryId: `This is a ${category.kind} category — budgets are monthly expense limits.`,
+          },
         },
-      })
+      )
     }
     if (category.isArchived) {
       throw new AppError(
@@ -256,6 +270,147 @@ export async function removeBudget(
     }
     return { categoryId, removed: rows.length }
   })
+}
+
+function toRevisionDto(row: repo.RevisionRow): RevisionDto {
+  return {
+    id: row.id,
+    action: row.action,
+    // The writer only ever stores RevisionValue-shaped diffs; the jsonb
+    // column's wide type is narrowed here at the boundary (transactions
+    // precedent).
+    diff: row.diff as RevisionDto['diff'],
+    createdAt: row.createdAt.toISOString(),
+  }
+}
+
+/**
+ * One budget row's edit history (AC14.2): newest first, capped at
+ * REVISIONS_CAP. Foreign ids return an empty list — never a leak (ADR-0004).
+ */
+export async function listBudgetRevisions(
+  scope: Scope,
+  input: unknown,
+): Promise<RevisionDto[]> {
+  const { id } = parseBudgetInput(budgetIdInput, input)
+  const rows = await repo.listBudgetRevisions(
+    scope,
+    BUDGET_ENTITY,
+    id,
+    REVISIONS_CAP,
+  )
+  return rows.map(toRevisionDto)
+}
+
+/**
+ * Trash restore (AC14.1) for budgets. Inventory note: the existing restore
+ * path IS the setBudget re-set — but it needs a categoryId AND amount as
+ * input, which the unified Trash does not carry, so the Trash needs a
+ * by-row-id restore. This keeps the row's own amount and effective_from
+ * (the row resumes governing exactly the months it governed — no history
+ * rewrite, AC8.3) and clears archived_at, the exact change setBudget's
+ * restore branch writes. The category must still be an owned, expense,
+ * non-archived one — a restored budget on an archived category would be
+ * invisible in the month view (AC8.6), so it is refused like setBudget
+ * refuses it; Trash flags such rows canRestore=false.
+ */
+export async function restoreBudget(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<BudgetDto> {
+  const { id } = parseBudgetInput(budgetIdInput, input)
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const existing = await repo.lockBudgetById(scope, id, tx)
+    if (!existing) throw new AppError('NOT_FOUND', 'Budget not found.')
+    if (!existing.archivedAt) {
+      throw new AppError('CONFLICT', 'This budget is not in Trash.')
+    }
+    await requireCategory(scope, existing.categoryId, 'expense')
+
+    const updated = await repo.updateById(
+      scope,
+      existing.id,
+      { archivedAt: null, updatedAt: now },
+      tx,
+    )
+    if (!updated) throw new AppError('NOT_FOUND', 'Budget not found.')
+    await repo.writeRevision(
+      scope,
+      {
+        entityType: BUDGET_ENTITY,
+        entityId: existing.id,
+        action: 'restore',
+        diff: {
+          archivedAt: {
+            before: existing.archivedAt.toISOString(),
+            after: null,
+          },
+        },
+        createdAt: now,
+      },
+      tx,
+    )
+    return toDto(updated)
+  })
+}
+
+/**
+ * Trash purge (AC14.1): hard-deletes an already archived budget row.
+ * Budgets have no child tables (the category FK is on THIS row), so the
+ * only guard is the soft-delete safety net. No new revision row, exactly
+ * like the transactions purge: the delete revision remains as the audit
+ * trail and outlives the purge (ADR-0015).
+ */
+export async function purgeBudget(
+  scope: Scope,
+  input: unknown,
+): Promise<{ id: string }> {
+  const { id } = parseBudgetInput(budgetIdInput, input)
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const existing = await repo.lockBudgetById(scope, id, tx)
+    if (!existing) throw new AppError('NOT_FOUND', 'Budget not found.')
+    if (!existing.archivedAt) {
+      throw new AppError(
+        'CONFLICT',
+        'Move the budget to Trash before deleting it permanently.',
+      )
+    }
+    if (!(await repo.deleteBudgetById(scope, id, tx))) {
+      throw new AppError('NOT_FOUND', 'Budget not found.')
+    }
+    return { id }
+  })
+}
+
+/** One unified-Trash entry (AC14.1) — the shape the Trash page merges. */
+export interface BudgetTrashItem {
+  entityType: typeof BUDGET_ENTITY
+  entityId: string
+  label: string
+  /** ISO 8601 instant of the removal (the Trash list sorts on it). */
+  deletedAt: string
+  canRestore: boolean
+  canPurge: boolean
+}
+
+/**
+ * The budgets' Trash list (AC14.1): archived rows, newest removal first,
+ * capped at TRASH_CAP. canRestore is false while the category itself is
+ * archived (the restore would be refused); canPurge is always true.
+ */
+export async function listBudgetTrash(
+  scope: Scope,
+): Promise<BudgetTrashItem[]> {
+  const rows = await repo.listArchivedWithCategory(scope, TRASH_CAP)
+  return rows.map((row) => ({
+    entityType: BUDGET_ENTITY,
+    entityId: row.id,
+    label: row.categoryName,
+    deletedAt: row.archivedAt?.toISOString() ?? '',
+    canRestore: !row.categoryIsArchived,
+    canPurge: true,
+  }))
 }
 
 /**

@@ -20,11 +20,15 @@ import {
   setBudgetInput,
 } from '../schema'
 import {
+  listBudgetRevisions as listBudgetRevisionsService,
+  listBudgetTrash as listBudgetTrashService,
   listForMonth as listForMonthService,
+  purgeBudget as purgeBudgetService,
   removeBudget as removeBudgetService,
+  restoreBudget as restoreBudgetService,
   setBudget as setBudgetService,
 } from './service'
-import { budgetValidator } from './validation'
+import { budgetIdInput, budgetValidator } from './validation'
 
 /** AC8.2/AC8.5/AC8.6: budgets with spent + status, plus the unbudgeted list. */
 export const listBudgetsForMonth = createServerFn({ method: 'GET' })
@@ -55,5 +59,44 @@ export const removeBudget = createServerFn({ method: 'POST' })
   .handler(({ data, context }) =>
     runProtected(context.requestId, () =>
       removeBudgetService(context.scope, data, new Date()),
+    ),
+  )
+
+/** AC14.2: one budget row's edit history, newest first (capped). */
+export const listBudgetRevisions = createServerFn({ method: 'GET' })
+  .middleware([sessionMiddleware])
+  .validator(budgetValidator(budgetIdInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      listBudgetRevisionsService(context.scope, data),
+    ),
+  )
+
+/** AC14.1: restore an archived budget row (keeps amount and effective_from). */
+export const restoreBudget = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(budgetValidator(budgetIdInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      restoreBudgetService(context.scope, data, new Date()),
+    ),
+  )
+
+/** AC14.1: permanently delete an archived budget row. */
+export const purgeBudget = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .validator(budgetValidator(budgetIdInput))
+  .handler(({ data, context }) =>
+    runProtected(context.requestId, () =>
+      purgeBudgetService(context.scope, data),
+    ),
+  )
+
+/** AC14.1: the budgets' Trash entries (capped, newest removal first). */
+export const listBudgetTrash = createServerFn({ method: 'GET' })
+  .middleware([sessionMiddleware])
+  .handler(({ context }) =>
+    runProtected(context.requestId, () =>
+      listBudgetTrashService(context.scope),
     ),
   )

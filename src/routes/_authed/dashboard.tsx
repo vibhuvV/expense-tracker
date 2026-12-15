@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { monthOf } from '../../components/format'
 import { authClient } from '../../features/auth/client/auth-client'
+import { HealthScoreCard } from '../../features/health-score/components/health-score-card'
 import { DashboardPage } from '../../features/insights/components/dashboard-page'
 import { dashboardMonthFilters } from '../../features/insights/schema'
 import { getAppToday } from '../../features/transactions/server/functions'
@@ -43,40 +44,49 @@ function DashboardRoute() {
 
   const currentMonth = monthOf(today)
   return (
-    <DashboardPage
-      userId={session.user.id}
-      today={today}
-      month={month ?? currentMonth}
-      onMonthChange={(next) => {
-        // Guard against the RESOLVED month: clicking "Today" while the URL
-        // already carries (or defaults to) the current month must not
-        // trigger a redundant navigation.
-        if (next === (month ?? currentMonth)) return
-        void navigate({
-          // "Today" clears the param: the default month IS the URL default.
-          search: (previous) => ({
-            ...previous,
-            month: next === currentMonth ? undefined : next,
-          }),
-          resetScroll: false,
-        })
-      }}
-      onOpenTransactions={(target) => {
-        void navigate({
-          to: '/transactions',
-          // The default month stays the URL default there too.
-          search: { month: target === currentMonth ? undefined : target },
-        })
-      }}
-      onSeeAllBills={() => {
-        void navigate({ to: '/calendar' })
-      }}
-      onSeeAllBudgets={() => {
-        void navigate({ to: '/budgets' })
-      }}
-      onSeeAllGoals={() => {
-        void navigate({ to: '/goals' })
-      }}
-    />
+    <>
+      <DashboardPage
+        userId={session.user.id}
+        today={today}
+        month={month ?? currentMonth}
+        onMonthChange={(next) => {
+          // Guard against the RESOLVED month: clicking "Today" while the URL
+          // already carries (or defaults to) the current month must not
+          // trigger a redundant navigation.
+          if (next === (month ?? currentMonth)) return
+          void navigate({
+            // "Today" clears the param: the default month IS the URL default.
+            search: (previous) => ({
+              ...previous,
+              month: next === currentMonth ? undefined : next,
+            }),
+            resetScroll: false,
+          })
+        }}
+        onOpenTransactions={(target) => {
+          void navigate({
+            to: '/transactions',
+            // The default month stays the URL default there too.
+            search: { month: target === currentMonth ? undefined : target },
+          })
+        }}
+        onSeeAllBills={() => {
+          void navigate({ to: '/calendar' })
+        }}
+        onSeeAllBudgets={() => {
+          void navigate({ to: '/budgets' })
+        }}
+        onSeeAllGoals={() => {
+          void navigate({ to: '/goals' })
+        }}
+      />
+      {/* The health score is month-independent (the server always scores
+          the user's current month, ADR-0006), so it renders as a peer below
+          the dashboard's month widgets — on empty and error months too, so
+          a low-data new user always sees their neutral-50 ring (AC16.2). */}
+      <div className="mt-6">
+        <HealthScoreCard userId={session.user.id} />
+      </div>
+    </>
   )
 }

@@ -5,11 +5,13 @@ import type { ReactNode } from 'react'
 
 import { PageHeader } from './page-header'
 import { formatDay } from './format'
+import { ConfirmDialog } from './confirm-dialog'
 import { useFlash } from '../hooks/use-flash'
 import { useTheme } from '../hooks/use-theme'
 import type { ThemePreference } from '../hooks/use-theme'
 import { DATE_FORMATS } from '../features/auth/contracts'
 import type { DateFormat } from '../features/auth/contracts'
+import { passwordSchema } from '../features/auth/client/auth-schema'
 import type {
   ProfileDto,
   UpdateProfileInput,
@@ -53,6 +55,27 @@ const profileSchema = z.object({
   timeZone: z.string().min(1, 'Choose a time zone.'),
   dateFormat: z.enum(DATE_FORMATS, 'Choose a supported date format.'),
 })
+
+/**
+ * The change-password form's draft validation (AC17.3). The length rule
+ * is the auth feature's own schema (the same message as sign-up); the
+ * server — Better Auth's change-password endpoint — re-checks everything
+ * and is the authority on the current password.
+ */
+const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Enter your current password.'),
+    newPassword: passwordSchema,
+    confirmPassword: z.string().min(1, 'Re-enter the new password.'),
+  })
+  .refine((value) => value.newPassword !== value.currentPassword, {
+    path: ['newPassword'],
+    message: 'The new password must be different from the current one.',
+  })
+  .refine((value) => value.newPassword === value.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'The two passwords do not match.',
+  })
 
 const publicError = z.object({
   code: z.string(),
@@ -132,20 +155,34 @@ interface SettingsPageProps {
   }
   /** Persists via the auth feature's updateProfile, then refreshes the session. */
   onSave: (input: UpdateProfileInput) => Promise<ProfileDto | void>
+  /**
+   * Persists via Better Auth's changePassword (AC17.3). Rejects with a
+   * user-readable Error (e.g. the current password did not match).
+   * Absent in tests that don't exercise it — the sections hide then.
+   */
+  onChangePassword?: (input: {
+    currentPassword: string
+    newPassword: string
+  }) => Promise<void>
+  /** Revokes every session (this device included); the route redirects to /login. */
+  onSignOutEverywhere?: () => Promise<void | string>
   /** Extra settings entries (e.g. the Categories management link). */
   categoriesSlot?: ReactNode
 }
 
 /**
- * Settings (AC17.1–AC17.2): profile name, time zone (default Asia/Kolkata),
- * theme (light/dark/system — the app-wide persisted mechanism), and the
- * INR-only currency note. Presentational on purpose: the route wires the
- * session and the updateProfile server function, so this file stays free
- * of server imports and renders in component tests.
+ * Settings (AC17.1–AC17.3): profile name, time zone (default Asia/Kolkata),
+ * theme (light/dark/system — the app-wide persisted mechanism), the INR-only
+ * currency note, change password and sign out everywhere. Presentational on
+ * purpose: the route wires the session, updateProfile and Better Auth's
+ * changePassword/revokeSessions, so this file stays free of auth-client
+ * imports and renders in component tests.
  */
 export function SettingsPage({
   profile,
   onSave,
+  onChangePassword,
+  onSignOutEverywhere,
   categoriesSlot,
 }: SettingsPageProps) {
   const id = useId()
@@ -206,6 +243,37 @@ export function SettingsPage({
       dateFormat: profile.dateFormat,
     })
   }, [form, profile.name, profile.timeZone, profile.dateFormat])
+
+  // AC17.3: the change-password form. The typed values live only in this
+  // form's state — never echoed anywhere, never logged; on success the
+  // fields clear, on failure they stay for correction.
+  const [passwordMessage, setPasswordMessage] = useState<string>()
+  const passwordForm = useForm({
+    defaultValues: {
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: '',
+    },
+    validators: { onSubmit: changePasswordSchema },
+    onSubmit: async ({ value }) => {
+      setPasswordMessage(undefined)
+      if (!onChangePassword) return
+      try {
+        await onChangePassword({
+          currentPassword: value.currentPassword,
+          newPassword: value.newPassword,
+        })
+        passwordForm.reset()
+        flash('Password changed.')
+      } catch (error) {
+        setPasswordMessage(
+          error instanceof Error && error.message
+            ? error.message
+            : 'Could not change the password. Try again.',
+        )
+      }
+    },
+  })
 
   return (
     <>
@@ -480,6 +548,212 @@ export function SettingsPage({
             Applies immediately and persists on this device.
           </p>
         </SectionCard>
+
+        {onChangePassword && (
+          <SectionCard title="Change password" titleId={`${id}-password`}>
+            <form
+              className="mt-3 space-y-4"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault()
+                void passwordForm.handleSubmit()
+              }}
+            >
+              {passwordMessage && (
+                <div role="alert" className="alert alert-error text-sm">
+                  {passwordMessage}
+                </div>
+              )}
+              <passwordForm.Subscribe selector={(state) => state.isSubmitting}>
+                {(submitting) => (
+                  <fieldset disabled={submitting} className="min-w-0 space-y-4">
+                    <passwordForm.Field
+                      name="currentPassword"
+                      validators={{
+                        onBlur: changePasswordSchema.shape.currentPassword,
+                      }}
+                    >
+                      {(field) => (
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={`${id}-current-password`}
+                            className="block text-sm font-medium"
+                          >
+                            Current password
+                          </label>
+                          <input
+                            id={`${id}-current-password`}
+                            type="password"
+                            className="input w-full"
+                            autoComplete="current-password"
+                            value={field.state.value}
+                            aria-invalid={
+                              fieldErrorText(field.state.meta.errors)
+                                ? true
+                                : undefined
+                            }
+                            aria-describedby={
+                              fieldErrorText(field.state.meta.errors)
+                                ? `${id}-current-password-error`
+                                : undefined
+                            }
+                            onBlur={field.handleBlur}
+                            onChange={(event) => {
+                              if (passwordMessage) setPasswordMessage(undefined)
+                              field.handleChange(event.target.value)
+                            }}
+                          />
+                          <FieldError
+                            id={`${id}-current-password-error`}
+                            message={fieldErrorText(field.state.meta.errors)}
+                          />
+                        </div>
+                      )}
+                    </passwordForm.Field>
+
+                    <passwordForm.Field
+                      name="newPassword"
+                      validators={{
+                        onBlur: changePasswordSchema.shape.newPassword,
+                      }}
+                    >
+                      {(field) => (
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={`${id}-new-password`}
+                            className="block text-sm font-medium"
+                          >
+                            New password
+                          </label>
+                          <input
+                            id={`${id}-new-password`}
+                            type="password"
+                            className="input w-full"
+                            autoComplete="new-password"
+                            value={field.state.value}
+                            aria-invalid={
+                              fieldErrorText(field.state.meta.errors)
+                                ? true
+                                : undefined
+                            }
+                            aria-describedby={
+                              fieldErrorText(field.state.meta.errors)
+                                ? `${id}-new-password-error ${id}-new-password-hint`
+                                : `${id}-new-password-hint`
+                            }
+                            onBlur={field.handleBlur}
+                            onChange={(event) => {
+                              if (passwordMessage) setPasswordMessage(undefined)
+                              field.handleChange(event.target.value)
+                            }}
+                          />
+                          <p
+                            id={`${id}-new-password-hint`}
+                            className="text-sm text-base-content/60"
+                          >
+                            At least 8 characters.
+                          </p>
+                          <FieldError
+                            id={`${id}-new-password-error`}
+                            message={fieldErrorText(field.state.meta.errors)}
+                          />
+                        </div>
+                      )}
+                    </passwordForm.Field>
+
+                    <passwordForm.Field
+                      name="confirmPassword"
+                      validators={{
+                        onBlur: changePasswordSchema.shape.confirmPassword,
+                      }}
+                    >
+                      {(field) => (
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={`${id}-confirm-password`}
+                            className="block text-sm font-medium"
+                          >
+                            Confirm new password
+                          </label>
+                          <input
+                            id={`${id}-confirm-password`}
+                            type="password"
+                            className="input w-full"
+                            autoComplete="new-password"
+                            value={field.state.value}
+                            aria-invalid={
+                              fieldErrorText(field.state.meta.errors)
+                                ? true
+                                : undefined
+                            }
+                            aria-describedby={
+                              fieldErrorText(field.state.meta.errors)
+                                ? `${id}-confirm-password-error`
+                                : undefined
+                            }
+                            onBlur={field.handleBlur}
+                            onChange={(event) => {
+                              if (passwordMessage) setPasswordMessage(undefined)
+                              field.handleChange(event.target.value)
+                            }}
+                          />
+                          <FieldError
+                            id={`${id}-confirm-password-error`}
+                            message={fieldErrorText(field.state.meta.errors)}
+                          />
+                        </div>
+                      )}
+                    </passwordForm.Field>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={submitting}
+                      >
+                        {submitting && (
+                          <span
+                            className="loading loading-spinner size-4"
+                            aria-hidden="true"
+                          />
+                        )}
+                        Update password
+                      </button>
+                    </div>
+                  </fieldset>
+                )}
+              </passwordForm.Subscribe>
+            </form>
+          </SectionCard>
+        )}
+
+        {onSignOutEverywhere && (
+          <SectionCard title="Sessions" titleId={`${id}-sessions`}>
+            <p className="mt-3 text-sm text-base-content/70">
+              Signed in elsewhere? Sign out on every device at once — this
+              device signs out too, so you will need to sign in again.
+            </p>
+            <div className="mt-3">
+              <ConfirmDialog
+                trigger={
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    className="btn btn-outline btn-error btn-sm"
+                  >
+                    Sign out everywhere
+                  </button>
+                }
+                title="Sign out everywhere"
+                body="Sign out on every device you are signed in on — including this one? Everything you saved stays saved; you will just need to sign in again."
+                confirmLabel="Sign out everywhere"
+                destructive
+                onConfirm={onSignOutEverywhere}
+                onConfirmed={() => flash('Signed out everywhere.')}
+              />
+            </div>
+          </SectionCard>
+        )}
 
         <SectionCard title="Currency" titleId={`${id}-currency`}>
           <p className="mt-3 text-sm">

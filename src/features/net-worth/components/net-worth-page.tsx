@@ -6,7 +6,10 @@ import { ConfirmDialog } from '../../../components/confirm-dialog'
 import { DatePicker } from '../../../components/date-picker'
 import { EmptyState } from '../../../components/empty-state'
 import { formatDay, formatMonthShort } from '../../../components/format'
-import { LoadingSkeleton, SkeletonCard } from '../../../components/loading-skeleton'
+import {
+  LoadingSkeleton,
+  SkeletonCard,
+} from '../../../components/loading-skeleton'
 import { Money } from '../../../components/money'
 import { PageHeader } from '../../../components/page-header'
 import { useDateFormat } from '../../../hooks/use-date-format'
@@ -19,7 +22,12 @@ import {
   netWorthSnapshotsQuery,
 } from '../client/queries'
 import { readNetWorthError } from '../client/request-error'
-import { balanceEntryInput, type AccountWithBalance, type CurrencyTotals, type SeriesPoint } from '../schema'
+import {
+  balanceEntryInput,
+  type AccountWithBalance,
+  type CurrencyTotals,
+  type SeriesPoint,
+} from '../schema'
 import {
   archiveNetWorthAccount,
   createNetWorthAccount,
@@ -31,6 +39,7 @@ import {
   ACCOUNT_KIND_LABELS,
   type AccountDialogPayload,
 } from './account-dialog'
+import { AccountHistoryDialog } from './account-history-dialog'
 import { NetWorthChartCard } from './net-worth-chart'
 
 /** Chart spans offered in the range select (the schema caps at 120). */
@@ -81,7 +90,9 @@ export function NetWorthPage({
           },
         })
       }
-      return updateNetWorthAccount({ data: { id: payload.id, ...payload.changes } })
+      return updateNetWorthAccount({
+        data: { id: payload.id, ...payload.changes },
+      })
     },
     onSuccess: async (_dto, payload) => {
       await refresh()
@@ -96,7 +107,10 @@ export function NetWorthPage({
       } catch (error) {
         throw new Error(
           (
-            await readNetWorthError(error, 'Could not archive the account. Try again.')
+            await readNetWorthError(
+              error,
+              'Could not archive the account. Try again.',
+            )
           ).message,
         )
       }
@@ -137,7 +151,9 @@ export function NetWorthPage({
         </div>
       )}
 
-      {(accountsQuery.isError || snapshotsQuery.isError || seriesQuery.isError) && (
+      {(accountsQuery.isError ||
+        snapshotsQuery.isError ||
+        seriesQuery.isError) && (
         <div className="alert alert-error flex flex-wrap justify-between text-sm">
           <p role="alert">
             {accountsQuery.error?.message ??
@@ -163,17 +179,13 @@ export function NetWorthPage({
         </div>
       )}
 
+      {/* ONE canonical create trigger — the header action (the budgets
+          precedent), mirroring the goals fix. */}
       {data && data.accounts.length === 0 && (
         <EmptyState
           icon={ChartLine}
           title="No accounts yet"
-          body="Add your first asset or liability — bank account, cash, investments, property, loan or card — then save a dated balance to start the net-worth history."
-          action={
-            <AccountDialog
-              disabled={busy}
-              onSave={(payload) => saveAccount.mutateAsync(payload)}
-            />
-          }
+          body="Add your first asset or liability — bank account, cash, investments, property, loan or card — then save a dated balance to start the net-worth history. Press New account above."
         />
       )}
 
@@ -191,12 +203,16 @@ export function NetWorthPage({
 
           <AccountLists
             accounts={active}
+            userId={userId}
             style={style}
             busy={busy}
             onSave={(payload) => saveAccount.mutateAsync(payload)}
             onArchive={async (account) => {
               try {
-                await archive.mutateAsync({ id: account.id, name: account.name })
+                await archive.mutateAsync({
+                  id: account.id,
+                  name: account.name,
+                })
               } catch (error) {
                 return error instanceof Error
                   ? error.message
@@ -251,18 +267,15 @@ export function NetWorthPage({
 
           <section aria-label="Recent snapshots">
             <h2 className="text-lg font-semibold">Recent snapshots</h2>
-            <SnapshotsTable
-              userId={userId}
-              style={style}
-            />
+            <SnapshotsTable userId={userId} style={style} />
           </section>
 
           {archived.length > 0 && (
             <section aria-label="Archived accounts">
               <h2 className="text-lg font-semibold">Archived</h2>
               <p className="mt-1 text-sm text-base-content/70">
-                Kept out of the current totals; their balance history stays
-                in the chart and tables.
+                Kept out of the current totals; their balance history stays in
+                the chart and tables. You can restore them from Trash.
               </p>
               <ul className="mt-3 space-y-3">
                 {archived.map((account) => (
@@ -386,12 +399,14 @@ function TotalsCards({
 
 function AccountCard({
   account,
+  userId,
   style,
   busy,
   onSave,
   onArchive,
 }: {
   account: AccountWithBalance
+  userId: string
   style: ReturnType<typeof useDateFormat>
   busy: boolean
   onSave: (payload: AccountDialogPayload) => Promise<unknown>
@@ -438,6 +453,7 @@ function AccountCard({
               />
             )}
             <div className="flex items-center gap-1">
+              <AccountHistoryDialog userId={userId} account={account} />
               <AccountDialog
                 account={account}
                 disabled={busy}
@@ -456,7 +472,7 @@ function AccountCard({
                   </button>
                 }
                 title="Archive account"
-                body={`Archive “${account.name}”? Its balance history stays in the chart and tables, but it leaves the current totals and the update-balances form.`}
+                body={`Archive “${account.name}”? It leaves the current totals and the update-balances form — its balance history stays in the chart and tables, and you can restore it from Trash.`}
                 confirmLabel="Archive account"
                 destructive
                 onConfirm={onArchive}
@@ -472,12 +488,14 @@ function AccountCard({
 /** The active-account lists, split by the side of net they sit on. */
 function AccountLists({
   accounts,
+  userId,
   style,
   busy,
   onSave,
   onArchive,
 }: {
   accounts: AccountWithBalance[]
+  userId: string
   style: ReturnType<typeof useDateFormat>
   busy: boolean
   onSave: (payload: AccountDialogPayload) => Promise<unknown>
@@ -501,6 +519,7 @@ function AccountLists({
                   <AccountCard
                     key={account.id}
                     account={account}
+                    userId={userId}
                     style={style}
                     busy={busy}
                     onSave={onSave}
@@ -638,8 +657,8 @@ function UpdateBalancesForm({
     <section aria-label="Update balances">
       <h2 className="text-lg font-semibold">Update balances</h2>
       <p className="mt-1 text-sm text-base-content/70">
-        Each account's balance as of one date — use a minus for what you
-        owe. Saving the same date again overwrites it.
+        Each account's balance as of one date. Saving the same date again
+        overwrites it.
       </p>
       <form
         className="mt-3 rounded-box border border-base-300 bg-base-100 p-4"
@@ -715,6 +734,12 @@ function UpdateBalancesForm({
                   {' · '}
                   {account.currency}
                 </p>
+                {account.type === 'liability' && (
+                  <p className="text-xs text-base-content/60">
+                    Enter what you owe as a positive number; use a minus only
+                    for a negative balance.
+                  </p>
+                )}
                 {error && (
                   <p
                     id={`${id}-balance-${account.id}-error`}
@@ -777,7 +802,9 @@ function RangeSelect({
       >
         {RANGE_OPTIONS.map((option) => (
           <option key={option} value={option}>
-            {option >= 12 ? `${option / 12} year${option === 12 ? '' : 's'}` : `${option} months`}
+            {option >= 12
+              ? `${option / 12} year${option === 12 ? '' : 's'}`
+              : `${option} months`}
           </option>
         ))}
       </select>
@@ -831,9 +858,7 @@ function HistoryTable({
                 <th scope="row">{formatMonthShort(point.month)}</th>
                 <td className="tabular-nums">
                   {totals ? (
-                    <Money
-                      value={formatMoney(totals.assetsMinor, currency)}
-                    />
+                    <Money value={formatMoney(totals.assetsMinor, currency)} />
                   ) : (
                     '—'
                   )}

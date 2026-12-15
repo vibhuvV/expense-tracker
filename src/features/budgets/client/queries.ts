@@ -1,6 +1,11 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
-import { listBudgetsForMonth } from '../server/functions'
+import { invalidateHealthScore } from '../../health-score/client/keys'
+import {
+  listBudgetRevisions,
+  listBudgetsForMonth,
+  listBudgetTrash,
+} from '../server/functions'
 import { budgetsKeys } from './keys'
 import { readBudgetError } from './request-error'
 
@@ -23,7 +28,42 @@ export function budgetMonthQuery(userId: string, month?: string) {
         })
       } catch (error) {
         throw new Error(
-          (await readBudgetError(error, 'Could not load the budgets.'))
+          (await readBudgetError(error, 'Could not load the budgets.')).message,
+        )
+      }
+    },
+  })
+}
+
+/** AC14.2: one budget row's edit history, newest first (capped). */
+export function budgetRevisionsQuery(userId: string, budgetRowId: string) {
+  return queryOptions({
+    queryKey: budgetsKeys.revisions(userId, budgetRowId),
+    queryFn: async ({ signal }) => {
+      try {
+        return await listBudgetRevisions({
+          data: { id: budgetRowId },
+          signal,
+        })
+      } catch (error) {
+        throw new Error(
+          (await readBudgetError(error, 'Could not load the history.')).message,
+        )
+      }
+    },
+  })
+}
+
+/** AC14.1: the budgets' Trash entries (capped, newest removal first). */
+export function budgetTrashQuery(userId: string) {
+  return queryOptions({
+    queryKey: budgetsKeys.trash(userId),
+    queryFn: async ({ signal }) => {
+      try {
+        return await listBudgetTrash({ signal })
+      } catch (error) {
+        throw new Error(
+          (await readBudgetError(error, 'Could not load the deleted budgets.'))
             .message,
         )
       }
@@ -31,7 +71,14 @@ export function budgetMonthQuery(userId: string, month?: string) {
   })
 }
 
-/** One helper for the aggregate: every month's view at once. */
+/**
+ * One helper for the aggregate: every month's view at once (including the
+ * Trash, nested under the root), plus the health score (8.4 handoff — a
+ * budget change moves the current-month budget adherence).
+ */
 export function invalidateBudgets(client: QueryClient, userId: string) {
-  return client.invalidateQueries({ queryKey: budgetsKeys.root(userId) })
+  return Promise.all([
+    client.invalidateQueries({ queryKey: budgetsKeys.root(userId) }),
+    invalidateHealthScore(client, userId),
+  ])
 }

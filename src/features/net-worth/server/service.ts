@@ -10,8 +10,9 @@
  *   client input, matching budgets (iteration 1).
  * - Archive is soft (ADR-0015): archived accounts leave the CURRENT totals
  *   but stay in every historical view (AC10.4); archiving twice is a no-op.
- * - Balances are SIGNED (liabilities negative, zero legitimate) and are
- *   re-checked as safe integers in range after the Zod parse.
+ * - Balances are SIGNED as entered (a liability's balance is the amount
+ *   owed: positive when you owe, negative for a credit; zero legitimate)
+ *   and are re-checked as safe integers in range after the Zod parse.
  * - `upsertSnapshots` saves one DATE for ALL accounts in ONE transaction:
  *   per (account, date) it inserts, overwrites (an AC10.2 correction, with
  *   an 'update' revision whose diff keeps the old value) or no-ops an
@@ -24,13 +25,16 @@
  *   (ADR-0006).
  */
 import type { Scope } from '../../../db/owned'
-import { DEFAULT_TIME_ZONE, monthRange, shiftMonth, todayIn } from '../../../lib/dates'
+import {
+  DEFAULT_TIME_ZONE,
+  monthRange,
+  shiftMonth,
+  todayIn,
+} from '../../../lib/dates'
 import { AppError } from '../../../lib/errors'
 import { MAX_AMOUNT_MINOR } from '../../../lib/money'
-import {
-  assembleCurrencyTotals,
-  assembleSeriesPoints,
-} from '../assemble'
+import type { RevisionDto } from '../../transactions/schema'
+import { assembleCurrencyTotals, assembleSeriesPoints } from '../assemble'
 import {
   archiveAccountInput,
   createAccountInput,
@@ -52,6 +56,15 @@ import { parseNetWorthInput } from './validation'
 /** entity_revisions discriminators for this feature (ADR-0015). */
 export const NET_WORTH_ACCOUNT_ENTITY = 'net_worth_account'
 export const NET_WORTH_SNAPSHOT_ENTITY = 'net_worth_snapshot'
+
+/**
+ * Phase 8 caps (task 8.5): an account's history and the Trash are
+ * low-volume read models — capped newest-first reads, no cursor paging
+ * (same rationale as the snapshots list cap). Documented for the unified
+ * Trash / history UI: nothing older than the cap is reachable.
+ */
+export const REVISIONS_CAP = 200
+export const TRASH_CAP = 200
 
 /** Iteration 1 is single-currency (INR); multi-currency is a later phase. */
 const DEFAULT_CURRENCY = 'INR'
@@ -240,6 +253,150 @@ export async function archiveAccount(
   })
 }
 
+function toRevisionDto(row: repo.RevisionRow): RevisionDto {
+  return {
+    id: row.id,
+    action: row.action,
+    // The writer only ever stores RevisionValue-shaped diffs; the jsonb
+    // column's wide type is narrowed here at the boundary (transactions
+    // precedent).
+    diff: row.diff as RevisionDto['diff'],
+    createdAt: row.createdAt.toISOString(),
+  }
+}
+
+/**
+ * One account's edit history (AC14.2): newest first, capped at
+ * REVISIONS_CAP. Foreign ids return an empty list — never a leak (ADR-0004).
+ */
+export async function listAccountRevisions(
+  scope: Scope,
+  input: unknown,
+): Promise<RevisionDto[]> {
+  const { id } = parseNetWorthInput(archiveAccountInput, input)
+  const rows = await repo.listAccountRevisions(
+    scope,
+    NET_WORTH_ACCOUNT_ENTITY,
+    id,
+    REVISIONS_CAP,
+  )
+  return rows.map(toRevisionDto)
+}
+
+/**
+ * Trash restore (AC14.1): un-archives an archived account. Its snapshots
+ * were never touched (history stays in every view even while archived,
+ * AC10.4), so the account re-enters the CURRENT totals with its full
+ * balance series intact (AC14.3). The revision row commits in the SAME
+ * transaction (ADR-0015).
+ */
+export async function unarchiveAccount(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<AccountDto> {
+  const { id } = parseNetWorthInput(archiveAccountInput, input)
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const existing = await repo.lockAccountById(scope, id, tx)
+    if (!existing) throw new AppError('NOT_FOUND', 'Account not found.')
+    if (!existing.archivedAt) {
+      throw new AppError('CONFLICT', 'This account is not in Trash.')
+    }
+
+    const restored = await repo.restoreAccountById(scope, id, now, tx)
+    if (!restored) throw new AppError('NOT_FOUND', 'Account not found.')
+    await repo.writeRevision(
+      scope,
+      {
+        entityType: NET_WORTH_ACCOUNT_ENTITY,
+        entityId: id,
+        action: 'restore',
+        diff: {
+          archivedAt: {
+            before: existing.archivedAt.toISOString(),
+            after: null,
+          },
+        },
+        createdAt: now,
+      },
+      tx,
+    )
+    return toAccountDto(restored)
+  })
+}
+
+/**
+ * Trash purge (AC14.1): hard-deletes an archived account — but ONLY when no
+ * snapshots reference it. The (account_id, user_id) foreign key is ON
+ * DELETE RESTRICT (schema-verified), so an account with snapshots is
+ * physically undeletable: the guard counts them and refuses with the count.
+ * Purging an entry-less account also drops nothing else — the revision rows
+ * are never cascaded, so history outlives the purge (ADR-0015, no new
+ * revision row on purge, transactions precedent).
+ */
+export async function purgeAccount(
+  scope: Scope,
+  input: unknown,
+): Promise<{ id: string }> {
+  const { id } = parseNetWorthInput(archiveAccountInput, input)
+  return repo.inWriteTransaction(scope, async (tx) => {
+    const existing = await repo.lockAccountById(scope, id, tx)
+    if (!existing) throw new AppError('NOT_FOUND', 'Account not found.')
+    if (!existing.archivedAt) {
+      throw new AppError(
+        'CONFLICT',
+        'Move the account to Trash before deleting it permanently.',
+      )
+    }
+    const snapshots =
+      (await repo.snapshotCountsByAccount(scope, [id], tx)).get(id) ?? 0
+    if (snapshots > 0) {
+      throw new AppError(
+        'CONFLICT',
+        `This account has ${snapshots} snapshot(s) — accounts with a balance history are never permanently deleted.`,
+      )
+    }
+    if (!(await repo.deleteAccountById(scope, id, tx))) {
+      throw new AppError('NOT_FOUND', 'Account not found.')
+    }
+    return { id }
+  })
+}
+
+/** One unified-Trash entry (AC14.1) — the shape the Trash page merges. */
+export interface AccountTrashItem {
+  entityType: typeof NET_WORTH_ACCOUNT_ENTITY
+  entityId: string
+  label: string
+  /** ISO 8601 instant of the archive (the Trash list sorts on it). */
+  deletedAt: string
+  canRestore: boolean
+  canPurge: boolean
+}
+
+/**
+ * The accounts' Trash list (AC14.1): archived accounts, newest archive
+ * first, capped at TRASH_CAP. canRestore is always true; canPurge mirrors
+ * the purge guard — only accounts without snapshots (RESTRICT FK).
+ */
+export async function listAccountTrash(
+  scope: Scope,
+): Promise<AccountTrashItem[]> {
+  const rows = await repo.listArchivedAccounts(scope, TRASH_CAP)
+  const counts = await repo.snapshotCountsByAccount(
+    scope,
+    rows.map((row) => row.id),
+  )
+  return rows.map((row) => ({
+    entityType: NET_WORTH_ACCOUNT_ENTITY,
+    entityId: row.id,
+    label: row.name,
+    deletedAt: row.archivedAt?.toISOString() ?? '',
+    canRestore: true,
+    canPurge: (counts.get(row.id) ?? 0) === 0,
+  }))
+}
+
 /**
  * AC10.2: save one date's balances for ALL the listed accounts in one
  * call/transaction. Per (account, date): insert, or overwrite when the
@@ -275,11 +432,9 @@ export async function upsertSnapshots(
       const account = await repo.lockAccountById(scope, entry.accountId, tx)
       if (!account) throw new AppError('NOT_FOUND', 'Account not found.')
       if (account.archivedAt) {
-        throw new AppError(
-          'VALIDATION',
-          'This account is archived.',
-          { fieldErrors: { balances: 'This account is archived.' } },
-        )
+        throw new AppError('VALIDATION', 'This account is archived.', {
+          fieldErrors: { balances: 'This account is archived.' },
+        })
       }
 
       const existing = await repo.lockSnapshot(
@@ -299,7 +454,11 @@ export async function upsertSnapshots(
         await repo.updateSnapshotById(
           scope,
           existing.id,
-          { balanceMinor: entry.balance, currency: account.currency, updatedAt: now },
+          {
+            balanceMinor: entry.balance,
+            currency: account.currency,
+            updatedAt: now,
+          },
           tx,
         )
         await repo.writeRevision(
