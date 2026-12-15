@@ -18,7 +18,11 @@ import {
 // them the Start server graph); these tests exercise the cached-query UI,
 // so the RPC layer is mocked out and never loads.
 vi.mock('../../src/features/recurring/server/functions', () => ({
+  listRuleTrash: vi.fn(),
+  restoreRule: vi.fn(),
+  purgeRule: vi.fn(),
   listRules: vi.fn(),
+  listRuleRevisions: vi.fn(),
   getRule: vi.fn(),
   getRuleDraftFromTransaction: vi.fn(),
   getUpcomingBills: vi.fn(),
@@ -160,7 +164,7 @@ test('a rule with posted transactions cannot be deleted — cancel instead', asy
     .toBeVisible()
 })
 
-test('with no rules at all the page explains rules and offers the CTA (AC6.5)', async () => {
+test('with no rules at all the page explains rules and points at the header CTA (AC6.5)', async () => {
   renderPage({}, [])
 
   await expect.element(page.getByText('No recurring rules yet')).toBeVisible()
@@ -169,7 +173,17 @@ test('with no rules at all the page explains rules and offers the CTA (AC6.5)', 
       page.getByText(/A rule posts a real transaction on every due date/),
     )
     .toBeVisible()
+  // Budgets precedent: the header action is the ONLY create trigger; the
+  // empty state references it in copy instead of its own button.
+  expect(
+    await page.getByRole('button', { name: 'Create a rule' }).elements(),
+  ).toHaveLength(1)
   await expect
-    .element(page.getByRole('button', { name: 'Create a rule' }).first())
+    .element(
+      page.getByRole('banner').getByRole('button', { name: 'Create a rule' }),
+    )
+    .toBeVisible()
+  await expect
+    .element(page.getByText(/Press Create a rule above/))
     .toBeVisible()
 })

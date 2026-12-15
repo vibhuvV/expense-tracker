@@ -296,7 +296,13 @@ describe('multi-currency read models (AC7.2, AC7.3, ADR-0005)', () => {
 
     // Slices rank within their own currency only: INR transport > INR food,
     // and the $25 food expense is its own slice.
-    expect(view.categories.slices.map((slice) => [slice.currency, slice.categoryName, slice.amountMinor])).toEqual([
+    expect(
+      view.categories.slices.map((slice) => [
+        slice.currency,
+        slice.categoryName,
+        slice.amountMinor,
+      ]),
+    ).toEqual([
       ['INR', 'Transport', 200_000],
       ['INR', 'Food', 100_000],
       ['USD', 'Food', 2_500],
@@ -327,7 +333,10 @@ describe('series windows: year boundary and leap February (AC7.3)', () => {
     await addTxn(scopeA, food, { amount: '200', date: '2024-03-01' }) // next bucket
     await addTxn(scopeA, food, { amount: '999', date: '2024-05-02' }) // outside window
 
-    const view = await dashboardMonth(scopeA, { month: '2024-04', today: TODAY })
+    const view = await dashboardMonth(scopeA, {
+      month: '2024-04',
+      today: TODAY,
+    })
     const labels = view.series.months.map((entry) => entry.month)
     expect(labels).toHaveLength(12)
     expect(labels[0]).toBe('2023-05')
@@ -358,7 +367,9 @@ describe('series windows: year boundary and leap February (AC7.3)', () => {
     await addTxn(scopeA, food, { amount: '700', date: '2026-06-30' })
     await addTxn(scopeA, food, { amount: '300', date: '2026-07-01' })
     const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
-    expect(view.kpis.expenses).toEqual([{ currency: 'INR', amountMinor: 30_000 }])
+    expect(view.kpis.expenses).toEqual([
+      { currency: 'INR', amountMinor: 30_000 },
+    ])
     expect(view.series.months[10]).toEqual({
       month: PREVIOUS,
       income: [],
@@ -407,13 +418,18 @@ describe('soft-deleted rows and recurring-generated rows (AC7.4)', () => {
     expect(created.transactionsCreated).toBe(3)
     // A manual ₹700 May expense that is soft-deleted must vanish from the
     // 2026-05 series bucket while the generated May post stays.
-    const trashed = await addTxn(scopeA, food, { amount: '700', date: '2026-05-12' })
+    const trashed = await addTxn(scopeA, food, {
+      amount: '700',
+      date: '2026-05-12',
+    })
     await softDeleteTransaction(scopeA, { id: trashed.id }, NOW)
     await addTxn(scopeA, food, { amount: '200', date: '2026-07-03' })
 
     const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
     // July: generated ₹1,000 + manual ₹200.
-    expect(view.kpis.expenses).toEqual([{ currency: 'INR', amountMinor: 120_000 }])
+    expect(view.kpis.expenses).toEqual([
+      { currency: 'INR', amountMinor: 120_000 },
+    ])
     expect(view.series.months[9]).toEqual({
       month: '2026-05',
       income: [],
@@ -469,7 +485,10 @@ describe('fixed vs variable classification paths (AC7.3)', () => {
     // Path category only: a manual ₹500 into the is_fixed category…
     await addTxn(scopeA, rentCat, { amount: '500', date: '2026-07-20' })
     // …and a ₹900 manual one that is soft-deleted (must not count as fixed).
-    const trashed = await addTxn(scopeA, rentCat, { amount: '900', date: '2026-07-15' })
+    const trashed = await addTxn(scopeA, rentCat, {
+      amount: '900',
+      date: '2026-07-15',
+    })
     await softDeleteTransaction(scopeA, { id: trashed.id }, NOW)
     // Path rule only: a generated ₹2,000 row in the NON-fixed food category.
     await monthlyRule(scopeA, food, 200_000, '2026-07-01')
@@ -481,7 +500,9 @@ describe('fixed vs variable classification paths (AC7.3)', () => {
 
     const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
     // Expenses: 100,000 + 50,000 + 200,000 + 30,000 = ₹3,800 (the ₹900 is trash).
-    expect(view.kpis.expenses).toEqual([{ currency: 'INR', amountMinor: 380_000 }])
+    expect(view.kpis.expenses).toEqual([
+      { currency: 'INR', amountMinor: 380_000 },
+    ])
     // Fixed = generated rent 1,000 (both paths, counted ONCE) + manual rent
     // 500 (category path) + generated food 2,000 (rule path) = ₹3,500.
     expect(view.fixedVsVariable.fixed).toEqual([
@@ -539,9 +560,14 @@ describe('spending-by-category bucketing edges (AC7.3)', () => {
     // Seven distinct big categories (₹8,000 … ₹2,000) and TWO tied ₹1,000
     // ones straddling the 8th/9th rank.
     const tied: string[] = []
-    for (const [index, amount] of [800, 700, 600, 500, 400, 300, 200].entries()) {
+    for (const [index, amount] of [
+      800, 700, 600, 500, 400, 300, 200,
+    ].entries()) {
       const cat = await category(scopeA, `Big ${index + 1}`, 'expense')
-      await addTxn(scopeA, cat, { amount: String(amount * 10), date: '2026-07-08' })
+      await addTxn(scopeA, cat, {
+        amount: String(amount * 10),
+        date: '2026-07-08',
+      })
     }
     for (const name of ['Tie Early', 'Tie Late']) {
       const cat = await category(scopeA, name, 'expense')
@@ -593,8 +619,12 @@ describe('savings-rate edge shapes (AC7.2)', () => {
     await addTxn(scopeA, food, { amount: '3,000', date: '2026-07-02' })
     const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
     expect(view.kpis.income).toEqual([])
-    expect(view.kpis.expenses).toEqual([{ currency: 'INR', amountMinor: 300_000 }])
-    expect(view.kpis.savings).toEqual([{ currency: 'INR', amountMinor: -300_000 }])
+    expect(view.kpis.expenses).toEqual([
+      { currency: 'INR', amountMinor: 300_000 },
+    ])
+    expect(view.kpis.savings).toEqual([
+      { currency: 'INR', amountMinor: -300_000 },
+    ])
     expect(view.kpis.savingsRate).toEqual([{ currency: 'INR', rate: null }])
   })
 
@@ -608,7 +638,9 @@ describe('savings-rate edge shapes (AC7.2)', () => {
     })
     await addTxn(scopeA, food, { amount: '25,000', date: '2026-07-06' })
     const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
-    expect(view.kpis.savings).toEqual([{ currency: 'INR', amountMinor: -1_500_000 }])
+    expect(view.kpis.savings).toEqual([
+      { currency: 'INR', amountMinor: -1_500_000 },
+    ])
     expect(view.kpis.savingsRate).toEqual([{ currency: 'INR', rate: -1.5 }])
   })
 
@@ -638,7 +670,9 @@ describe('savings-rate edge shapes (AC7.2)', () => {
  * --------------------------------------------------------------------- */
 describe('z-score rule windows and isolation (AC7.5)', () => {
   /** `extra` priors land at the exact lookback edge or just outside it. */
-  async function seedPriors(edgeDate: string): Promise<{ food: string; big: string }> {
+  async function seedPriors(
+    edgeDate: string,
+  ): Promise<{ food: string; big: string }> {
     const food = await category(scopeA, 'Food', 'expense')
     for (let day = 1; day <= 4; day++) {
       await addTxn(scopeA, food, {
@@ -647,7 +681,10 @@ describe('z-score rule windows and isolation (AC7.5)', () => {
       })
     }
     await addTxn(scopeA, food, { amount: '100', date: edgeDate })
-    const big = await addTxn(scopeA, food, { amount: '10,000', date: '2026-07-25' })
+    const big = await addTxn(scopeA, food, {
+      amount: '10,000',
+      date: '2026-07-25',
+    })
     return { food, big: big.id }
   }
 
@@ -686,14 +723,26 @@ describe('z-score rule windows and isolation (AC7.5)', () => {
         date: `2026-06-${String(day).padStart(2, '0')}`,
       })
     }
-    const bigA = await addTxn(scopeA, foodA, { amount: '10,000', date: '2026-07-25' })
-    const bigB = await addTxn(scopeB, foodB, { amount: '10,000', date: '2026-07-25' })
+    const bigA = await addTxn(scopeA, foodA, {
+      amount: '10,000',
+      date: '2026-07-25',
+    })
+    const bigB = await addTxn(scopeB, foodB, {
+      amount: '10,000',
+      date: '2026-07-25',
+    })
 
-    const insightsA = await monthInsights(scopeA, { month: MONTH, today: TODAY })
+    const insightsA = await monthInsights(scopeA, {
+      month: MONTH,
+      today: TODAY,
+    })
     expect(insightsA.cards.map((card) => card.id)).toEqual([
       `category-spike:${foodA}:INR`,
     ])
-    const insightsB = await monthInsights(scopeB, { month: MONTH, today: TODAY })
+    const insightsB = await monthInsights(scopeB, {
+      month: MONTH,
+      today: TODAY,
+    })
     expect(insightsB.cards.map((card) => card.id)).toEqual([
       `category-spike:${foodB}:INR`,
       `large-transaction:${bigB.id}`,
@@ -858,7 +907,10 @@ describe('fastest-growing window edges (AC7.5)', () => {
  * --------------------------------------------------------------------- */
 describe('month parameter validation and empty shapes', () => {
   test('a FUTURE month returns an empty-but-valid payload (12 buckets ending there)', async () => {
-    const view = await dashboardMonth(scopeA, { month: '2027-01', today: TODAY })
+    const view = await dashboardMonth(scopeA, {
+      month: '2027-01',
+      today: TODAY,
+    })
     expect(view.month).toBe('2027-01')
     expect(view.kpis).toEqual({
       income: [],
@@ -870,16 +922,32 @@ describe('month parameter validation and empty shapes', () => {
     expect(labels).toHaveLength(12)
     expect(labels[0]).toBe('2026-02')
     expect(labels[11]).toBe('2027-01')
-    const insights = await monthInsights(scopeA, { month: '2027-01', today: TODAY })
+    const insights = await monthInsights(scopeA, {
+      month: '2027-01',
+      today: TODAY,
+    })
     expect(insights.cards).toEqual([])
   })
 
   test('a far-past month is equally empty but valid (2019-02 … 2020-01)', async () => {
-    const view = await dashboardMonth(scopeA, { month: '2020-01', today: TODAY })
+    const view = await dashboardMonth(scopeA, {
+      month: '2020-01',
+      today: TODAY,
+    })
     const labels = view.series.months.map((entry) => entry.month)
     expect(labels).toEqual([
-      '2019-02', '2019-03', '2019-04', '2019-05', '2019-06', '2019-07',
-      '2019-08', '2019-09', '2019-10', '2019-11', '2019-12', '2020-01',
+      '2019-02',
+      '2019-03',
+      '2019-04',
+      '2019-05',
+      '2019-06',
+      '2019-07',
+      '2019-08',
+      '2019-09',
+      '2019-10',
+      '2019-11',
+      '2019-12',
+      '2020-01',
     ])
     expect(view.kpis.expenses).toEqual([])
     expect(view.fixedVsVariable.fixed).toEqual([])
@@ -927,5 +995,72 @@ describe('month parameter validation and empty shapes', () => {
       }),
     )
     expect(error).toMatchObject({ code: 'VALIDATION', status: 400 })
+  })
+})
+
+/* --------------------------------------------------------------------- *
+ * BACKLOG #40: the z-score rule's month-expense subjects are capped at
+ * 500 rows, largest first — a pathological month must still score its
+ * biggest (most unusual) rows, and the SQL aggregates must never notice
+ * the cap at all.
+ * --------------------------------------------------------------------- */
+describe('month expense cap: 500 largest-first subjects (BACKLOG #40)', () => {
+  test('505 July expenses: the ₹500 outlier fires and the aggregates count all 505 rows', async () => {
+    const food = await category(scopeA, 'Food', 'expense')
+    // Six ₹100 priors inside the lookback (2026-01…2026-06) — identical
+    // amounts, so stddev is 0 and any larger July amount fires.
+    for (let index = 1; index <= 6; index++) {
+      await rawTxn(userA, food, {
+        amountMinor: 10_000,
+        date: `2026-0${index}-10`,
+      })
+    }
+    // 505 July rows in one bulk insert: 504 fillers of ₹100 + ONE ₹500
+    // outlier. The cap (LIMIT 500, ORDER BY amount DESC) keeps the outlier
+    // only when truncation really is largest-first; a smallest-first cap
+    // would cut it and the card would silently vanish.
+    const fillerCount = 504
+    await db.insert(transactionsTable).values([
+      ...Array.from({ length: fillerCount }, (_, index) => ({
+        id: crypto.randomUUID(),
+        userId: userA,
+        kind: 'expense' as const,
+        amountMinor: 10_000,
+        currency: 'INR',
+        date: `2026-07-${String((index % 28) + 1).padStart(2, '0')}`,
+        categoryId: food,
+        createdAt: NOW,
+        updatedAt: NOW,
+      })),
+      {
+        id: crypto.randomUUID(),
+        userId: userA,
+        kind: 'expense' as const,
+        amountMinor: 50_000, // ₹500.00 — the month's largest row
+        currency: 'INR',
+        date: '2026-07-25',
+        categoryId: food,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ])
+
+    // Aggregates are SQL-side and ignore the cap: all 505 rows count.
+    const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+    expect(view.categories.slices).toHaveLength(1)
+    expect(view.categories.slices[0]).toMatchObject({
+      categoryId: food,
+      amountMinor: 504 * 10_000 + 50_000, // 50,90,000 paise = ₹50,900.00
+      transactionCount: 505,
+    })
+
+    // The rule still fires for the outlier — and for nothing else (the
+    // fillers sit AT the category mean, deviation ≤ 0 is never "large").
+    const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
+    const zCards = insights.cards.filter((card) =>
+      card.id.startsWith('large-transaction:'),
+    )
+    expect(zCards).toHaveLength(1)
+    expect(zCards[0]?.body).toContain('₹500.00')
   })
 })

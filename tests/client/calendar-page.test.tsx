@@ -20,7 +20,11 @@ import {
 // Same rationale as the recurring-page tests: keep the Start server graph
 // out of the browser bundle under test.
 vi.mock('../../src/features/recurring/server/functions', () => ({
+  listRuleTrash: vi.fn(),
+  restoreRule: vi.fn(),
+  purgeRule: vi.fn(),
   listRules: vi.fn(),
+  listRuleRevisions: vi.fn(),
   getRule: vi.fn(),
   getRuleDraftFromTransaction: vi.fn(),
   getUpcomingBills: vi.fn(),

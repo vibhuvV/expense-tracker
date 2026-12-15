@@ -24,7 +24,11 @@ vi.mock('../../src/features/insights/server/functions', () => ({
   getMonthInsights: vi.fn(),
 }))
 vi.mock('../../src/features/recurring/server/functions', () => ({
+  listRuleTrash: vi.fn(),
+  restoreRule: vi.fn(),
+  purgeRule: vi.fn(),
   listRules: vi.fn(),
+  listRuleRevisions: vi.fn(),
   getRule: vi.fn(),
   getRuleDraftFromTransaction: vi.fn(),
   getUpcomingBills: vi.fn(),
@@ -38,11 +42,17 @@ vi.mock('../../src/features/recurring/server/functions', () => ({
   deleteRule: vi.fn(),
 }))
 vi.mock('../../src/features/budgets/server/functions', () => ({
+  listBudgetTrash: vi.fn(),
+  restoreBudget: vi.fn(),
+  purgeBudget: vi.fn(),
   listBudgetsForMonth: vi.fn(),
   setBudget: vi.fn(),
   removeBudget: vi.fn(),
 }))
 vi.mock('../../src/features/goals/server/functions', () => ({
+  listGoalTrash: vi.fn(),
+  unarchiveGoal: vi.fn(),
+  purgeGoal: vi.fn(),
   listGoals: vi.fn(),
   createGoal: vi.fn(),
   updateGoal: vi.fn(),
@@ -59,8 +69,18 @@ const TODAY = '2026-06-15'
 const MONTH = '2026-06'
 
 const MONTHS12 = [
-  '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12',
-  '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
+  '2025-07',
+  '2025-08',
+  '2025-09',
+  '2025-10',
+  '2025-11',
+  '2025-12',
+  '2026-01',
+  '2026-02',
+  '2026-03',
+  '2026-04',
+  '2026-05',
+  '2026-06',
 ] as const
 
 const INR = (amountMinor: number) => [{ currency: 'INR', amountMinor }]
@@ -233,10 +253,7 @@ function renderDashboard(overrides?: {
     )
   }
   if (!overrides?.omitGoals) {
-    client.setQueryData(
-      goalsKeys.list(USER),
-      overrides?.goals ?? goalsFixture,
-    )
+    client.setQueryData(goalsKeys.list(USER), overrides?.goals ?? goalsFixture)
   }
   client.setQueryData(
     upcomingKeys.bills(USER),
@@ -346,9 +363,7 @@ test('AC7.6: an empty month shows the EmptyState instead of charts', async () =>
 test('AC7.1: the month selector asks the route for the adjacent month', async () => {
   const { onMonthChange } = renderDashboard()
 
-  await page
-    .getByRole('button', { name: 'Previous month, May 2026' })
-    .click()
+  await page.getByRole('button', { name: 'Previous month, May 2026' }).click()
   expect(onMonthChange).toHaveBeenCalledWith('2026-05')
 
   // "Today" is inert while the current month is already on screen.
@@ -358,9 +373,7 @@ test('AC7.1: the month selector asks the route for the adjacent month', async ()
 })
 
 test('AC7.6: a failed load shows an alert with Try again, never a blank page', async () => {
-  const functions = await import(
-    '../../src/features/insights/server/functions'
-  )
+  const functions = await import('../../src/features/insights/server/functions')
   vi.mocked(functions.getDashboardMonth).mockRejectedValue(
     new Response(null, { status: 500 }),
   )
@@ -378,9 +391,7 @@ test('AC7.6: a failed load shows an alert with Try again, never a blank page', a
 })
 
 test('loading shows skeletons instead of a blank page', async () => {
-  const functions = await import(
-    '../../src/features/insights/server/functions'
-  )
+  const functions = await import('../../src/features/insights/server/functions')
   vi.mocked(functions.getDashboardMonth).mockReturnValue(
     new Promise<DashboardMonth>(() => {}),
   )
@@ -392,18 +403,16 @@ test('loading shows skeletons instead of a blank page', async () => {
 })
 
 test('the upcoming-bills widget links its first bills and points at the calendar', async () => {
-  const { onSeeAllBills } = renderDashboard({ cards: { month: MONTH, cards: [] } })
+  const { onSeeAllBills } = renderDashboard({
+    cards: { month: MONTH, cards: [] },
+  })
 
   const widget = page.getByRole('region', { name: 'Upcoming bills' })
   await expect.element(widget.getByText('Rent')).toBeVisible()
   await expect.element(widget.getByText(/In 3 days/)).toBeVisible()
-  await expect
-    .element(page.getByText('₹25,000.00').first())
-    .toBeVisible()
+  await expect.element(page.getByText('₹25,000.00').first()).toBeVisible()
 
-  await widget
-    .getByRole('button', { name: /See all on the calendar/ })
-    .click()
+  await widget.getByRole('button', { name: /See all on the calendar/ }).click()
   expect(onSeeAllBills).toHaveBeenCalledTimes(1)
 })
 
@@ -429,7 +438,9 @@ test('Phase 6: the goals widget shows active goals and links out', async () => {
   await expect.element(widget.getByText('Japan trip')).toBeVisible()
   await expect.element(widget.getByText('₹3,00,000.00')).toBeVisible()
   await expect
-    .element(widget.getByRole('progressbar', { name: 'Progress for Japan trip' }))
+    .element(
+      widget.getByRole('progressbar', { name: 'Progress for Japan trip' }),
+    )
     .toBeVisible()
 
   await widget.getByRole('button', { name: 'See all goals' }).click()
@@ -437,7 +448,10 @@ test('Phase 6: the goals widget shows active goals and links out', async () => {
 })
 
 test('Phase 6: with no budgets or goals the widgets stay hidden', async () => {
-  renderDashboard({ budgets: { month: MONTH, budgets: [], unbudgeted: [] }, goals: [] })
+  renderDashboard({
+    budgets: { month: MONTH, budgets: [], unbudgeted: [] },
+    goals: [],
+  })
 
   await expect
     .element(page.getByRole('region', { name: /Budgets for/ }))

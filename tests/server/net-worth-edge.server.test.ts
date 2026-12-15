@@ -54,10 +54,7 @@ const NOW_JUN20 = new Date('2026-06-20T10:30:00.000Z')
 /** 2026-06-15 22:30Z → IST day 2026-06-16 but NEW YORK day 2026-06-15. */
 const NOW_TZ = new Date('2026-06-15T22:30:00.000Z')
 
-async function insertUser(
-  email: string,
-  timeZone?: string,
-): Promise<string> {
+async function insertUser(email: string, timeZone?: string): Promise<string> {
   const [row] = await db
     .insert(users)
     .values({
@@ -136,7 +133,12 @@ describe('partial saves (AC10.2 subset semantics)', () => {
       { balances: [{ accountId: bank, balance: '300' }] },
       NOW_JUN,
     )
-    expect(result).toEqual({ asOfDate: '2026-06-15', created: 0, updated: 1, unchanged: 0 })
+    expect(result).toEqual({
+      asOfDate: '2026-06-15',
+      created: 0,
+      updated: 1,
+      unchanged: 0,
+    })
 
     const rows = await db.select().from(snapshotsTable)
     expect(rows).toHaveLength(2) // the wallet's row was NOT deleted or duplicated
@@ -194,7 +196,10 @@ describe('as-of clamp with injected time travel (AC10.3/AC10.4)', () => {
     )
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-06-20', balances: [{ accountId: bank, balance: '999' }] },
+      {
+        asOfDate: '2026-06-20',
+        balances: [{ accountId: bank, balance: '999' }],
+      },
       NOW_JUN, // the 20th is still in the future at this instant
     )
 
@@ -246,17 +251,26 @@ describe('series window edges (AC10.4)', () => {
     // 2026-02 is NOT a leap month: its month end is the 28th.
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-02-01', balances: [{ accountId: bank, balance: '100' }] },
+      {
+        asOfDate: '2026-02-01',
+        balances: [{ accountId: bank, balance: '100' }],
+      },
       NOW_JAN,
     )
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-02-28', balances: [{ accountId: bank, balance: '200' }] },
+      {
+        asOfDate: '2026-02-28',
+        balances: [{ accountId: bank, balance: '200' }],
+      },
       NOW_JAN,
     )
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-03-01', balances: [{ accountId: bank, balance: '300' }] },
+      {
+        asOfDate: '2026-03-01',
+        balances: [{ accountId: bank, balance: '300' }],
+      },
       NOW_JAN,
     )
     const series = await getSeries(scopeA, { months: 3 }, NOW_MAR)
@@ -277,7 +291,7 @@ describe('series window edges (AC10.4)', () => {
         asOfDate: '2026-01-31',
         balances: [
           { accountId: bank, balance: '1,000' },
-          { accountId: card, balance: '-200' },
+          { accountId: card, balance: '200' },
         ],
       },
       NOW_JAN,
@@ -293,23 +307,34 @@ describe('series window edges (AC10.4)', () => {
       '2026-05',
       '2026-06',
     ])
-    // The card's LAST snapshot (−₹200) rides the as-of carry through every
-    // later month — archive changes CURRENT totals, never history.
+    // The card's LAST snapshot (₹200 owed, entered positive) rides the as-of
+    // carry through every later month — archive changes CURRENT totals,
+    // never history.
     for (const point of series.points) {
       expect(point.totals).toEqual([
-        { currency: 'INR', assetsMinor: 100_000, liabilitiesMinor: -20_000, netMinor: 80_000 },
+        {
+          currency: 'INR',
+          assetsMinor: 100_000,
+          liabilitiesMinor: 20_000,
+          netMinor: 80_000,
+        },
       ])
     }
 
     const view = await getCurrentView(scopeA, NOW_JUN)
     expect(view.totals).toEqual([
-      { currency: 'INR', assetsMinor: 100_000, liabilitiesMinor: 0, netMinor: 100_000 },
+      {
+        currency: 'INR',
+        assetsMinor: 100_000,
+        liabilitiesMinor: 0,
+        netMinor: 100_000,
+      },
     ])
     // …and the history table still lists the archived card's snapshot.
     const history = await listSnapshots(scopeA, {})
     expect(history.find((r) => r.accountId === card)).toMatchObject({
       asOfDate: '2026-01-31',
-      balanceMinor: -20_000,
+      balanceMinor: 20_000,
     })
   })
 })
@@ -319,7 +344,10 @@ describe('currency discipline (ADR-0005)', () => {
     const bank = await account(scopeA, 'Bank', 'asset')
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-06-01', balances: [{ accountId: bank, balance: '1,000' }] },
+      {
+        asOfDate: '2026-06-01',
+        balances: [{ accountId: bank, balance: '1,000' }],
+      },
       NOW_JUN,
     )
     // A second account in another currency (iteration-1 services are INR-only,
@@ -360,8 +388,18 @@ describe('currency discipline (ADR-0005)', () => {
     expect(series.points.map((p) => p.month)).toEqual(['2026-06'])
     // Two currencies, two totals, never mixed — sorted by currency code.
     expect(series.points[0]?.totals).toEqual([
-      { currency: 'INR', assetsMinor: 100_000, liabilitiesMinor: 0, netMinor: 100_000 },
-      { currency: 'USD', assetsMinor: 5_000, liabilitiesMinor: 0, netMinor: 5_000 },
+      {
+        currency: 'INR',
+        assetsMinor: 100_000,
+        liabilitiesMinor: 0,
+        netMinor: 100_000,
+      },
+      {
+        currency: 'USD',
+        assetsMinor: 5_000,
+        liabilitiesMinor: 0,
+        netMinor: 5_000,
+      },
     ])
   })
 })
@@ -378,22 +416,28 @@ describe('balance ceiling (AC10.5 at the exactness edge)', () => {
         balances: [
           { accountId: one, balance: edge },
           { accountId: two, balance: edge },
-          { accountId: loan, balance: `-${edge}` },
+          { accountId: loan, balance: edge },
         ],
       },
       NOW_JUN,
     )
     const view = await getCurrentView(scopeA, NOW_JUN)
     const byName = new Map(view.accounts.map((a) => [a.name, a]))
-    expect(Number.isSafeInteger(byName.get('Edge One')?.currentBalanceMinor ?? 0)).toBe(true)
-    expect(byName.get('Edge One')?.currentBalanceMinor).toBe(999_999_999_999_999)
-    expect(byName.get('Edge Loan')?.currentBalanceMinor).toBe(-999_999_999_999_999)
+    expect(
+      Number.isSafeInteger(byName.get('Edge One')?.currentBalanceMinor ?? 0),
+    ).toBe(true)
+    expect(byName.get('Edge One')?.currentBalanceMinor).toBe(
+      999_999_999_999_999,
+    )
+    expect(byName.get('Edge Loan')?.currentBalanceMinor).toBe(
+      999_999_999_999_999,
+    )
     expect(view.totals).toEqual([
       {
         currency: 'INR',
         assetsMinor: 1_999_999_999_999_998, // SQL ::bigint sum, still exact
-        liabilitiesMinor: -999_999_999_999_999,
-        netMinor: 999_999_999_999_999,
+        liabilitiesMinor: 999_999_999_999_999, // owed, entered positive
+        netMinor: 999_999_999_999_999, // assets − liabilities, exact
       },
     ])
   })
@@ -419,12 +463,23 @@ describe('balance ceiling (AC10.5 at the exactness edge)', () => {
 describe('the default snapshot date is the USER zone’s day (ADR-0006)', () => {
   test('one instant, two zones: IST says the 16th, New York says the 15th', async () => {
     const ist = await account(scopeA, 'IST Bank', 'asset', NOW_TZ)
-    const nyUser = await insertUser('networth-edge-ny@example.test', 'America/New_York')
+    const nyUser = await insertUser(
+      'networth-edge-ny@example.test',
+      'America/New_York',
+    )
     const nyScope: Scope = { userId: nyUser }
     const ny = await account(nyScope, 'NY Bank', 'asset', NOW_TZ)
 
-    const istResult = await upsertSnapshots(scopeA, { balances: [{ accountId: ist, balance: '1' }] }, NOW_TZ)
-    const nyResult = await upsertSnapshots(nyScope, { balances: [{ accountId: ny, balance: '1' }] }, NOW_TZ)
+    const istResult = await upsertSnapshots(
+      scopeA,
+      { balances: [{ accountId: ist, balance: '1' }] },
+      NOW_TZ,
+    )
+    const nyResult = await upsertSnapshots(
+      nyScope,
+      { balances: [{ accountId: ny, balance: '1' }] },
+      NOW_TZ,
+    )
     expect(istResult.asOfDate).toBe('2026-06-16')
     expect(nyResult.asOfDate).toBe('2026-06-15')
 
@@ -465,14 +520,20 @@ describe('two-user ownership edges (ADR-0004)', () => {
     const theirs = await account(scopeB, 'Theirs', 'asset', NOW_JUN)
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-06-15', balances: [{ accountId: mine, balance: '100' }] },
+      {
+        asOfDate: '2026-06-15',
+        balances: [{ accountId: mine, balance: '100' }],
+      },
       NOW_JUN,
     )
     // Same (date) key, different user: the composite (account, user) scope
     // keeps the rows apart.
     await upsertSnapshots(
       scopeB,
-      { asOfDate: '2026-06-15', balances: [{ accountId: theirs, balance: '555' }] },
+      {
+        asOfDate: '2026-06-15',
+        balances: [{ accountId: theirs, balance: '555' }],
+      },
       NOW_JUN,
     )
     const rows = await db.select().from(snapshotsTable)

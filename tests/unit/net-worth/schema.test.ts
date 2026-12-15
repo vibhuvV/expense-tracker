@@ -24,29 +24,80 @@ function issueOf(result: {
 
 describe('balanceEntryInput: the signed string grammar', () => {
   test('accepted shapes transform once to integer paise', () => {
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '750' }).balance).toBe(75_000)
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '  750 ' }).balance).toBe(75_000)
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '₹ 2,500' }).balance).toBe(250_000)
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '2,500₹' }).balance).toBe(250_000)
+    expect(
+      balanceEntryInput.parse({
+        accountId: crypto.randomUUID(),
+        balance: '750',
+      }).balance,
+    ).toBe(75_000)
+    expect(
+      balanceEntryInput.parse({
+        accountId: crypto.randomUUID(),
+        balance: '  750 ',
+      }).balance,
+    ).toBe(75_000)
+    expect(
+      balanceEntryInput.parse({
+        accountId: crypto.randomUUID(),
+        balance: '₹ 2,500',
+      }).balance,
+    ).toBe(250_000)
+    expect(
+      balanceEntryInput.parse({
+        accountId: crypto.randomUUID(),
+        balance: '2,500₹',
+      }).balance,
+    ).toBe(250_000)
     // Western and Indian thousands grouping are both recognised.
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '1,250,000' }).balance).toBe(125_000_000)
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '12,50,000' }).balance).toBe(125_000_000)
+    expect(
+      balanceEntryInput.parse({
+        accountId: crypto.randomUUID(),
+        balance: '1,250,000',
+      }).balance,
+    ).toBe(125_000_000)
+    expect(
+      balanceEntryInput.parse({
+        accountId: crypto.randomUUID(),
+        balance: '12,50,000',
+      }).balance,
+    ).toBe(125_000_000)
     // Sign placement: the ONLY accepted minus is the leading one.
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '-1,250.50' }).balance).toBe(-125_050)
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '+1,250.50' }).balance).toBe(125_050)
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '-0' }).balance).toBe(0)
+    expect(
+      balanceEntryInput.parse({
+        accountId: crypto.randomUUID(),
+        balance: '-1,250.50',
+      }).balance,
+    ).toBe(-125_050)
+    expect(
+      balanceEntryInput.parse({
+        accountId: crypto.randomUUID(),
+        balance: '+1,250.50',
+      }).balance,
+    ).toBe(125_050)
+    expect(
+      balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: '-0' })
+        .balance,
+    ).toBe(0)
   })
 
   test('a minus after the ₹ symbol is a sign rejection, not a negative', () => {
     // '₹-1.5': parseSignedBalance sees no leading '-', parseAmount hits '-'.
-    const parsed = balanceEntryInput.safeParse({ accountId: crypto.randomUUID(), balance: '₹-1.5' })
+    const parsed = balanceEntryInput.safeParse({
+      accountId: crypto.randomUUID(),
+      balance: '₹-1.5',
+    })
     expect(parsed.success).toBe(false)
-    expect(issueOf(parsed)).toBe('Use a leading minus for what you owe, not an inner one.')
+    expect(issueOf(parsed)).toBe(
+      'Use a leading minus only for a negative balance, not an inner one.',
+    )
   })
 
   test('₹ then a malformed group is a format rejection', () => {
     // '-₹1,5': the sign strips, but '1,5' is not a grouping this app accepts.
-    const parsed = balanceEntryInput.safeParse({ accountId: crypto.randomUUID(), balance: '-₹1,5' })
+    const parsed = balanceEntryInput.safeParse({
+      accountId: crypto.randomUUID(),
+      balance: '-₹1,5',
+    })
     expect(parsed.success).toBe(false)
     expect(issueOf(parsed)).toBe('Enter a number, like 1,250.50 or -1,250.50.')
   })
@@ -56,29 +107,50 @@ describe('balanceEntryInput: the signed string grammar', () => {
     // MAX_AMOUNT_MINOR (9e15 paise is unreachable from string input): 13
     // rupee digits → 999,999,999,999,999 paise, exactly representable.
     const max = '9999999999999.99' // 13 nines . 99 → 999999999999999 paise
-    expect(balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: max }).balance).toBe(999_999_999_999_999)
     expect(
-      balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: `-${max}` }).balance,
+      balanceEntryInput.parse({ accountId: crypto.randomUUID(), balance: max })
+        .balance,
+    ).toBe(999_999_999_999_999)
+    expect(
+      balanceEntryInput.parse({
+        accountId: crypto.randomUUID(),
+        balance: `-${max}`,
+      }).balance,
     ).toBe(-999_999_999_999_999)
     // 14 rupee digits (1e13 rupees = 1e15 paise, still below 9e15) are
     // refused — the conservative exactness rule, pinned as the contract.
-    const beyond = balanceEntryInput.safeParse({ accountId: crypto.randomUUID(), balance: '10000000000000' })
+    const beyond = balanceEntryInput.safeParse({
+      accountId: crypto.randomUUID(),
+      balance: '10000000000000',
+    })
     expect(beyond.success).toBe(false)
     expect(issueOf(beyond)).toBe('That balance is too large.')
-    const beyondNegative = balanceEntryInput.safeParse({ accountId: crypto.randomUUID(), balance: '-10000000000000' })
+    const beyondNegative = balanceEntryInput.safeParse({
+      accountId: crypto.randomUUID(),
+      balance: '-10000000000000',
+    })
     expect(beyondNegative.success).toBe(false)
     expect(issueOf(beyondNegative)).toBe('That balance is too large.')
   })
 
   test('rejection messages carry the parse reason (decimals, empty)', () => {
-    const decimals = balanceEntryInput.safeParse({ accountId: crypto.randomUUID(), balance: '1.234' })
+    const decimals = balanceEntryInput.safeParse({
+      accountId: crypto.randomUUID(),
+      balance: '1.234',
+    })
     expect(issueOf(decimals)).toBe('Use at most 2 decimals.')
-    const empty = balanceEntryInput.safeParse({ accountId: crypto.randomUUID(), balance: '   ' })
+    const empty = balanceEntryInput.safeParse({
+      accountId: crypto.randomUUID(),
+      balance: '   ',
+    })
     expect(issueOf(empty)).toBe('Enter a balance.')
   })
 
   test('a non-uuid accountId cannot even reach the service', () => {
-    const parsed = balanceEntryInput.safeParse({ accountId: 'not-a-uuid', balance: '100' })
+    const parsed = balanceEntryInput.safeParse({
+      accountId: 'not-a-uuid',
+      balance: '100',
+    })
     expect(parsed.success).toBe(false)
   })
 })
@@ -107,20 +179,32 @@ describe('saveSnapshotsInput: payload shape', () => {
 
   test('an unknown extra key anywhere is refused (strictObject)', () => {
     expect(
-      saveSnapshotsInput.safeParse({ asOfDate: '2026-06-15', balances: [{ accountId, balance: '100' }], extra: 1 })
-        .success,
+      saveSnapshotsInput.safeParse({
+        asOfDate: '2026-06-15',
+        balances: [{ accountId, balance: '100' }],
+        extra: 1,
+      }).success,
     ).toBe(false)
   })
 
   test('a real calendar day only: 2026-02-30 refused, month 13 refused', () => {
     expect(
-      saveSnapshotsInput.safeParse({ asOfDate: '2026-02-30', balances: [{ accountId, balance: '100' }] }).success,
+      saveSnapshotsInput.safeParse({
+        asOfDate: '2026-02-30',
+        balances: [{ accountId, balance: '100' }],
+      }).success,
     ).toBe(false)
     expect(
-      saveSnapshotsInput.safeParse({ asOfDate: '2026-13-01', balances: [{ accountId, balance: '100' }] }).success,
+      saveSnapshotsInput.safeParse({
+        asOfDate: '2026-13-01',
+        balances: [{ accountId, balance: '100' }],
+      }).success,
     ).toBe(false)
     expect(
-      saveSnapshotsInput.safeParse({ asOfDate: '2026-06-15', balances: [{ accountId, balance: '100' }] }).success,
+      saveSnapshotsInput.safeParse({
+        asOfDate: '2026-06-15',
+        balances: [{ accountId, balance: '100' }],
+      }).success,
     ).toBe(true)
   })
 })

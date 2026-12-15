@@ -1,7 +1,8 @@
 /**
  * Net worth service against a real PostgreSQL (task 7.1, AC10.1–AC10.6):
  * snapshot upsert idempotency per (account, date), as-of series when an
- * account is added later, crore-scale exactness, negative liabilities,
+ * account is added later, crore-scale exactness, liabilities entered
+ * positive (owed) and negative (credit),
  * archived accounts excluded from current totals but present in history,
  * per-currency grouping, date semantics (past/future/zero balances), the
  * revision log, and two-user isolation for EVERY service function (ADR-0004).
@@ -59,7 +60,10 @@ async function revisionsOf(
   entityType: string,
 ): Promise<Array<{ action: string; entityId: string }>> {
   return db
-    .select({ action: entityRevisions.action, entityId: entityRevisions.entityId })
+    .select({
+      action: entityRevisions.action,
+      entityId: entityRevisions.entityId,
+    })
     .from(entityRevisions)
     .where(
       and(
@@ -123,9 +127,9 @@ describe('account CRUD and archive (AC10.1) + revisions', () => {
       archivedAt: null,
     })
     expect(dto.sortOrder).toBe(1) // first account appends at 1
-    expect((await revisionsOf(scopeA, 'net_worth_account')).map((r) => r.action)).toEqual([
-      'create',
-    ])
+    expect(
+      (await revisionsOf(scopeA, 'net_worth_account')).map((r) => r.action),
+    ).toEqual(['create'])
   })
 
   test('sortOrder appends: the third account sorts after the second', async () => {
@@ -144,7 +148,12 @@ describe('account CRUD and archive (AC10.1) + revisions', () => {
       { id, name: 'New Name', kind: 'cash', notes: 'salary lands here' },
       TICK,
     )
-    expect(dto).toMatchObject({ name: 'New Name', kind: 'cash', type: 'asset', notes: 'salary lands here' })
+    expect(dto).toMatchObject({
+      name: 'New Name',
+      kind: 'cash',
+      type: 'asset',
+      notes: 'salary lands here',
+    })
     const [rev] = await revisionsOf(scopeA, 'net_worth_account')
     expect(rev?.action).toBe('create')
   })
@@ -152,9 +161,17 @@ describe('account CRUD and archive (AC10.1) + revisions', () => {
   test('notes: null clears, an identical update is a no-op without a revision', async () => {
     const id = await account(scopeA, 'Wallet', 'asset', NOW_JUN)
     await updateAccount(scopeA, { id, notes: 'pocket' }, TICK)
-    const cleared = await updateAccount(scopeA, { id, notes: null }, new Date(TICK.getTime() + 1))
+    const cleared = await updateAccount(
+      scopeA,
+      { id, notes: null },
+      new Date(TICK.getTime() + 1),
+    )
     expect(cleared.notes).toBeNull()
-    const same = await updateAccount(scopeA, { id, name: 'Wallet' }, new Date(TICK.getTime() + 2))
+    const same = await updateAccount(
+      scopeA,
+      { id, name: 'Wallet' },
+      new Date(TICK.getTime() + 2),
+    )
     expect(same.name).toBe('Wallet')
     expect(await revisionsOf(scopeA, 'net_worth_account')).toHaveLength(3) // create + notes set + notes clear; the identical name update writes nothing
   })
@@ -169,12 +186,15 @@ describe('account CRUD and archive (AC10.1) + revisions', () => {
     const id = await account(scopeA, 'Old Card', 'liability', NOW_JUN)
     const dto = await archiveAccount(scopeA, { id }, TICK)
     expect(dto.archivedAt).not.toBeNull()
-    const again = await archiveAccount(scopeA, { id }, new Date(TICK.getTime() + 1))
+    const again = await archiveAccount(
+      scopeA,
+      { id },
+      new Date(TICK.getTime() + 1),
+    )
     expect(again.archivedAt).toBe(dto.archivedAt)
-    expect((await revisionsOf(scopeA, 'net_worth_account')).map((r) => r.action)).toEqual([
-      'create',
-      'delete',
-    ])
+    expect(
+      (await revisionsOf(scopeA, 'net_worth_account')).map((r) => r.action),
+    ).toEqual(['create', 'delete'])
   })
 })
 
@@ -187,9 +207,19 @@ describe('upsertSnapshots (AC10.2): idempotency per (account, date)', () => {
       { accountId: wallet, balance: '1,000' },
     ]
     const first = await upsertSnapshots(scopeA, { balances }, NOW_JUN)
-    expect(first).toEqual({ asOfDate: '2026-06-15', created: 2, updated: 0, unchanged: 0 })
+    expect(first).toEqual({
+      asOfDate: '2026-06-15',
+      created: 2,
+      updated: 0,
+      unchanged: 0,
+    })
     const second = await upsertSnapshots(scopeA, { balances }, NOW_JUN)
-    expect(second).toEqual({ asOfDate: '2026-06-15', created: 0, updated: 0, unchanged: 2 })
+    expect(second).toEqual({
+      asOfDate: '2026-06-15',
+      created: 0,
+      updated: 0,
+      unchanged: 2,
+    })
 
     const [count] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -202,13 +232,22 @@ describe('upsertSnapshots (AC10.2): idempotency per (account, date)', () => {
 
   test('a different value on the same date OVERWRITES the row (one per account)', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
-    await upsertSnapshots(scopeA, { balances: [{ accountId: bank, balance: '100' }] }, NOW_JUN)
+    await upsertSnapshots(
+      scopeA,
+      { balances: [{ accountId: bank, balance: '100' }] },
+      NOW_JUN,
+    )
     const result = await upsertSnapshots(
       scopeA,
       { balances: [{ accountId: bank, balance: '250' }] },
       TICK,
     )
-    expect(result).toEqual({ asOfDate: '2026-06-15', created: 0, updated: 1, unchanged: 0 })
+    expect(result).toEqual({
+      asOfDate: '2026-06-15',
+      created: 0,
+      updated: 1,
+      unchanged: 0,
+    })
     const [count] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(snapshotsTable)
@@ -222,7 +261,9 @@ describe('upsertSnapshots (AC10.2): idempotency per (account, date)', () => {
       .where(eq(entityRevisions.entityType, 'net_worth_snapshot'))
       .orderBy(entityRevisions.createdAt)
     expect(revs.map((r) => r.action)).toEqual(['create', 'update'])
-    expect(revs[1]?.diff).toMatchObject({ balanceMinor: { before: 10_000, after: 25_000 } })
+    expect(revs[1]?.diff).toMatchObject({
+      balanceMinor: { before: 10_000, after: 25_000 },
+    })
   })
 
   test('omitted asOfDate defaults to today in the user zone; past dates are kept', async () => {
@@ -235,7 +276,10 @@ describe('upsertSnapshots (AC10.2): idempotency per (account, date)', () => {
     expect(defaulted.asOfDate).toBe('2026-06-15') // IST day of NOW_JUN
     const past = await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-01-31', balances: [{ accountId: bank, balance: '20' }] },
+      {
+        asOfDate: '2026-01-31',
+        balances: [{ accountId: bank, balance: '20' }],
+      },
       NOW_JUN,
     )
     expect(past.asOfDate).toBe('2026-01-31')
@@ -263,7 +307,11 @@ describe('upsertSnapshots (AC10.2): idempotency per (account, date)', () => {
 
   test('the snapshot carries the account currency, never input', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
-    await upsertSnapshots(scopeA, { balances: [{ accountId: bank, balance: '5' }] }, NOW_JUN)
+    await upsertSnapshots(
+      scopeA,
+      { balances: [{ accountId: bank, balance: '5' }] },
+      NOW_JUN,
+    )
     const [row] = await db.select().from(snapshotsTable)
     expect(row?.currency).toBe('INR')
   })
@@ -295,7 +343,11 @@ describe('upsertSnapshots (AC10.2): idempotency per (account, date)', () => {
 
     await archiveAccount(scopeA, { id: bank }, TICK)
     const archived = await appErrorOf(
-      upsertSnapshots(scopeA, { balances: [{ accountId: bank, balance: '3' }] }, TICK),
+      upsertSnapshots(
+        scopeA,
+        { balances: [{ accountId: bank, balance: '3' }] },
+        TICK,
+      ),
     )
     expect(archived.code).toBe('VALIDATION')
     expect(archived.fieldErrors?.balances).toContain('archived')
@@ -334,7 +386,7 @@ describe('upsertSnapshots (AC10.2): idempotency per (account, date)', () => {
 })
 
 describe('current view (AC10.3): net = assets − liabilities', () => {
-  test('negative liabilities net against assets; accounts without balances read null', async () => {
+  test('liabilities entered positive subtract; accounts without balances read null', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
     const loan = await account(scopeA, 'Loan', 'liability', NOW_JUN)
     await account(scopeA, 'New', 'asset', NOW_JUN)
@@ -343,7 +395,7 @@ describe('current view (AC10.3): net = assets − liabilities', () => {
       {
         balances: [
           { accountId: bank, balance: '1,00,000' }, // 10_000_000
-          { accountId: loan, balance: '-40,000' }, // −4_000_000
+          { accountId: loan, balance: '40,000' }, // ₹40,000 owed, entered positive
         ],
       },
       NOW_JUN,
@@ -352,22 +404,65 @@ describe('current view (AC10.3): net = assets − liabilities', () => {
     expect(view.asOfDate).toBe('2026-06-15')
     const byName = new Map(view.accounts.map((a) => [a.name, a]))
     expect(byName.get('Bank')?.currentBalanceMinor).toBe(10_000_000)
-    expect(byName.get('Loan')?.currentBalanceMinor).toBe(-4_000_000) // signed, no abs()
+    expect(byName.get('Loan')?.currentBalanceMinor).toBe(4_000_000) // as entered, no abs()
     expect(byName.get('New')?.currentBalanceMinor).toBeNull()
     expect(byName.get('New')?.lastSnapshotDate).toBeNull()
     expect(view.totals).toEqual([
       {
         currency: 'INR',
         assetsMinor: 10_000_000,
-        liabilitiesMinor: -4_000_000,
+        liabilitiesMinor: 4_000_000,
         netMinor: 6_000_000, // assets − the loan
       },
     ])
   })
 
+  test('regression (owner bug): ₹1,000 + ₹400 owed → net ₹600; ₹100 credit → net ₹1,100', async () => {
+    const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
+    const loan = await account(scopeA, 'Loan', 'liability', NOW_JUN)
+    await upsertSnapshots(
+      scopeA,
+      {
+        balances: [
+          { accountId: bank, balance: '1,000.00' },
+          { accountId: loan, balance: '400.00' }, // owed, the natural entry
+        ],
+      },
+      NOW_JUN,
+    )
+    const owed = await getCurrentView(scopeA, NOW_JUN)
+    expect(owed.totals[0]).toMatchObject({
+      assetsMinor: 100_000,
+      liabilitiesMinor: 40_000,
+      netMinor: 60_000, // ₹600.00 — subtracted, NOT inflated
+    })
+    // The series point for the same month carries the same corrected net.
+    const owedSeries = await getSeries(scopeA, { months: 1 }, NOW_JUN)
+    expect(owedSeries.points.at(-1)?.totals[0]?.netMinor).toBe(60_000)
+
+    // A NEGATIVE liability balance is a credit: it adds back.
+    await upsertSnapshots(
+      scopeA,
+      { balances: [{ accountId: loan, balance: '-100.00' }] },
+      TICK,
+    )
+    const credited = await getCurrentView(scopeA, NOW_JUN)
+    expect(credited.totals[0]).toMatchObject({
+      assetsMinor: 100_000,
+      liabilitiesMinor: -10_000,
+      netMinor: 110_000, // ₹1,100.00
+    })
+    const creditedSeries = await getSeries(scopeA, { months: 1 }, NOW_JUN)
+    expect(creditedSeries.points.at(-1)?.totals[0]?.netMinor).toBe(110_000)
+  })
+
   test('currencies are never summed across (ADR-0005)', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
-    await upsertSnapshots(scopeA, { balances: [{ accountId: bank, balance: '1,000' }] }, NOW_JUN)
+    await upsertSnapshots(
+      scopeA,
+      { balances: [{ accountId: bank, balance: '1,000' }] },
+      NOW_JUN,
+    )
     // A USD account + snapshot (direct rows; iteration 1 services are INR-only).
     const [usd] = await db
       .insert(accountsTable)
@@ -391,8 +486,18 @@ describe('current view (AC10.3): net = assets − liabilities', () => {
     })
     const view = await getCurrentView(scopeA, NOW_JUN)
     expect(view.totals).toEqual([
-      { currency: 'INR', assetsMinor: 100_000, liabilitiesMinor: 0, netMinor: 100_000 },
-      { currency: 'USD', assetsMinor: 5_000, liabilitiesMinor: 0, netMinor: 5_000 },
+      {
+        currency: 'INR',
+        assetsMinor: 100_000,
+        liabilitiesMinor: 0,
+        netMinor: 100_000,
+      },
+      {
+        currency: 'USD',
+        assetsMinor: 5_000,
+        liabilitiesMinor: 0,
+        netMinor: 5_000,
+      },
     ])
   })
 
@@ -404,7 +509,7 @@ describe('current view (AC10.3): net = assets − liabilities', () => {
       {
         balances: [
           { accountId: bank, balance: '1,000' },
-          { accountId: card, balance: '-200' },
+          { accountId: card, balance: '200' },
         ],
       },
       NOW_JUN,
@@ -412,19 +517,33 @@ describe('current view (AC10.3): net = assets − liabilities', () => {
     await archiveAccount(scopeA, { id: card }, TICK)
     const view = await getCurrentView(scopeA, NOW_JUN)
     expect(view.accounts).toHaveLength(2) // the archived account is still listed
-    expect(view.accounts.find((a) => a.name === 'Card')?.archivedAt).not.toBeNull()
-    // …but only the live one counts now: the −200 debt is gone from totals.
+    expect(
+      view.accounts.find((a) => a.name === 'Card')?.archivedAt,
+    ).not.toBeNull()
+    // …but only the live one counts now: the ₹200 debt is gone from totals.
     expect(view.totals).toEqual([
-      { currency: 'INR', assetsMinor: 100_000, liabilitiesMinor: 0, netMinor: 100_000 },
+      {
+        currency: 'INR',
+        assetsMinor: 100_000,
+        liabilitiesMinor: 0,
+        netMinor: 100_000,
+      },
     ])
   })
 
   test('a future-dated snapshot never leaks into current totals (as-of today)', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
-    await upsertSnapshots(scopeA, { balances: [{ accountId: bank, balance: '100' }] }, NOW_JUN)
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-07-01', balances: [{ accountId: bank, balance: '999' }] },
+      { balances: [{ accountId: bank, balance: '100' }] },
+      NOW_JUN,
+    )
+    await upsertSnapshots(
+      scopeA,
+      {
+        asOfDate: '2026-07-01',
+        balances: [{ accountId: bank, balance: '999' }],
+      },
       NOW_JUN,
     )
     const view = await getCurrentView(scopeA, NOW_JUN)
@@ -438,12 +557,18 @@ describe('monthly as-of series (AC10.4, Architecture §8)', () => {
     // Back-fill: January and March snapshots (March account, January value).
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-01-31', balances: [{ accountId: bank, balance: '1,000' }] },
+      {
+        asOfDate: '2026-01-31',
+        balances: [{ accountId: bank, balance: '1,000' }],
+      },
       NOW_JAN,
     )
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-03-31', balances: [{ accountId: bank, balance: '2,000' }] },
+      {
+        asOfDate: '2026-03-31',
+        balances: [{ accountId: bank, balance: '2,000' }],
+      },
       NOW_MAR,
     )
     // A SECOND account whose first snapshot is only in March (AC10.4:
@@ -451,7 +576,10 @@ describe('monthly as-of series (AC10.4, Architecture §8)', () => {
     const loan = await account(scopeA, 'Loan', 'liability', NOW_MAR)
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-03-31', balances: [{ accountId: loan, balance: '-500' }] },
+      {
+        asOfDate: '2026-03-31',
+        balances: [{ accountId: loan, balance: '500' }],
+      },
       NOW_MAR,
     )
 
@@ -468,13 +596,24 @@ describe('monthly as-of series (AC10.4, Architecture §8)', () => {
     ])
     // January: only the bank (the loan did not exist yet).
     expect(series.points[0]?.totals).toEqual([
-      { currency: 'INR', assetsMinor: 100_000, liabilitiesMinor: 0, netMinor: 100_000 },
+      {
+        currency: 'INR',
+        assetsMinor: 100_000,
+        liabilitiesMinor: 0,
+        netMinor: 100_000,
+      },
     ])
     // February: the as-of carry of the January snapshot (monotone).
     expect(series.points[1]?.totals[0]?.netMinor).toBe(100_000)
-    // March: both accounts; the loan's −500 lands as a negative liability.
+    // March: both accounts; the ₹500 loan lands as a positive liability
+    // (as entered) and subtracts from the net.
     expect(series.points[2]?.totals).toEqual([
-      { currency: 'INR', assetsMinor: 200_000, liabilitiesMinor: -50_000, netMinor: 150_000 },
+      {
+        currency: 'INR',
+        assetsMinor: 200_000,
+        liabilitiesMinor: 50_000,
+        netMinor: 150_000,
+      },
     ])
     // Later months carry the same as-of values forward unchanged.
     expect(series.points[5]?.totals).toEqual(series.points[2]?.totals)
@@ -482,10 +621,17 @@ describe('monthly as-of series (AC10.4, Architecture §8)', () => {
 
   test('the current month is as-of today, not month end (future snapshots excluded)', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
-    await upsertSnapshots(scopeA, { balances: [{ accountId: bank, balance: '100' }] }, NOW_JUN)
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2026-06-30', balances: [{ accountId: bank, balance: '500' }] },
+      { balances: [{ accountId: bank, balance: '100' }] },
+      NOW_JUN,
+    )
+    await upsertSnapshots(
+      scopeA,
+      {
+        asOfDate: '2026-06-30',
+        balances: [{ accountId: bank, balance: '500' }],
+      },
       NOW_JUN,
     )
     const series = await getSeries(scopeA, { months: 3 }, NOW_JUN)
@@ -505,7 +651,15 @@ describe('monthly as-of series (AC10.4, Architecture §8)', () => {
     await account(scopeA, 'Bank', 'asset', NOW_JUN)
     await upsertSnapshots(
       scopeA,
-      { asOfDate: '2025-01-01', balances: [{ accountId: (await getCurrentView(scopeA, NOW_JUN)).accounts[0]!.id, balance: '1' }] },
+      {
+        asOfDate: '2025-01-01',
+        balances: [
+          {
+            accountId: (await getCurrentView(scopeA, NOW_JUN)).accounts[0]!.id,
+            balance: '1',
+          },
+        ],
+      },
       NOW_JUN,
     )
     const series = await getSeries(scopeA, {}, NOW_JUN)
@@ -518,12 +672,31 @@ describe('snapshot history list', () => {
   test('newest first with account names, bounded by the contract cap', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
     const loan = await account(scopeA, 'Loan', 'liability', NOW_JUN)
-    await upsertSnapshots(scopeA, { asOfDate: '2026-06-01', balances: [{ accountId: bank, balance: '10' }] }, NOW_JUN)
-    await upsertSnapshots(scopeA, { asOfDate: '2026-06-15', balances: [{ accountId: bank, balance: '11' }, { accountId: loan, balance: '-5' }] }, TICK)
+    await upsertSnapshots(
+      scopeA,
+      {
+        asOfDate: '2026-06-01',
+        balances: [{ accountId: bank, balance: '10' }],
+      },
+      NOW_JUN,
+    )
+    await upsertSnapshots(
+      scopeA,
+      {
+        asOfDate: '2026-06-15',
+        balances: [
+          { accountId: bank, balance: '11' },
+          { accountId: loan, balance: '5' },
+        ],
+      },
+      TICK,
+    )
     const rows = await listSnapshots(scopeA, {})
-    expect(rows.map((r) => [r.asOfDate, r.accountName, r.balanceMinor])).toEqual([
+    expect(
+      rows.map((r) => [r.asOfDate, r.accountName, r.balanceMinor]),
+    ).toEqual([
       ['2026-06-15', 'Bank', 1_100],
-      ['2026-06-15', 'Loan', -500],
+      ['2026-06-15', 'Loan', 500],
       ['2026-06-01', 'Bank', 1_000],
     ])
     const error = await appErrorOf(listSnapshots(scopeA, { limit: 201 }))
@@ -534,7 +707,11 @@ describe('snapshot history list', () => {
 describe('two-user isolation (ADR-0004) — every service function', () => {
   test('user B sees none of user A’s accounts, snapshots or series', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
-    await upsertSnapshots(scopeA, { balances: [{ accountId: bank, balance: '1,000' }] }, NOW_JUN)
+    await upsertSnapshots(
+      scopeA,
+      { balances: [{ accountId: bank, balance: '1,000' }] },
+      NOW_JUN,
+    )
 
     const viewB = await getCurrentView(scopeB, NOW_JUN)
     expect(viewB.accounts).toEqual([])
@@ -552,14 +729,20 @@ describe('two-user isolation (ADR-0004) — every service function', () => {
       updateAccount(scopeB, { id: bank, name: 'Stolen' }, NOW_JUN),
     )
     expect(update.code).toBe('NOT_FOUND')
-    const archive = await appErrorOf(archiveAccount(scopeB, { id: bank }, NOW_JUN))
+    const archive = await appErrorOf(
+      archiveAccount(scopeB, { id: bank }, NOW_JUN),
+    )
     expect(archive.code).toBe('NOT_FOUND')
   })
 
   test('user B cannot snapshot user A’s account', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
     const error = await appErrorOf(
-      upsertSnapshots(scopeB, { balances: [{ accountId: bank, balance: '999' }] }, NOW_JUN),
+      upsertSnapshots(
+        scopeB,
+        { balances: [{ accountId: bank, balance: '999' }] },
+        NOW_JUN,
+      ),
     )
     expect(error.code).toBe('NOT_FOUND')
     const rows = await db.select().from(snapshotsTable)
