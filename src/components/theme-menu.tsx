@@ -1,5 +1,6 @@
 import { Check, Monitor, Moon, Sun } from 'lucide-react'
 
+import { TooltipButton } from './tooltip-button'
 import { usePopover } from '../hooks/use-popover'
 import { useTheme } from '../hooks/use-theme'
 import type { ThemePreference } from '../hooks/use-theme'
@@ -35,17 +36,17 @@ export function ThemeMenu() {
 
   return (
     <div ref={ref} className="relative">
-      <button
+      <TooltipButton
         type="button"
         className="btn btn-ghost btn-sm btn-square"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Theme: ${preference}. Change theme.`}
-        title="Theme"
+        tooltip="Change theme"
         onClick={toggle}
       >
         <SelectedIcon aria-hidden="true" className="size-4" />
-      </button>
+      </TooltipButton>
       {open && (
         <div
           role="menu"

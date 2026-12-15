@@ -145,6 +145,11 @@ test('visual: account screens at phone and desktop widths in both themes', async
   await page.setViewportSize({ width: 375, height: 812 })
   await details.getByText('Created').scrollIntoViewIfNeeded()
   await page.screenshot({ path: '/tmp/phase6-shots/history-mobile.png' })
+  await details.getByRole('button', { name: 'Close dialog' }).first().hover()
+  await expect(details.getByRole('tooltip')).toHaveText('Close dialog')
+  await expect(details.getByRole('tooltip')).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: '/tmp/phase6-shots/close-tooltip.png' })
+  await page.mouse.move(0, 0)
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 375, height: 812 })
 
@@ -301,4 +306,11 @@ test('visual: account screens at phone and desktop widths in both themes', async
   await page.setViewportSize({ width: 1280, height: 800 })
   await setTheme(page, 'light')
   await page.screenshot({ path: '/tmp/phase6-shots/recurring-desktop.png' })
+  const rent = page.getByRole('article', { name: 'Rent' })
+  const remove = rent.getByRole('button', { name: 'Delete', exact: true })
+  await expect(remove).toBeDisabled()
+  await remove.hover()
+  await expect(rent.getByRole('tooltip')).toContainText(
+    'Cancel the rule instead',
+  )
 })

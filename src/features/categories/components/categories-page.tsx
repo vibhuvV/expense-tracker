@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { ArrowDown, ArrowLeft, ArrowUp, Tag } from 'lucide-react'
 import { useId, useRef } from 'react'
 
+import { TooltipButton } from '../../../components/tooltip-button'
 import { ConfirmDialog } from '../../../components/confirm-dialog'
 import { EmptyState } from '../../../components/empty-state'
 import { PageHeader } from '../../../components/page-header'
@@ -406,7 +407,7 @@ function CategoryCard({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          <button
+          <TooltipButton
             type="button"
             className="btn btn-square btn-ghost btn-sm aria-disabled:opacity-40"
             aria-label={`Move ${category.name} up`}
@@ -416,8 +417,8 @@ function CategoryCard({
             }}
           >
             <ArrowUp aria-hidden="true" className="size-4" />
-          </button>
-          <button
+          </TooltipButton>
+          <TooltipButton
             type="button"
             className="btn btn-square btn-ghost btn-sm aria-disabled:opacity-40"
             aria-label={`Move ${category.name} down`}
@@ -427,7 +428,7 @@ function CategoryCard({
             }}
           >
             <ArrowDown aria-hidden="true" className="size-4" />
-          </button>
+          </TooltipButton>
           <CategoryDialog
             kind={category.kind}
             category={category}

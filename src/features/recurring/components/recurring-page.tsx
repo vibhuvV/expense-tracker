@@ -7,6 +7,7 @@ import {
 import { Pause, Pencil, Play, Plus, Repeat, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { TooltipButton } from '../../../components/tooltip-button'
 import { ConfirmDialog } from '../../../components/confirm-dialog'
 import { EmptyState } from '../../../components/empty-state'
 import { PageHeader } from '../../../components/page-header'
@@ -545,16 +546,16 @@ function RuleRow({
             {deletable ? (
               <ConfirmDialog
                 trigger={
-                  <button
+                  <TooltipButton
                     type="button"
                     aria-haspopup="dialog"
-                    className="btn btn-ghost btn-square btn-sm enabled:text-error disabled:text-base-content/50"
+                    className="btn btn-ghost btn-square btn-sm enabled:text-error disabled:pointer-events-auto disabled:text-base-content/50"
                     aria-label="Delete"
-                    title="Delete rule"
+                    tooltip="Delete rule"
                     disabled={busy}
                   >
                     <Trash2 aria-hidden="true" className="size-4" />
-                  </button>
+                  </TooltipButton>
                 }
                 title="Delete rule"
                 body={`Delete “${rule.title}” permanently? Only rules that have never posted a transaction can be deleted.`}
@@ -564,16 +565,16 @@ function RuleRow({
               />
             ) : (
               <>
-                <button
+                <TooltipButton
                   type="button"
-                  className="btn btn-ghost btn-square btn-sm enabled:text-error disabled:text-base-content/50"
+                  className="btn btn-ghost btn-square btn-sm enabled:text-error disabled:pointer-events-auto disabled:text-base-content/50"
                   aria-label="Delete"
-                  title="Delete rule"
+                  tooltip="Posted transactions prevent deletion. Cancel the rule instead."
                   disabled
                   aria-describedby={`${id}-delete-hint`}
                 >
                   <Trash2 aria-hidden="true" className="size-4" />
-                </button>
+                </TooltipButton>
                 <p
                   id={`${id}-delete-hint`}
                   className="order-last w-full text-xs text-base-content/75"

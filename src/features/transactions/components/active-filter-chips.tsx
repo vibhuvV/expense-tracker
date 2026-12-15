@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
 
+import { TooltipButton } from '../../../components/tooltip-button'
 import { useDateFormat } from '../../../hooks/use-date-format'
 import { formatDay } from '../../../components/format'
 import { formatMoney, parseAmount } from '../../../lib/money'
@@ -138,14 +139,14 @@ export function ActiveFilterChips({
           className="badge badge-ghost badge-sm gap-0.5 py-1.5"
         >
           <span className="max-w-56 truncate">{chip.label}</span>
-          <button
+          <TooltipButton
             type="button"
             className="ml-0.5 rounded-full p-0.5 text-base-content/60 hover:text-error"
             aria-label={`Remove filter: ${chip.label}`}
             onClick={chip.remove}
           >
             <X aria-hidden="true" className="size-3" />
-          </button>
+          </TooltipButton>
         </span>
       ))}
     </div>

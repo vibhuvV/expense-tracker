@@ -3,6 +3,7 @@ import { History } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { QueryKey, UseQueryOptions } from '@tanstack/react-query'
 
+import { TooltipButton } from './tooltip-button'
 import { formatDay, formatTimestamp, USER_TIME_ZONE } from './format'
 import { Modal } from './modal'
 import type { DateFormat } from '../features/auth/contracts'
@@ -236,17 +237,17 @@ export function HistoryDialog<TQueryKey extends QueryKey = QueryKey>({
 
   return (
     <>
-      <button
+      <TooltipButton
         ref={triggerRef}
         type="button"
         className="btn btn-ghost btn-square btn-sm"
         aria-haspopup="dialog"
         aria-label={triggerLabel}
-        title={triggerLabel}
+
         onClick={openDialog}
       >
         <History aria-hidden="true" className="size-4" />
-      </button>
+      </TooltipButton>
       <Modal
         dialogRef={dialogRef}
         title={title}

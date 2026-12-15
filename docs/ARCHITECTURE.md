@@ -18,7 +18,7 @@ Versions below were checked against npm and the official docs on 2026-12-11.
 | UI | Tailwind CSS 4 + daisyUI 5, lucide-react | | Accessible themed components (ADR-0011). |
 | Charts | Recharts | 3.x | Declarative React; colours bound to daisyUI CSS variables. |
 | Dates and time zones | Native `Temporal` (engine, services), `date-fns` 4.4.0 (display helpers) | exact | Calendar days are ISO strings; recurrence math stays `Temporal`, with `date-fns` inside `src/lib/dates.ts` (ADR-0006 as amended). |
-| Dialogs, popovers, date picker | focus-trap-react 12, @floating-ui/react-dom 2, react-day-picker 10 | exact | Shared `Modal` primitive (`src/components/modal.tsx`); the picker speaks ISO strings at its boundaries, never `Date` days. |
+| Dialogs, popovers, date picker | focus-trap-react 12, @floating-ui/react-dom 2, react-day-picker 10 | exact | Shared `Modal` and `TooltipButton` components. Tooltips use Floating UI for positioning and native popovers for layering. The picker accepts and returns ISO day strings. |
 | Tests | Vitest 5 (`@vitest/browser-playwright`), Playwright, Testing Library | | ADR-0013. |
 | Tooling | pnpm, ESLint 10 (`@tanstack/eslint-config`), Prettier 3, lefthook + lint-staged, GitHub Actions | | |
 

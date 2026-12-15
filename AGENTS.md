@@ -57,6 +57,7 @@ Never commit unless `pnpm check` is green. Pre-commit runs lint-staged + typeche
 - Errors: throw `AppError(code, message)` from `src/lib/errors.ts` with a user-readable message.
 - Lists are cursor-paginated (50 per page). Filters live in URL search params.
 - Mobile-first daisyUI components; every input has a label; modals trap focus; charts have a text alternative.
+- Icon actions use the shared `TooltipButton` with an accessible name. Keep essential instructions visible for touch users.
 - Every schema change ships a migration; foreign keys and constraints are mandatory.
 
 ## Security rules

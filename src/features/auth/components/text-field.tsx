@@ -11,6 +11,8 @@
 import { Eye, EyeOff, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 
+import { TooltipButton } from '../../../components/tooltip-button'
+
 interface TextFieldProps {
   id: string
   label: string
@@ -77,7 +79,7 @@ export function TextField({
           aria-describedby={describedBy || undefined}
         />
         {isPassword && (
-          <button
+          <TooltipButton
             type="button"
             className="btn btn-ghost btn-sm btn-circle absolute top-1/2 right-1.5 -translate-y-1/2 text-base-content/50 hover:text-base-content"
             aria-label={revealed ? 'Hide password' : 'Show password'}
@@ -91,7 +93,7 @@ export function TextField({
             ) : (
               <Eye aria-hidden="true" className="size-4" />
             )}
-          </button>
+          </TooltipButton>
         )}
       </div>
       {/* The message slot always reserves one line, so a hint or validation

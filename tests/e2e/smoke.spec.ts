@@ -32,3 +32,24 @@ test.describe('auth guard smoke', () => {
     expect(scrollWidth).toBeLessThanOrEqual(375)
   })
 })
+
+test('password icon explains its action on hover and keyboard focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto('/login')
+  const show = page.getByRole('button', { name: 'Show password' })
+  const tip = page.getByRole('tooltip')
+  await show.hover()
+  await expect(tip).toHaveText('Show password')
+  await expect(tip).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Escape')
+  await expect(tip).toBeHidden()
+  await show.click()
+  await expect(tip).toBeHidden()
+  await page.getByLabel('Password', { exact: true }).focus()
+  await page.keyboard.press('Tab')
+  await expect(tip).toHaveText('Hide password')
+  await page.keyboard.press('Tab')
+  await expect(tip).toBeHidden()
+})

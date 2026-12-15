@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, Target, Trophy } from 'lucide-react'
 import { useId } from 'react'
 
+import { TooltipButton } from '../../../components/tooltip-button'
 import { ConfirmDialog } from '../../../components/confirm-dialog'
 import { EmptyState } from '../../../components/empty-state'
 import { formatDay } from '../../../components/format'
@@ -371,16 +372,16 @@ function GoalCard({
             <GoalHistoryDialog userId={userId} goal={goal} />
             <ConfirmDialog
               trigger={
-                <button
+                <TooltipButton
                   type="button"
                   aria-haspopup="dialog"
                   aria-label={`Archive ${goal.name}`}
                   aria-disabled={busy}
                   className="btn btn-ghost btn-square btn-sm"
-                  title="Archive goal"
+                  tooltip="Archive goal"
                 >
                   <Archive aria-hidden="true" className="size-4" />
-                </button>
+                </TooltipButton>
               }
               title="Archive goal"
               body={`Archive “${goal.name}”? Archived goals leave the page — you can restore them from Trash. Its recorded entries are kept.`}

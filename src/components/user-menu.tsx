@@ -2,6 +2,7 @@ import { ChevronDown, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 
+import { TooltipButton } from './tooltip-button'
 import { authClient } from '../features/auth/client/auth-client'
 import { usePopover } from '../hooks/use-popover'
 
@@ -48,7 +49,7 @@ export function UserMenu() {
 
   return (
     <div ref={ref} className="relative">
-      <button
+      <TooltipButton
         type="button"
         className="flex w-full items-center gap-3 rounded-field p-1 text-left hover:bg-base-200"
         aria-haspopup="menu"
@@ -71,7 +72,7 @@ export function UserMenu() {
           aria-hidden="true"
           className={`size-4 shrink-0 text-base-content/60 transition-transform ${open ? 'rotate-180' : ''}`}
         />
-      </button>
+      </TooltipButton>
       {open && (
         <div
           role="menu"

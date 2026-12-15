@@ -10,6 +10,7 @@ import {
 import { useForm } from '@tanstack/react-form'
 import { z } from 'zod'
 
+import { TooltipButton } from '../../../components/tooltip-button'
 import { getCategoryIcon } from '../../categories/client/appearance'
 import type { CategoryDto } from '../../categories/schema'
 import { addDays } from '../../../lib/dates'
@@ -717,7 +718,7 @@ export const TransactionDialog = forwardRef<
                             <li key={`${tag}-${index}`}>
                               <span className="badge badge-ghost badge-sm gap-0.5">
                                 {tag}
-                                <button
+                                <TooltipButton
                                   type="button"
                                   className="ml-0.5 text-base-content/60 hover:text-error"
                                   aria-label={`Remove tag ${tag}`}
@@ -730,7 +731,7 @@ export const TransactionDialog = forwardRef<
                                   }
                                 >
                                   ×
-                                </button>
+                                </TooltipButton>
                               </span>
                             </li>
                           ))}

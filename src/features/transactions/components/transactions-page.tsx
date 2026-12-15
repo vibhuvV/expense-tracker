@@ -9,6 +9,7 @@ import { CalendarDays, Download, Plus, Undo2, X } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { TooltipButton } from '../../../components/tooltip-button'
 import { MonthNav } from '../../../components/month-nav'
 import { PageHeader } from '../../../components/page-header'
 import { SkeletonList } from '../../../components/loading-skeleton'
@@ -332,14 +333,14 @@ export function TransactionsPage({
               className="size-4 text-base-content/60"
             />
             <span className="tabular-nums">{rangeLabel}</span>
-            <button
+            <TooltipButton
               type="button"
               className="btn btn-square btn-sm btn-ghost"
               aria-label="Clear the date range and return to months"
               onClick={() => applyFilters({ from: undefined, to: undefined })}
             >
               <X aria-hidden="true" className="size-4" />
-            </button>
+            </TooltipButton>
           </div>
         ) : (
           <MonthNav
@@ -486,7 +487,7 @@ export function TransactionsPage({
       )}
 
       {/* Floating quick-add button, mobile only (AC4.1). Floats beside the theme menu so it never obscures amounts. */}
-      <button
+      <TooltipButton
         type="button"
         aria-label="Add transaction (shortcut: N)"
         aria-haspopup="dialog"
@@ -494,7 +495,7 @@ export function TransactionsPage({
         onClick={openCreate}
       >
         <Plus aria-hidden="true" className="size-6" />
-      </button>
+      </TooltipButton>
 
       <TransactionDialog
         ref={dialog}

@@ -3,6 +3,7 @@ import { Pencil, Plus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { z } from 'zod'
 
+import { TooltipButton } from '../../../components/tooltip-button'
 import { DatePicker } from '../../../components/date-picker'
 import { Modal } from '../../../components/modal'
 import { Money } from '../../../components/money'
@@ -185,13 +186,13 @@ export function GoalDialog({ today, goal, disabled, onSave }: GoalDialogProps) {
     <>
       <form.Subscribe selector={(state) => state.isSubmitting}>
         {(submitting) => (
-          <button
+          <TooltipButton
             ref={trigger}
             type="button"
             className={`btn ${editing ? 'btn-ghost btn-square btn-sm' : 'btn-primary'}`}
             aria-disabled={disabled || submitting || undefined}
             aria-haspopup="dialog"
-            title={goal ? 'Edit goal' : undefined}
+            tooltip={goal ? 'Edit goal' : undefined}
             aria-label={goal ? `Edit ${goal.name}` : undefined}
             onClick={open}
           >
@@ -201,7 +202,7 @@ export function GoalDialog({ today, goal, disabled, onSave }: GoalDialogProps) {
             ) : (
               'New goal'
             )}
-          </button>
+          </TooltipButton>
         )}
       </form.Subscribe>
       <Modal

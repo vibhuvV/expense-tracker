@@ -3,6 +3,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FocusTrap } from 'focus-trap-react'
 import type { ReactNode, Ref } from 'react'
 
+import { TooltipButton } from './tooltip-button'
+
 export interface ModalProps {
   /** Ref to the native <dialog>; the caller opens it with showModal(). */
   dialogRef?: Ref<HTMLDialogElement>
@@ -119,14 +121,14 @@ export function Modal({
       >
         {title}
       </h2>
-      <button
+      <TooltipButton
         type="button"
         className="-mr-1 btn btn-square btn-ghost btn-sm"
         aria-label="Close dialog"
         onClick={() => internalRef.current?.close()}
       >
         <X aria-hidden="true" className="size-5" />
-      </button>
+      </TooltipButton>
     </header>
   )
   const body = (

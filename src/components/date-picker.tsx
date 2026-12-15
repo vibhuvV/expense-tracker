@@ -14,6 +14,7 @@ import { DayPicker } from 'react-day-picker'
 import 'react-day-picker/style.css'
 import type { ReactNode } from 'react'
 
+import { TooltipButton } from './tooltip-button'
 import { formatDay } from './format'
 import { useDateFormat } from '../hooks/use-date-format'
 
@@ -213,6 +214,10 @@ export function DatePicker({
             className="date-picker-popover z-50 w-80 max-w-[calc(100dvw-1rem)] rounded-box border border-base-300 bg-base-100 p-3 shadow-xl"
           >
             <DayPicker
+              components={{
+                PreviousMonthButton: TooltipButton,
+                NextMonthButton: TooltipButton,
+              }}
               mode="single"
               autoFocus
               animate={false}
@@ -237,9 +242,7 @@ export function DatePicker({
                     // ones alike (a net-worth snapshot dated into the
                     // future). Give an explicit ten-year horizon instead;
                     // the schema's own validation stays the real limit.
-                    isoToDate(
-                      `${String(Number(today.slice(0, 4)) + 10)}-12-01`,
-                    )
+                    isoToDate(`${String(Number(today.slice(0, 4)) + 10)}-12-01`)
               }
               defaultMonth={
                 value ? isoToDate(`${value.slice(0, 7)}-01`) : undefined

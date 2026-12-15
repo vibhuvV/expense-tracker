@@ -1,6 +1,7 @@
 import { SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 
+import { TooltipButton } from '../../../components/tooltip-button'
 import { DatePicker } from '../../../components/date-picker'
 import type { CategoryDto } from '../../categories/schema'
 import type { ListQuery, TransactionKind } from '../schema'
@@ -382,7 +383,7 @@ export function TransactionFilterBar({
                   <li key={`${tag}-${index}`}>
                     <span className="badge badge-ghost badge-sm gap-0.5">
                       {tag}
-                      <button
+                      <TooltipButton
                         type="button"
                         className="ml-0.5 text-base-content/60 hover:text-error"
                         aria-label={`Remove tag filter ${tag}`}
@@ -395,7 +396,7 @@ export function TransactionFilterBar({
                         }
                       >
                         ×
-                      </button>
+                      </TooltipButton>
                     </span>
                   </li>
                 ))}
