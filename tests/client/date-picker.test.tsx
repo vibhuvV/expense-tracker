@@ -124,3 +124,24 @@ test('max closes navigation beyond it and keeps the end itself pickable', async 
   await panel.getByRole('button', { name: '2026-06-30' }).click()
   expect(onChange).toHaveBeenCalledWith('2026-06-30')
 })
+
+test('min alone leaves forward navigation open for years (no implicit year cap)', async () => {
+  // Regression: with captionLayout="dropdown", react-day-picker v10 caps
+  // navigation at endOfYear(today) when endMonth is unset — which welded
+  // the month chevron shut for the rest of the year whenever a caller
+  // bounded the picker from below (a goal's min=today in December could
+  // not reach January). The component passes an explicit horizon instead.
+  const { onChange } = renderPicker({ value: '2026-06-15', min: '2026-06-15' })
+  const field = page.getByRole('textbox', { name: 'Date' })
+  await field.click()
+  const panel = page.getByRole('dialog', { name: /Choose a date/ })
+
+  for (let i = 0; i < 7; i += 1) {
+    await panel.getByRole('button', { name: 'Go to the Next Month' }).click()
+  }
+  // Seven months forward: January the next year is reachable and pickable.
+  const day = panel.getByRole('button', { name: '2027-01-10' })
+  await expect.element(day).toBeEnabled()
+  await day.click()
+  expect(onChange).toHaveBeenCalledWith('2027-01-10')
+})

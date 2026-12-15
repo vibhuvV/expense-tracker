@@ -225,7 +225,21 @@ export function DatePicker({
               today={isoToDate(today)}
               disabled={disabledMatchers}
               startMonth={min ? isoToDate(`${min.slice(0, 7)}-01`) : undefined}
-              endMonth={max ? isoToDate(`${max.slice(0, 7)}-01`) : undefined}
+              endMonth={
+                max
+                  ? isoToDate(`${max.slice(0, 7)}-01`)
+                  : // With `captionLayout="dropdown"`, react-day-picker v10
+                    // implicitly caps navigation at endOfYear(today) when no
+                    // endMonth is passed — which would weld the month
+                    // chevrons shut for the rest of the current year
+                    // whenever the caller bounds the picker from below (a
+                    // goal's min=today, an end date ≥ start). Give an
+                    // explicit ten-year horizon instead; the schema's own
+                    // validation stays the real limit.
+                    min
+                    ? isoToDate(`${String(Number(min.slice(0, 4)) + 10)}-${min.slice(5, 7)}-01`)
+                    : undefined
+              }
               defaultMonth={
                 value ? isoToDate(`${value.slice(0, 7)}-01`) : undefined
               }
