@@ -241,7 +241,7 @@ erDiagram
 | `recurring_rules` | `kind`, `title`, `amount_minor`, `currency`, `category_id`, `frequency recurring_frequency (weekly \| monthly \| quarterly \| yearly)`, `start_date`, `end_date` (null), `generate_from_date`, `status recurring_status (active \| paused \| cancelled)`, `paused_on`, `cancelled_on`, `notes`, `deleted_at` | `check (end_date is null or end_date >= start_date)` |
 | `recurring_occurrences` | `rule_id`, `due_date`, `amount_minor`, `currency` (snapshot at generation) | `unique (rule_id, due_date)` — the idempotency key |
 | `budgets` | `category_id`, `amount_minor`, `currency`, `effective_from` (first day of a month), `archived_at` | `unique (user_id, category_id, effective_from)` |
-| `net_worth_accounts` | `name`, `type account_type (asset \| liability)`, `kind account_kind (bank \| cash \| investments \| property \| loan \| card \| other)`, `currency`, `is_archived`, `sort_order`, `notes` | |
+| `net_worth_accounts` | `name`, `type account_type (asset \| liability)`, `kind account_kind (bank \| cash \| investments \| property \| loan \| card \| other)`, `currency`, `archived_at timestamptz`, `sort_order`, `notes` | |
 | `net_worth_snapshots` | `account_id`, `as_of_date`, `balance_minor bigint` (signed: assets positive, liabilities negative), `currency` | `unique (account_id, as_of_date)`; index `(user_id, as_of_date)` |
 | `savings_goals` | `name`, `target_minor`, `currency`, `target_date` (null), `status goal_status (active \| achieved \| archived)` | |
 | `goal_entries` | `goal_id`, `amount_minor` (signed), `date`, `note` | |
