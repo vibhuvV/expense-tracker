@@ -74,7 +74,7 @@ describe('budgetWarningRule: fires at the exact boundaries', () => {
     expect(cards[0]).toMatchObject({
       id: 'budget-warning:food:INR',
       severity: 'warning',
-      title: 'Food & Dining budget at 80%',
+      title: 'Food & Dining budget reached 80%',
       link: `/budgets?month=${MONTH}`,
     })
     expect(cards[0]?.body).toContain('₹800.00')

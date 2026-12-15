@@ -38,6 +38,8 @@ import { AppError } from '../../src/lib/errors'
 import { setupTestDb, truncateAll } from '../helpers/db'
 
 const NOW = new Date('2026-12-15T10:30:00.000Z') // IST day 2026-12-15
+/** A tick after NOW: multi-write revision sequences order by (createdAt, id). */
+const NOW_NEXT = new Date(NOW.getTime() + 1)
 const TODAY = '2026-12-15'
 
 async function insertUser(email: string, name: string): Promise<string> {
@@ -72,6 +74,9 @@ async function revisionsOf(
         eq(entityRevisions.entityType, entityType),
       ),
     )
+    // Deterministic: insertion order is NOT heap order once later writes
+    // relocate the underlying rows between revisions.
+    .orderBy(entityRevisions.createdAt, entityRevisions.id)
 }
 
 async function transactionCount(userId: string): Promise<number> {
@@ -252,11 +257,15 @@ describe('update / archive / achieve lifecycle', () => {
     const updated = await updateGoal(
       scopeA,
       { id: goalId, name: 'Rainy day', targetDate: null },
-      NOW,
+      NOW_NEXT,
     )
     expect(updated).toMatchObject({ name: 'Rainy day', targetDate: null })
     expect(updated.requiredMonthlySavingMinor).toBeNull() // no date → null
-    const same = await updateGoal(scopeA, { id: goalId, name: 'Rainy day' }, NOW)
+    const same = await updateGoal(
+      scopeA,
+      { id: goalId, name: 'Rainy day' },
+      new Date(NOW.getTime() + 2),
+    )
     expect(same.updatedAt).toBe(updated.updatedAt) // no change → no write
     const actions = (await revisionsOf(scopeA, 'savings_goal')).map((r) => r.action)
     expect(actions).toEqual(['create', 'update'])
@@ -282,7 +291,7 @@ describe('update / archive / achieve lifecycle', () => {
 
   test('archive is the only removal and works with entries (AC11.2); it is idempotent', async () => {
     const goalId = await fundedGoal(scopeA) // has entries
-    const archived = await archiveGoal(scopeA, { id: goalId }, NOW)
+    const archived = await archiveGoal(scopeA, { id: goalId }, NOW_NEXT)
     expect(archived.status).toBe('archived')
     const again = await archiveGoal(scopeA, { id: goalId }, NOW) // no-op
     expect(again.status).toBe('archived')

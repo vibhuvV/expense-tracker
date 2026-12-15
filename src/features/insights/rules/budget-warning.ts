@@ -28,7 +28,7 @@ export function budgetWarningRule(model: InsightsReadModel): InsightCard[] {
       severity: over ? 'critical' : 'warning',
       title: over
         ? `${budget.categoryName} budget exceeded`
-        : `${budget.categoryName} budget at 80%`,
+        : `${budget.categoryName} budget reached 80%`,
       body: over
         ? `You've spent ${formatMoney(budget.spentMinor, budget.currency)} of your ${formatMoney(budget.budgetMinor, budget.currency)} ${budget.categoryName} budget — ${formatMoney(overspend, budget.currency)} over.`
         : `You've spent ${formatMoney(budget.spentMinor, budget.currency)} of your ${formatMoney(budget.budgetMinor, budget.currency)} ${budget.categoryName} budget — ${formatMoney(budget.budgetMinor - budget.spentMinor, budget.currency)} left this month.`,

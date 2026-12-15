@@ -181,3 +181,43 @@ describe('buildBudgetMonth: unbudgeted classification (AC8.5)', () => {
     expect(view.budgets[0]?.spentMinor).toBe(50_000)
   })
 })
+
+describe('buildBudgetMonth: extreme-magnitude ratio ordering', () => {
+  test('cross-multiplied ordering stays exact at crore scales', () => {
+    // spent/budget = 8_999_999_999_999_999/9_000_000_000_000_000 vs the
+    // slightly smaller 8_999_999_999_999_998/9_000_000_000_000_000: the
+    // cross products reach ~8.1e31, far past 2^53 — float math would call
+    // them equal or flip them. The comparator stays exact (BigInt seam).
+    const bigger = budget({
+      id: 'budget-big',
+      categoryId: 'big',
+      categoryName: 'Big',
+      amountMinor: 9_000_000_000_000_000,
+    })
+    const smaller = budget({
+      id: 'budget-small',
+      categoryId: 'small',
+      categoryName: 'Small',
+      amountMinor: 9_000_000_000_000_000,
+    })
+    const view = buildBudgetMonth(
+      MONTH,
+      [bigger, smaller],
+      [
+        spent({
+          categoryId: 'big',
+          categoryName: 'Big',
+          total: 8_999_999_999_999_999,
+        }),
+        spent({
+          categoryId: 'small',
+          categoryName: 'Small',
+          total: 8_999_999_999_999_998,
+        }),
+      ],
+    )
+    // Both over (status tie) → the bigger ratio leads.
+    expect(view.budgets[0]?.categoryId).toBe('big')
+    expect(view.budgets[1]?.categoryId).toBe('small')
+  })
+})

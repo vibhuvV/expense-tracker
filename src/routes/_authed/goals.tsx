@@ -11,7 +11,12 @@ import { getAppToday } from '../../features/transactions/server/functions'
  * monthly saving; this one anchors the dialogs' date fields.
  */
 export const Route = createFileRoute('/_authed/goals')({
-  loader: async () => ({ today: await getAppToday() }),
+  loader: async () => {
+    // Same anonymous-visit guard as the dashboard and budgets routes: an
+    // SSR hit without a session cannot call the protected function, so the
+    // failure is caught and the layout's client-side guard redirects.
+    return { today: await getAppToday().catch(() => null) }
+  },
   component: GoalsRoute,
 })
 
@@ -19,7 +24,9 @@ function GoalsRoute() {
   const { data: session } = authClient.useSession()
   const { today } = Route.useLoaderData()
 
-  if (!session) return null // The protected parent handles session loading.
+  // No session, or the today call failed: the protected parent handles
+  // session loading (and redirecting); render nothing meanwhile.
+  if (!session || !today) return null
 
   return <GoalsPage userId={session.user.id} today={today} />
 }

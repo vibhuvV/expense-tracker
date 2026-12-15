@@ -112,8 +112,13 @@ function compareStatus(a: BudgetProgress['status'], b: BudgetProgress['status'])
 }
 
 function compareRatioDesc(a: BudgetProgress, b: BudgetProgress): number {
-  // Cross-multiplied ratio compare (spent/budget), float-free and exact.
-  const aSpent = a.spentMinor * b.budgetMinor
-  const bSpent = b.spentMinor * a.budgetMinor
-  return aSpent === bSpent ? 0 : aSpent > bSpent ? -1 : 1
+  // Cross-multiplied ratio compare (spent/budget), exact at every legal
+  // magnitude: both operands are safe integers ≤ 9e15, so the products can
+  // reach ~8e31 — far past 2^53 — and float math could flip ties at crore
+  // scales. BigInt is used ONLY inside this comparator and never stored or
+  // serialised: amounts themselves remain plain numbers (ADR-0005).
+  const order =
+    BigInt(a.spentMinor) * BigInt(b.budgetMinor) -
+    BigInt(b.spentMinor) * BigInt(a.budgetMinor)
+  return order === 0n ? 0 : order > 0n ? -1 : 1
 }

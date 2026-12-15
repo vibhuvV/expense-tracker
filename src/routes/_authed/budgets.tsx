@@ -21,7 +21,13 @@ export const Route = createFileRoute('/_authed/budgets')({
       month: budgetMonthFilters.shape.month.optional().catch(undefined),
     }),
   ),
-  loader: async () => ({ today: await getAppToday() }),
+  loader: async () => {
+    // `today` is a protected server function: an anonymous SSR visit cannot
+    // call it (the signed-in routes' beforeLoad deliberately skips SSR), so
+    // the failure is caught and the layout's client-side session guard does
+    // the redirect instead — the page never renders without a real `today`.
+    return { today: await getAppToday().catch(() => null) }
+  },
   component: BudgetsRoute,
 })
 
@@ -31,7 +37,9 @@ function BudgetsRoute() {
   const { today } = Route.useLoaderData()
   const navigate = Route.useNavigate()
 
-  if (!session) return null // The protected parent handles session loading.
+  // No session, or the today call failed: the protected parent handles
+  // session loading (and redirecting); render nothing meanwhile.
+  if (!session || !today) return null
 
   const currentMonth = monthOf(today)
   return (

@@ -44,6 +44,8 @@ const NOW_JAN = new Date('2026-01-15T10:30:00.000Z') // IST day 2026-01-15
 const NOW_MAR = new Date('2026-03-15T10:30:00.000Z') // IST day 2026-03-15
 const MONTH = '2026-06'
 const NOW = new Date('2026-06-15T10:30:00.000Z') // IST day 2026-06-15
+/** A tick after NOW: multi-write revision sequences order by (createdAt, id). */
+const NOW_NEXT = new Date(NOW.getTime() + 1)
 
 async function insertUser(email: string, name: string): Promise<string> {
   const [row] = await db
@@ -144,6 +146,9 @@ async function revisionsOf(
         eq(entityRevisions.entityType, entityType),
       ),
     )
+    // Deterministic: insertion order is NOT heap order once later writes
+    // relocate the underlying rows between revisions.
+    .orderBy(entityRevisions.createdAt, entityRevisions.id)
   return rows
 }
 
@@ -190,7 +195,7 @@ describe('setBudget: rows, months and revisions', () => {
     const second = await setBudget(
       scopeA,
       { categoryId: food, amount: '7000', month: MONTH },
-      NOW,
+      NOW_NEXT,
     )
     expect(second.id).toBe(first.id)
     expect(second.amountMinor).toBe(700_000)
@@ -267,7 +272,7 @@ describe('AC8.3: changing a budget mid-month keeps earlier months', () => {
 describe('removeBudget (AC8.1) and the re-set path', () => {
   test('removes the budget from the month view and writes delete revisions', async () => {
     await setBudget(scopeA, { categoryId: food, amount: '5000' }, NOW)
-    const result = await removeBudget(scopeA, { categoryId: food }, NOW)
+    const result = await removeBudget(scopeA, { categoryId: food }, NOW_NEXT)
     expect(result).toEqual({ categoryId: food, removed: 1 })
     const view = await listForMonth(scopeA, { month: MONTH })
     expect(view.budgets).toHaveLength(0)
@@ -290,11 +295,11 @@ describe('removeBudget (AC8.1) and the re-set path', () => {
 
   test('re-setting after a remove RESTORES the month row (archived_at cleared)', async () => {
     const original = await setBudget(scopeA, { categoryId: food, amount: '5000' }, NOW)
-    await removeBudget(scopeA, { categoryId: food }, NOW)
+    await removeBudget(scopeA, { categoryId: food }, NOW_NEXT)
     const restored = await setBudget(
       scopeA,
       { categoryId: food, amount: '4500' },
-      NOW,
+      new Date(NOW.getTime() + 2),
     )
     expect(restored.id).toBe(original.id)
     expect(restored.archivedAt).toBeNull()

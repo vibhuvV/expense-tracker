@@ -61,7 +61,13 @@ export interface GoalProgressRow {
   entryCount: number
 }
 
-/** All of the user's goals, newest first (the list is capped in the service). */
+/**
+ * All of the user's goals, newest first. Deliberately unpaginated — a
+ * deviation from the cursor-pagination convention, recorded in the phase
+ * summary: goals are a hand-curated handful, unlike transaction-scale
+ * lists. If real usage grows the list, add the cursor convention rather
+ * than an invisible cap.
+ */
 export async function listGoals(
   scope: Scope,
   executor: DbExecutor = db,

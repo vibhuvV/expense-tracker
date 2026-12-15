@@ -1,42 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
-import { setTimeout as delay } from 'node:timers/promises'
 
 import { linkFrom, readMail } from './mail'
 import { signIn } from './sign-in'
+import { submitSignUp } from './sign-up'
 
 /**
- * TEMPORARY visual-check journey (frontend verification only): seeds data
- * through the real UI and screenshots the Phase 6 surfaces at phone and
- * desktop widths, in both themes. Deleted after the check.
+ * Visual-check journey: seeds data through the real UI and screenshots the
+ * Phase 6 surfaces (budgets, goals, dashboard strip/widget) at phone and
+ * desktop widths, in both themes — a permanent smoke over the newest
+ * surfaces, same spirit as the Phase 4 calendar journey.
  */
-async function submitSignUp(page: Page) {
-  const submit = async () => {
-    const [response] = await Promise.all([
-      page.waitForResponse(
-        (candidate) =>
-          new URL(candidate.url()).pathname === '/api/auth/sign-up/email' &&
-          candidate.request().method() === 'POST',
-      ),
-      page.getByRole('button', { name: 'Create account' }).click(),
-    ])
-    return response
-  }
-  let response = await submit()
-  for (let attempt = 1; response.status() === 429; attempt += 1) {
-    if (attempt >= 5) {
-      throw new Error('Sign-up stayed rate-limited after 5 attempts.')
-    }
-    const seconds = Number(response.headers()['x-retry-after'])
-    if (!Number.isFinite(seconds) || seconds < 0) {
-      await delay(10_250)
-    } else {
-      await delay((seconds + 0.25) * 1000)
-    }
-    response = await submit()
-  }
-}
-
 async function quickAdd(
   page: Page,
   kind: 'expense' | 'income',

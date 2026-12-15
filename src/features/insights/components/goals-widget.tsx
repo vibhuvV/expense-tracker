@@ -91,7 +91,7 @@ export function GoalsWidget({
                   <span className="shrink-0 text-xs text-base-content/60 tabular-nums">
                     <Money
                       value={formatMoney(goal.savedMinor, goal.currency)}
-                      className={`text-base-content ${goal.savedMinor < 0 ? 'text-error' : ''}`}
+                      className={goal.savedMinor < 0 ? 'text-error' : 'text-base-content'}
                     />{' '}
                     /{' '}
                     <Money
