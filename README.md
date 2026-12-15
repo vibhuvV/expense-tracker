@@ -1,7 +1,8 @@
 # Expense Tracker
 
 Personal finance tracker for income, expenses, recurring outflows, budgets, savings goals and net
-worth, with rule-based insights. Iteration 1 is manual entry only — no bank integrations.
+worth, with rule-based insights, full search/filter, CSV export, a what-if simulator, a financial
+health score and a unified trash/edit history. Iteration 1 is manual entry only — no bank integrations.
 
 Stack: TanStack Start (React) · PostgreSQL 18 + Drizzle ORM · daisyUI 5 on Tailwind CSS ·
 TypeScript strict. One full-stack TypeScript codebase.

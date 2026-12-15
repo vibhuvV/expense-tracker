@@ -1,13 +1,14 @@
 # Expense Tracker — project guide
 
 Personal finance web app for tracking income, expenses, recurring outflows, budgets, savings goals and
-net worth, with rule-based insights. Iteration 1 is manual data entry only (no bank integrations).
+net worth, with rule-based insights, full search/filter, CSV export, a what-if simulator, a financial
+health score and a unified trash/edit history. Iteration 1 is manual data entry only (no bank integrations).
 One full-stack TypeScript codebase: TanStack Start + PostgreSQL (Drizzle ORM) + daisyUI on Tailwind CSS.
 
-**Status:** Phases 0–7 (foundations, auth, categories, transactions, recurring engine, dashboard
-and insights, budgets and goals, net worth) are merged to `main` — the application is functionally
-complete for local use. Phases 8–9 are deferred by owner decision (2026-12-15); every command
-below exists.
+**Status:** Phases 0–8 (foundations, auth, categories, transactions, recurring engine, dashboard
+and insights, budgets and goals, net worth, power features) are merged to `main` — the application
+is functionally complete for local use. Phase 9 (hardening and deployment) remains deferred by
+owner decision (2026-12-15); every command below exists.
 Order of work: [Implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
 Read next: [PRD](docs/PRD.md) (what to build) → [Architecture](docs/ARCHITECTURE.md) (how it fits together)
