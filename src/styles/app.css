@@ -282,3 +282,55 @@
   background: light-dark(var(--color-primary-content), var(--color-base-200));
   box-shadow: 0 2px 4px rgb(30 18 48 / 4%);
 }
+
+.font-display {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 500;
+}
+
+.savings-panel,
+.spending-strip {
+  color: #fff9ec;
+  border-radius: 1.125rem;
+  background:
+    repeating-radial-gradient(
+        circle at 100% 145%,
+        transparent 0 13px,
+        rgb(247 217 167 / 12%) 13px 14px,
+        transparent 14px 22px
+      )
+      right / 30% 100% no-repeat,
+    linear-gradient(118deg, #302043, #573989 65%, #485571);
+  box-shadow: 0 8px 22px -14px #382359;
+}
+
+.auth-rise .btn-primary {
+  min-height: 3rem;
+  border-radius: 0.75rem;
+  box-shadow: 0 5px 15px -8px var(--color-primary);
+}
+
+:where(main) .btn-primary:focus-visible {
+  outline-offset: 4px;
+}
+
+.spending-strip {
+  padding-block: 1.25rem;
+}
+
+.savings-panel h3,
+.savings-panel h3 span {
+  color: #fff9ec;
+}
+
+.savings-panel h3 span {
+  background: rgb(255 255 255 / 14%);
+}
+
+.savings-panel .text-error {
+  color: #ffcccc;
+}
+
+.savings-panel .text-base-content\/40 {
+  color: #e3d4ff;
+}

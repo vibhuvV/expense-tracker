@@ -14,7 +14,12 @@ import {
   upcomingKeys,
 } from '../../recurring/client/keys'
 import type { ListQuery, TrashQuery } from '../schema'
-import { listRevisions, listTransactions, listTrash } from '../server/functions'
+import {
+  getRecentSpending,
+  listRevisions,
+  listTransactions,
+  listTrash,
+} from '../server/functions'
 import { readTransactionError } from './request-error'
 
 /**
@@ -24,6 +29,7 @@ import { readTransactionError } from './request-error'
  * below when their phases (4, 6, …) introduce them.
  */
 export const transactionKeys = {
+  spending: (userId: string) => ['recent-spending', userId] as const,
   /** Root of every list query; prefix-matches every filter combination. */
   listRoot: (userId: string) => ['transactions', userId] as const,
   list: (userId: string, filters: ListQuery) =>
@@ -53,6 +59,7 @@ export const transactionKeys = {
 export function invalidateTransactions(client: QueryClient, userId: string) {
   return Promise.all([
     client.invalidateQueries({ queryKey: transactionKeys.listRoot(userId) }),
+    client.invalidateQueries({ queryKey: transactionKeys.spending(userId) }),
     client.invalidateQueries({ queryKey: transactionKeys.detailRoot(userId) }),
     client.invalidateQueries({ queryKey: transactionKeys.trashRoot(userId) }),
     client.invalidateQueries({
@@ -125,5 +132,12 @@ export function revisionsQuery(userId: string, transactionId: string) {
         )
       }
     },
+  })
+}
+
+export function recentSpendingQuery(userId: string, today: string) {
+  return queryOptions({
+    queryKey: [...transactionKeys.spending(userId), today],
+    queryFn: ({ signal }) => getRecentSpending({ signal }),
   })
 }

@@ -5,7 +5,10 @@ Ideas that are worth keeping but are **not** in iteration 1. Nothing here gets b
 
 ## Current MVP trial
 
-Try **Repeat recent** (#46) during everyday use. In Add transaction, choose a recent manual entry, adjust the amount and save.
+Try **Repeat recent** (#46) during everyday use. Quick-add remembers the last saved category per type in this tab.
+Use Today or Yesterday for the date, and Undo within eight seconds to move a new entry to Trash.
+Transactions shows all recorded spending for today and the past seven days independently of the list filters.
+In Add transaction, choose a recent manual entry, adjust the amount and save.
 After a week, check whether these shortcuts cover frequent purchases and what still takes too much typing.
 Keep the larger ledger proposal parked until daily use reveals a need for it.
 
@@ -123,7 +126,7 @@ Try annual budgets (#10) when irregular expenses cause surprises. Defer dashboar
 | 34 | Calendar list caps (rules 200, day entries 500) truncate silently — surface a "showing the first N" note or paginate if a real calendar outgrows them | Iteration-1 volumes make caps unreachable; noted by the Phase 4 review | when data grows |
 | 35 | Rate-limit failed bearer attempts on `POST /api/cron/recurring` (fixed-window per source IP on 401s) | Accepted in security audit #2 — the mandated ≥32-char secret makes online guessing negligible; harden if the route is ever exposed beyond a private network | Phase 9.1 |
 | 36 | Insight thresholds are INR-denominated minor units: the ₹500 spike leg and the slope minimum never fire for other currencies. Fine while the service is single-currency; revisit with per-currency thresholds when multi-currency lands (FX note, ADR-0005) | Documented simplification, pinned by tests | multi-currency |
-| 37 | Anonymous direct visits to `/transactions` and `/calendar` return 500 in the production preview: route loaders call protected server functions before any redirect (pre-existing since Phase 4). A shared signed-out guard (loader-level or middleware) should turn this into a clean `/login` redirect — same family as #23 | Browser navigation always goes through the `_authed` layout guard, so only direct URL hits are affected | Phase 9.2 |
+| 37 | **Fixed in the MVP trial.** Anonymous direct visits to Transactions and Calendar now redirect before loaders run. | Regression coverage in the authentication and smoke journeys | — |
 | 38 | ~~The deep-linked `?categoryId=` transactions pre-filter is invisible~~ **Shipped in Phase 8**: the URL-driven filter bar shows dismissible active-filter chips with one-click Clear, including the deep-linked category | Deep links come from insight cards | Resolved in Phase 8 |
 | 39 | ~~Subscription-audit insight card (Architecture §8 initial set)~~ **Shipped in Phase 8**: folded into the health score's subscription-load component — same monthly-equivalent cost model over recurring rules | The four AC7.5-feasible rules shipped in Phase 5 | Resolved in Phase 8 |
 | 40 | ~~`MONTH_EXPENSES_CAP=500` truncation (> 500 expense transactions in one month) is untested~~ **Shipped in Phase 8**: an edge test pins the cap's behaviour (largest-first subjects) | Iteration-1 volumes make the cap unreachable in practice | Resolved in Phase 8 |
@@ -132,7 +135,7 @@ Try annual budgets (#10) when irregular expenses cause surprises. Defer dashboar
 | 43 | `assertBalance`'s >9e15 branch in the net-worth service is unreachable via the public path — parseAmount caps input at 13 rupee digits (9,999,999,999,999.99). Kept as defence-in-depth; revisit only if the wire contract ever widens | Pinned as contract by the Phase 7 edge suite | — |
 | 44 | Net-worth snapshots list shows future-dated rows (the series/current reads clamp at today, the audit list deliberately does not). Hide or badge future rows if that reads oddly in the UI | Design choice recorded in Phase 7 | when wanted |
 | 45 | Guided first use with contextual empty states | Let people skip setup, add a real purchase, see its effect and optionally add their next bill. Avoid requiring a complete budget or account history. | Existing quick-add and recurring forms |
-| 46 | Repeat recent (MVP trial) and clearer transaction rows | Show category icons with text, align amounts and distinguish generated entries. Let users reuse a recent purchase with today's date, review the amount and explicitly save a new entry. | Existing transaction form and day groups |
+| 46 | Repeat recent and clearer transaction rows (implemented for the MVP trial) | Show category icons with text, align amounts and distinguish generated entries. Let users reuse a recent purchase with today's date, review the amount and explicitly save a new entry. | Existing transaction form and day groups |
 | 47 | Weekly review with direct actions | Show the last seven days of recorded spending, affected monthly budgets and bills due in the next seven days. Let users inspect generated entries, correct mistakes and add missing purchases. Distinguish missing records from confirmed zero spending. | Existing calendar, filters and budgets. Skipping a generated occurrence depends on #5. |
 | 48 | Cash available until a chosen date | Start from confirmed spendable cash today. Deduct unpaid commitments before the next income and a user-chosen reserve. Show the calculation, shortfall and balance timestamp. Exclude expected income, avoid double-counting paid bills and require confirmation of uncertain items. | Prototype with manual confirmation. Automatic balances depend on #1. |
 | 49 | Consistent controls and feedback across pages | Extend the dashboard styling to forms, lists, dialogs and empty states. Check keyboard focus, contrast, narrow screens and long amounts in both themes. | Coordinate with the Phase 9 accessibility audit (9.4) |

@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useId,
+  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -11,6 +12,7 @@ import { z } from 'zod'
 
 import { getCategoryIcon } from '../../categories/client/appearance'
 import type { CategoryDto } from '../../categories/schema'
+import { addDays } from '../../../lib/dates'
 import { DatePicker } from '../../../components/date-picker'
 import { Money } from '../../../components/money'
 import { Modal } from '../../../components/modal'
@@ -51,6 +53,7 @@ const draftSchema = z.strictObject({
 })
 
 interface TransactionDialogProps {
+  userId?: string
   /** The server-provided "today" — the create date default (AC3.1). */
   today: string
   /**
@@ -151,6 +154,7 @@ export const TransactionDialog = forwardRef<
 >(function TransactionDialogBase(
   {
     today,
+    userId,
     categories,
     categoriesPending = false,
     categoriesError,
@@ -172,6 +176,9 @@ export const TransactionDialog = forwardRef<
   const [fields, setFields] = useState<Record<string, string>>({})
   const [tagDraft, setTagDraft] = useState('')
   const [kind, setKind] = useState<TransactionKind>('expense')
+  const categoryKey = userId
+    ? `expense-tracker:last-category:${userId}:${kind}`
+    : undefined
   const editing = mode === 'edit'
   const initialDraft = useMemo(
     () => formValuesFor(editTarget ?? undefined, today),
@@ -219,6 +226,12 @@ export const TransactionDialog = forwardRef<
           }
           if (value.notes.trim() !== '') payload.notes = value.notes
           await onCreate(payload)
+          try {
+            if (categoryKey)
+              sessionStorage.setItem(categoryKey, payload.categoryId)
+          } catch {
+            // Storage can be disabled. The transaction has already saved.
+          }
         }
         dialogRef.current?.close()
       } catch (error) {
@@ -243,6 +256,21 @@ export const TransactionDialog = forwardRef<
     },
   })
   const categoryList = categories[kind]
+  // Category data can arrive after quick-add opens. Keep the user's own
+  // selection, and never restore an archived or foreign category.
+  useEffect(() => {
+    if (mode !== 'create' || !categoryKey || form.getFieldValue('categoryId'))
+      return
+    try {
+      const saved = sessionStorage.getItem(categoryKey)
+      if (saved && categoryList.some((category) => category.id === saved)) {
+        form.setFieldValue('categoryId', saved, { dontUpdateMeta: true })
+      }
+    } catch {
+      // A blank selection is fine in private browsing.
+    }
+  }, [categoryKey, categoryList, form, mode])
+
   const recentIds = useMemo(
     () => recentCategoryIds(recentTransactions ?? [], kind),
     [recentTransactions, kind],
@@ -278,9 +306,12 @@ export const TransactionDialog = forwardRef<
 
   // MUST stay synchronous so callers can invoke it from their own event
   // handlers (see the component comment for the Chromium radio quirk).
-  const openDialog = (target: TransactionDto | null) => {
+  const openDialog = (
+    target: TransactionDto | null,
+    initialKind: TransactionKind = 'expense',
+  ) => {
     form.reset(formValuesFor(target ?? undefined, today))
-    setKind(target?.kind ?? 'expense')
+    setKind(target?.kind ?? initialKind)
     setTagDraft('')
     setFields({})
     setMessage(undefined)
@@ -298,8 +329,7 @@ export const TransactionDialog = forwardRef<
         setEditTarget(null)
         // Preselect the URL's kind filter so the picker starts consistent
         // with what the user is looking at; blank-create resets the category.
-        setKind(options?.kind ?? 'expense')
-        openDialog(null)
+        openDialog(null, options?.kind)
       },
       openEdit(transaction) {
         setEditTarget(transaction)
@@ -398,7 +428,9 @@ export const TransactionDialog = forwardRef<
                           // must not keep a foreign selection.
                           clearField('categoryId')
                           if (form.getFieldValue('categoryId')) {
-                            form.setFieldValue('categoryId', '')
+                            form.setFieldValue('categoryId', '', {
+                              dontUpdateMeta: true,
+                            })
                           }
                           setKind(option)
                         }}
@@ -414,7 +446,7 @@ export const TransactionDialog = forwardRef<
                 )}
               </fieldset>
 
-              {!editing && shortcuts.length > 0 && (
+              {mode === 'create' && shortcuts.length > 0 && (
                 <form.Subscribe selector={(state) => state.isDirty}>
                   {(dirty) => (
                     <fieldset
@@ -542,6 +574,27 @@ export const TransactionDialog = forwardRef<
                         today={today}
                         describedBy={error ? `${id}-date-error` : undefined}
                       />
+                      <div className="mt-2 flex gap-2">
+                        {(
+                          [
+                            ['Today', today],
+                            ['Yesterday', addDays(today, -1)],
+                          ] as const
+                        ).map(([label, day]) => (
+                          <button
+                            key={day}
+                            type="button"
+                            className="btn btn-sm rounded-full aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                            aria-pressed={field.state.value === day}
+                            onClick={() => {
+                              clearField('date')
+                              field.handleChange(day)
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
                       <ErrorText id={`${id}-date-error`} message={error} />
                     </div>
                   )

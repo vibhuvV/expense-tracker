@@ -1,4 +1,5 @@
-import { Repeat } from 'lucide-react'
+import { getCategoryIcon } from '../../categories/client/appearance'
+import { Repeat, Tag } from 'lucide-react'
 
 import { formatDayHeading } from '../../../components/format'
 import { useDateFormat } from '../../../hooks/use-date-format'
@@ -6,6 +7,19 @@ import { Money } from '../../../components/money'
 import { formatMoney, sumMinor } from '../../../lib/money'
 import type { TransactionDto } from '../schema'
 import { useId } from 'react'
+
+function CategoryIcon({ category }: Pick<TransactionDto, 'category'>) {
+  const Icon = getCategoryIcon(category?.icon ?? '')?.Icon ?? Tag
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-9 shrink-0 place-items-center rounded-xl bg-base-200"
+      style={category ? { backgroundColor: `${category.color}24` } : undefined}
+    >
+      <Icon className="size-4.5" />
+    </span>
+  )
+}
 
 interface TransactionListProps {
   items: TransactionDto[]
@@ -78,7 +92,7 @@ export function TransactionList({
               className="text-sm text-base-content/60"
             />
           </div>
-          <ul className="mt-1 divide-y divide-base-300">
+          <ul className="dashboard-panel mt-2 divide-y divide-base-300/60 px-1">
             {group.items.map((item) => (
               <li key={item.id}>
                 <button
@@ -86,19 +100,12 @@ export function TransactionList({
                   aria-haspopup="dialog"
                   disabled={disabled}
                   onClick={() => onOpen(item)}
-                  className="flex w-full items-start justify-between gap-3 rounded-field px-2 py-2.5 text-left transition-colors hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  className="flex w-full items-center gap-3 rounded-field px-2 py-3.5 sm:px-4 text-left transition-colors hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
-                  <span className="flex min-w-0 flex-col gap-0.5">
+                  <CategoryIcon category={item.category} />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          aria-hidden="true"
-                          style={{
-                            backgroundColor:
-                              item.category?.color ?? 'transparent',
-                          }}
-                          className="size-2.5 shrink-0 rounded-full ring-1 ring-base-content/20"
-                        />
                         <span className="truncate text-sm font-medium">
                           {item.category?.name ?? 'Uncategorised'}
                         </span>
@@ -128,7 +135,7 @@ export function TransactionList({
                     value={`${
                       item.kind === 'income' ? '+' : ''
                     }${formatMoney(item.amountMinor, item.currency)}`}
-                    className={`shrink-0 text-sm font-medium ${
+                    className={`max-w-[48%] text-right text-sm font-semibold [overflow-wrap:anywhere] ${
                       item.kind === 'income' ? 'text-success' : ''
                     }`}
                   />

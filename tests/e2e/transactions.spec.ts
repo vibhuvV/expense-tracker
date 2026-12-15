@@ -111,6 +111,27 @@ test('quick-add, edit, trash and restore a transaction without a full reload', a
   await expect(groceriesRow).toContainText('₹250.00')
   expect(await page.evaluate(() => window.__txE2eMarker)).toBe('kept')
 
+  const spending = page.getByRole('region', { name: 'Recent spending' })
+  await expect(spending).toContainText('₹250.00')
+  await fab.click()
+  const category = addDialog.getByRole('combobox', { name: 'Category' })
+  await expect(category.locator('option:checked')).toHaveText('Groceries')
+  const date = addDialog.getByLabel('Date')
+  const today = await date.inputValue()
+  await addDialog
+    .getByRole('button', { name: 'Yesterday', exact: true })
+    .click()
+  await expect(date).not.toHaveValue(today)
+  await addDialog.getByRole('button', { name: 'Today', exact: true }).click()
+  await expect(date).toHaveValue(today)
+  await addDialog.getByLabel('Amount').fill('75')
+  await addDialog.getByLabel('Amount').press('Enter')
+  await expect(addDialog).toBeHidden()
+  await expect(spending).toContainText('₹325.00')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(spending).toContainText('₹250.00')
+  await expect(groceriesRow).toHaveCount(1)
+
   // AC3.5: opening the row shows the detail panel with its first revision.
   await groceriesRow.click()
   const detail = page.getByRole('dialog', { name: 'Transaction details' })

@@ -52,6 +52,19 @@ test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
   const password = 'correct-horse-battery'
 
   await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/login')
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/login-mobile.png',
+    fullPage: true,
+  })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.screenshot({
+    path: '/tmp/phase6-shots/login-desktop.png',
+    fullPage: true,
+  })
+  await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/signup')
   await page.getByLabel('Name').fill('Visual E2E')
   await page.getByLabel('Email').fill(email)
@@ -74,6 +87,17 @@ test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
   await quickAdd(page, 'expense', '250', 'Groceries')
   await quickAdd(page, 'expense', '4000', 'Groceries')
   await quickAdd(page, 'expense', '850', 'Entertainment')
+
+  await expect(
+    page.getByRole('region', { name: 'Recent spending' }),
+  ).toContainText('₹5,100.00')
+  await expect(
+    page.getByRole('button', { name: 'Undo', exact: true }),
+  ).toBeHidden({ timeout: 12000 })
+  await page.screenshot({ path: '/tmp/phase6-shots/transactions-mobile.png' })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.screenshot({ path: '/tmp/phase6-shots/transactions-desktop.png' })
+  await page.setViewportSize({ width: 375, height: 812 })
 
   // Budgets: Groceries 5,000 (→ warning) and Transport 1,200 (→ ok, no spend).
   await page.goto('/budgets')

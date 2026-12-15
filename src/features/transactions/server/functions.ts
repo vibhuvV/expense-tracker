@@ -22,6 +22,7 @@ import {
 import {
   createTransaction as createTransactionService,
   emptyTrash as emptyTrashService,
+  getSpendingSummary,
   listRevisions as listRevisionsService,
   listTransactions as listTransactionsService,
   listTrash as listTrashService,
@@ -125,5 +126,13 @@ export const getAppToday = createServerFn({ method: 'GET' })
   .handler(({ context }) =>
     runProtected(context.requestId, () =>
       Promise.resolve(todayIn(context.timeZone, new Date())),
+    ),
+  )
+
+export const getRecentSpending = createServerFn({ method: 'GET' })
+  .middleware([sessionMiddleware])
+  .handler(({ context }) =>
+    runProtected(context.requestId, () =>
+      getSpendingSummary(context.scope, todayIn(context.timeZone, new Date())),
     ),
   )

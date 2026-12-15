@@ -11,12 +11,13 @@ import { z } from 'zod'
 
 import type { Scope } from '../../../db/owned'
 import { csvDocument } from '../../../lib/csv'
-import { isIsoDate, monthRange } from '../../../lib/dates'
+import { addDays, isIsoDate, monthRange } from '../../../lib/dates'
 import { AppError } from '../../../lib/errors'
 import { formatMinorAsDecimal, MAX_AMOUNT_MINOR } from '../../../lib/money'
 import { getCategory } from '../../categories/server/service'
 import { clearTransactionLink } from '../../recurring/server/service'
 import {
+  spendingSummary,
   createTransactionInput,
   listQuery,
   transactionIdInput,
@@ -745,4 +746,23 @@ function exportFilename(
   if (from !== undefined) return `transactions-from-${from}.csv`
   if (to !== undefined) return `transactions-until-${to}.csv`
   return 'transactions-all.csv'
+}
+
+export async function getSpendingSummary(scope: Scope, today: string) {
+  const totals = await repo.spendingTotals(
+    scope,
+    addDays(today, -6),
+    today,
+    DEFAULT_CURRENCY,
+  )
+  const result = spendingSummary.safeParse({
+    ...totals,
+    currency: DEFAULT_CURRENCY,
+  })
+  if (!result.success)
+    throw new AppError(
+      'VALIDATION',
+      'Spending totals are too large to display.',
+    )
+  return result.data
 }

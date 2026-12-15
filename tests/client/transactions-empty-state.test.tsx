@@ -11,6 +11,11 @@ import { transactionKeys } from '../../src/features/transactions/client/queries'
 // layer is mocked out so the Start server graph never loads (same pattern as
 // the recurring-page tests).
 vi.mock('../../src/features/transactions/server/functions', () => ({
+  getRecentSpending: vi.fn(async () => ({
+    today: 0,
+    lastSevenDays: 0,
+    currency: 'INR',
+  })),
   listTransactions: vi.fn(),
   listTrash: vi.fn(),
   listRevisions: vi.fn(),

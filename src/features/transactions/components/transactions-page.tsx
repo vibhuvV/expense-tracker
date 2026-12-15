@@ -2,6 +2,7 @@ import {
   useInfiniteQuery,
   useMutation,
   useQueries,
+  useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
 import { CalendarDays, Download, Plus, X } from 'lucide-react'
@@ -27,7 +28,11 @@ import {
   mergeFilters,
   transactionsCsvHref,
 } from '../client/filters'
-import { invalidateTransactions, transactionsQuery } from '../client/queries'
+import {
+  recentSpendingQuery,
+  invalidateTransactions,
+  transactionsQuery,
+} from '../client/queries'
 import type {
   CreateTransactionPayload,
   UpdateTransactionChanges,
@@ -106,7 +111,9 @@ export function TransactionsPage({
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [detailTransaction, setDetailTransaction] =
     useState<TransactionDto | null>(null)
-  const [flashMessage, flash] = useFlash()
+  const [flashMessage, flash] = useFlash(8000)
+  const [undoId, setUndoId] = useState<string>()
+  const spending = useQuery(recentSpendingQuery(userId, today))
 
   const query = useInfiniteQuery(
     transactionsQuery(userId, { ...filters, pageSize: 50 }),
@@ -195,6 +202,7 @@ export function TransactionsPage({
       createTransaction({ data: value }),
     onSuccess: async (created) => {
       await refresh()
+      setUndoId(created.id)
       flash(
         `Added ${formatMoney(created.amountMinor, created.currency)} on ${formatDay(created.date, style)}.`,
       )
@@ -210,6 +218,7 @@ export function TransactionsPage({
     }) => updateTransaction({ data: { ...changes, id: transactionId } }),
     onSuccess: async () => {
       await refresh()
+      setUndoId(undefined)
       flash('Transaction updated.')
     },
   })
@@ -218,6 +227,7 @@ export function TransactionsPage({
       softDeleteTransaction({ data: { id: transactionId } }),
     onSuccess: async () => {
       await refresh()
+      setUndoId(undefined)
       flash('Moved to Trash.')
     },
   })
@@ -227,11 +237,11 @@ export function TransactionsPage({
   // inside this keydown task (required for the dialog's radio clicks).
   useHotkey(
     'n',
-    () => dialog.current?.openCreate(),
+    () => dialog.current?.openCreate({ kind }),
     !dialogOpen && detailTransaction === null,
   )
 
-  const openCreate = () => dialog.current?.openCreate()
+  const openCreate = () => dialog.current?.openCreate({ kind })
 
   const activeCount = activeFilterCount(filters)
   const rangeLabel =
@@ -245,7 +255,7 @@ export function TransactionsPage({
     <>
       <PageHeader
         title="Transactions"
-        description="Every expense and income, in one list."
+        description="Review spending and income across your categories."
         actions={
           <>
             {trashSlot}
@@ -271,6 +281,41 @@ export function TransactionsPage({
           </>
         }
       />
+
+      <section aria-label="Recent spending" className="spending-strip mb-6">
+        {spending.isError ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => void spending.refetch()}
+          >
+            Couldn’t load spending. Retry
+          </button>
+        ) : (
+          <dl className="grid grid-cols-2 divide-x divide-current/20">
+            {(
+              [
+                ['today', 'Spent today'],
+                ['lastSevenDays', 'Last 7 days'],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key} className="min-w-0 px-4 sm:px-6">
+                <dt className="text-xs font-medium opacity-85 sm:text-sm">
+                  {label}
+                </dt>
+                <dd className="mt-1 text-xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-3xl">
+                  {spending.data
+                    ? formatMoney(spending.data[key], spending.data.currency)
+                    : '…'}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <p className="mt-3 px-4 text-xs opacity-80 sm:px-6">
+          All recorded expenses, regardless of filters
+        </p>
+      </section>
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         {/* A custom range and the month nav are mutually exclusive (the
@@ -352,15 +397,23 @@ export function TransactionsPage({
         />
       </div>
 
-      <p role="status" className="sr-only" aria-live="polite">
-        {flashMessage}
-      </p>
       {flashMessage && (
-        <div
-          aria-hidden="true"
-          className="alert alert-success fixed bottom-24 left-1/2 z-40 w-fit max-w-[calc(100dvw-2rem)] -translate-x-1/2 px-4 py-2 text-sm shadow-lg md:bottom-10"
-        >
-          {flashMessage}
+        <div className="fixed bottom-20 left-1/2 z-40 flex w-max max-w-[calc(100dvw-2rem)] -translate-x-1/2 items-center gap-3 rounded-box bg-base-content px-4 py-3 text-sm text-base-100 shadow-lg md:bottom-10">
+          <span role="status">{flashMessage}</span>
+          {undoId && (
+            <button
+              type="button"
+              disabled={softDelete.isPending}
+              className="btn btn-sm btn-ghost"
+              onClick={() =>
+                softDelete.mutate(undoId, {
+                  onError: () => flash('Could not undo. Try again.'),
+                })
+              }
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
 
@@ -432,12 +485,12 @@ export function TransactionsPage({
         </>
       )}
 
-      {/* Floating quick-add button, mobile only (AC4.1). Sits above the tab bar. */}
+      {/* Floating quick-add button, mobile only (AC4.1). Floats beside the theme menu so it never obscures amounts. */}
       <button
         type="button"
         aria-label="Add transaction (shortcut: N)"
         aria-haspopup="dialog"
-        className="btn btn-circle btn-lg btn-primary fixed right-4 bottom-20 z-30 shadow-lg md:hidden"
+        className="btn btn-circle btn-primary fixed right-16 top-1.5 z-30 shadow-sm md:hidden"
         onClick={openCreate}
       >
         <Plus aria-hidden="true" className="size-6" />
@@ -445,6 +498,7 @@ export function TransactionsPage({
 
       <TransactionDialog
         ref={dialog}
+        userId={userId}
         today={today}
         onOpenChange={setDialogOpen}
         categories={categories}

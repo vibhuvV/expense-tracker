@@ -513,3 +513,11 @@ Extend quick-add with up to three recent manual transaction shortcuts from the u
 Use today's existing server-provided date and copy the amount, category, notes and tags into a new editable draft.
 Require explicit submission and leave the source unchanged. Verify this in the transaction dialog browser tests.
 Phase 9 stays deferred.
+
+### Quick-add and sign-in follow-up
+
+- Remember the last successfully added category per account and transaction type in the current browser tab. Ignore archived categories.
+- Offer Today and Yesterday and an eight-second Undo through the existing Trash workflow.
+- Show posted INR spending for today and the inclusive seven-day window on Transactions. Exclude deleted rows, income and future dates.
+- Guard direct page requests and client navigation. Verify protected deep links, immediate sign-in after sign-out and token callbacks.
+- Refresh the authentication screens, navigation, savings card and transaction rows in both themes.

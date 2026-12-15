@@ -83,6 +83,11 @@ const TODAY = '2026-03-15'
 
 vi.mock('../../src/features/transactions/server/functions', () => ({
   getAppToday: vi.fn(() => Promise.resolve(TODAY)),
+  getRecentSpending: vi.fn(async () => ({
+    today: 0,
+    lastSevenDays: 0,
+    currency: 'INR',
+  })),
   listTransactions: vi.fn(() =>
     Promise.resolve({ items: [], nextCursor: null }),
   ),

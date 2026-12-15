@@ -296,3 +296,9 @@ export const trashQuery = z.strictObject({
   pageSize: z.number().int().min(1).max(100).default(50),
 })
 export type TrashQuery = z.infer<typeof trashQuery>
+
+export const spendingSummary = z.object({
+  today: z.int().nonnegative(),
+  lastSevenDays: z.int().nonnegative(),
+  currency: z.literal('INR'),
+})

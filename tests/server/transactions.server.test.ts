@@ -37,6 +37,7 @@ import {
 import {
   createTransaction,
   emptyTrash,
+  getSpendingSummary,
   listRevisions,
   listTransactions,
   listTrash,
@@ -1733,5 +1734,27 @@ describe('emptyTrash (AC14.1)', () => {
     // B can still empty their own trash afterwards.
     expect(await emptyTrash(scopeB)).toEqual({ count: 1 })
     expect((await listTrash(scopeB, {})).items).toEqual([])
+  })
+})
+
+test('recent spending covers seven inclusive days of owned posted expenses', async () => {
+  const today = '2026-07-02'
+  await addTx(scopeA, { date: today, amount: '10.25' })
+  await addTx(scopeA, { date: '2026-06-26', amount: '1' })
+  await addTx(scopeA, { date: '2026-06-25' })
+  await addTx(scopeA, { date: '2026-07-03' })
+  await addTx(scopeA, { kind: 'income', date: today }, incomeA)
+  const removed = await addTx(scopeA, { date: today })
+  await softDeleteTransaction(scopeA, { id: removed.id }, DELETED_AT)
+  await addTx(scopeB, { date: today })
+  expect(await getSpendingSummary(scopeA, today)).toEqual({
+    today: 1025,
+    lastSevenDays: 1125,
+    currency: 'INR',
+  })
+  expect(await getSpendingSummary(scopeB, '2026-06-01')).toEqual({
+    today: 0,
+    lastSevenDays: 0,
+    currency: 'INR',
   })
 })

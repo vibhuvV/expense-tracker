@@ -70,8 +70,8 @@ function Brand() {
 
 function Sidebar() {
   return (
-    <aside className="hidden w-60 shrink-0 flex-col border-r border-base-300 bg-base-200 md:sticky md:top-0 md:flex md:h-dvh">
-      <div className="flex items-center justify-between gap-2 px-4 pb-4 pt-5">
+    <aside className="hidden w-60 shrink-0 flex-col border-r border-base-300/70 bg-base-200/60 md:sticky md:top-0 md:flex md:h-dvh">
+      <div className="flex items-center justify-between gap-2 px-4 pb-6 pt-7">
         <Brand />
         <ThemeMenu />
       </div>
@@ -93,7 +93,8 @@ function Sidebar() {
                 to={item.to}
                 className="gap-3 rounded-field px-3 py-3 text-sm font-medium"
                 activeProps={{
-                  className: 'bg-primary text-primary-content shadow-sm',
+                  className:
+                    'bg-primary text-primary-content shadow-md shadow-primary/15',
                 }}
               >
                 <item.icon aria-hidden="true" className="size-4.5" />

@@ -557,3 +557,29 @@ export function inWriteTransaction<T>(
   }
   return db.transaction(locked, { isolationLevel: 'read committed' })
 }
+
+// The totals cover all posted rows, independent of list filters and pagination.
+export async function spendingTotals(
+  scope: Scope,
+  from: string,
+  today: string,
+  currency: string,
+) {
+  const [totals] = await db
+    .select({
+      today: sql<number>`coalesce(sum(${transactions.amountMinor}) filter (where ${transactions.date} = ${today}), 0)::bigint`,
+      lastSevenDays: sql<number>`coalesce(sum(${transactions.amountMinor}), 0)::bigint`,
+    })
+    .from(transactions)
+    .where(
+      ownedFilter(
+        transactions,
+        scope,
+        isNull(transactions.deletedAt),
+        eq(transactions.kind, 'expense'),
+        eq(transactions.currency, currency),
+        sql`${transactions.date} between ${from} and ${today}`,
+      ),
+    )
+  return totals
+}

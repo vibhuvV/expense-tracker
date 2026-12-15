@@ -64,11 +64,13 @@ function DeltaBadge({
 
 function KpiCard({
   icon: Icon,
+  featured,
   title,
   delta,
   upIsGood,
   children,
 }: {
+  featured?: boolean
   icon: LucideIcon
   title: string
   delta?: CurrencyDelta
@@ -76,7 +78,9 @@ function KpiCard({
   children: ReactNode
 }) {
   return (
-    <div className="dashboard-panel min-w-0 p-3 sm:p-4">
+    <div
+      className={`dashboard-panel min-w-0 p-3 sm:p-4 ${featured ? 'savings-panel' : ''}`}
+    >
       <h3 className="flex items-center gap-2 text-xs font-medium text-base-content/80 sm:text-sm">
         <span className="grid size-7 shrink-0 place-items-center rounded-field bg-primary/10 text-primary">
           <Icon aria-hidden="true" className="size-4" />
@@ -154,7 +158,7 @@ export function KpiCards({
       >
         <AmountLines totals={kpis.expenses} />
       </KpiCard>
-      <KpiCard icon={PiggyBank} title="Savings">
+      <KpiCard featured icon={PiggyBank} title="Savings">
         <AmountLines totals={kpis.savings} signed />
       </KpiCard>
       <KpiCard icon={Percent} title="Savings rate">
