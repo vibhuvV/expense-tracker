@@ -309,7 +309,7 @@ function BudgetCard({
       <article
         aria-labelledby={nameId}
         data-status={budget.status}
-        className={`rounded-box border border-base-300 bg-base-100 p-4 ${status.row}`}
+        className={`surface p-4 sm:p-5 ${status.row}`}
       >
         <div className="flex items-start gap-3">
           <div className="relative grid size-10 shrink-0 place-items-center rounded-full bg-base-200 text-base-content">
@@ -452,10 +452,7 @@ function UnbudgetedRow({
 
   return (
     <li>
-      <article
-        aria-labelledby={`${id}-name`}
-        className="rounded-box border border-base-300 bg-base-100 p-4"
-      >
+      <article aria-labelledby={`${id}-name`} className="surface p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div className="relative grid size-10 shrink-0 place-items-center rounded-full bg-base-200 text-base-content">

@@ -104,27 +104,20 @@ test('an update entry renders the badge, both sides of each field, newest first'
 
   // Newest first: the update is the list's opening entry.
   await expect.element(page.getByText('Edited')).toBeVisible()
-  // One diff line per revision — fields joined in the writer's order.
-  await expect
-    .element(
-      page.getByText(
-        'Amount: ₹20,000.00 → ₹24,000.00 · Title: Rent → Rent (room 2)',
-      ),
-    )
-    .toBeVisible()
+  // Each field has a separate row with the original and new values.
+  await expect.element(page.getByText('₹20,000.00 → ₹24,000.00')).toBeVisible()
+  await expect.element(page.getByText('Rent → Rent (room 2)')).toBeVisible()
 })
 
 test('a create entry shows what was set, not a wall of "none → x"', async () => {
   render(<HistoryPanel revisions={revisions} pending={false} fields={fields} />)
 
   await expect.element(page.getByText('Created')).toBeVisible()
+  await expect.element(page.getByText('31 Jan 2026')).toBeVisible()
   await expect
-    .element(
-      page.getByText(
-        'Title: Rent · Amount: ₹20,000.00 · Start date: 31 Jan 2026',
-      ),
-    )
+    .element(page.getByText('₹20,000.00', { exact: true }))
     .toBeVisible()
+  await expect.element(page.getByText('Rent', { exact: true })).toBeVisible()
 })
 
 test('delete and restore entries show before → after for every field', async () => {
@@ -157,12 +150,8 @@ test('delete and restore entries show before → after for every field', async (
   await expect.element(page.getByText('Restored')).toBeVisible()
   await expect.element(page.getByText('Moved to Trash')).toBeVisible()
   // 10:30 UTC reads in the app's zone (Asia/Kolkata): 16:00.
-  await expect
-    .element(page.getByText('Deleted: 5 Jun 2026, 16:00 → none'))
-    .toBeVisible()
-  await expect
-    .element(page.getByText('Deleted: none → 5 Jun 2026, 16:00'))
-    .toBeVisible()
+  await expect.element(page.getByText('5 Jun 2026, 16:00 → none')).toBeVisible()
+  await expect.element(page.getByText('none → 5 Jun 2026, 16:00')).toBeVisible()
 })
 
 test('an empty history says so', async () => {
@@ -218,10 +207,7 @@ test('the rule dialog renders the cached revisions inside the named dialog', asy
   await expect.element(dialog).toBeVisible()
   await expect.element(dialog.getByText('Edited')).toBeVisible()
   await expect
-    .element(
-      dialog.getByText(
-        'Amount: ₹20,000.00 → ₹24,000.00 · Title: Rent → Rent (room 2)',
-      ),
-    )
+    .element(dialog.getByText('₹20,000.00 → ₹24,000.00'))
     .toBeVisible()
+  await expect.element(dialog.getByText('Rent → Rent (room 2)')).toBeVisible()
 })

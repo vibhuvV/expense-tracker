@@ -355,7 +355,7 @@ function TotalsCards({
         As of {formatDay(asOfDate, style)} — each account's latest snapshot.
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-box border border-base-300 bg-base-100 p-4">
+        <div className="surface p-4 sm:p-5">
           <p className="text-xs font-medium tracking-wide text-base-content/60 uppercase">
             Assets
           </p>
@@ -363,7 +363,7 @@ function TotalsCards({
             <Money value={formatMoney(totals.assetsMinor, totals.currency)} />
           </p>
         </div>
-        <div className="rounded-box border border-base-300 bg-base-100 p-4">
+        <div className="surface p-4 sm:p-5">
           <p className="text-xs font-medium tracking-wide text-base-content/60 uppercase">
             Liabilities
           </p>
@@ -375,7 +375,7 @@ function TotalsCards({
         </div>
         <div
           data-net-negative={totals.netMinor < 0}
-          className="rounded-box border border-base-300 bg-base-100 p-4"
+          className="surface p-4 sm:p-5"
         >
           <p className="text-xs font-medium tracking-wide text-base-content/60 uppercase">
             Net worth
@@ -416,10 +416,7 @@ function AccountCard({
   const balance = account.currentBalanceMinor
   return (
     <li>
-      <article
-        aria-labelledby={nameId}
-        className="rounded-box border border-base-300 bg-base-100 p-4"
-      >
+      <article aria-labelledby={nameId} className="surface p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -661,7 +658,7 @@ function UpdateBalancesForm({
         overwrites it.
       </p>
       <form
-        className="mt-3 rounded-box border border-base-300 bg-base-100 p-4"
+        className="mt-3 surface p-4 sm:p-5"
         noValidate
         onSubmit={(event) => {
           event.preventDefault()

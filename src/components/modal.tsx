@@ -111,9 +111,12 @@ export function Modal({
   const header = (
     <header
       data-slot="header"
-      className="flex shrink-0 items-start justify-between gap-3 pb-3"
+      className="flex shrink-0 items-start justify-between gap-3 pb-4"
     >
-      <h2 id={headingId} className="text-lg leading-7 font-semibold">
+      <h2
+        id={headingId}
+        className="text-xl leading-7 font-semibold tracking-tight wrap-anywhere"
+      >
         {title}
       </h2>
       <button
@@ -138,7 +141,7 @@ export function Modal({
       {footer && (
         <footer
           data-slot="footer"
-          className="flex shrink-0 flex-wrap justify-end gap-2 pt-4"
+          className="mt-3 flex shrink-0 flex-wrap justify-end gap-2 border-t border-base-300/60 pt-3"
         >
           {footer}
         </footer>

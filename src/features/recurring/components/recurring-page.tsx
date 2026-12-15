@@ -28,6 +28,7 @@ import {
 } from '../client/queries'
 import {
   STATUS_LABELS,
+  FREQUENCY_LABELS,
   type CreateRulePayload,
   type UpdateRulePayload,
 } from '../client/rule-draft'
@@ -235,7 +236,7 @@ export function RecurringPage({
       <div
         role="tablist"
         aria-label="Rule status filter"
-        className="tabs tabs-box mb-4 w-fit"
+        className="tabs tabs-box mb-6 w-fit max-w-full"
       >
         {STATUS_TABS.map((tab) => {
           const selected = status === tab.value
@@ -343,7 +344,7 @@ export function RecurringPage({
               Showing {items.length} of {query.data.total} rules.
             </p>
           )}
-          <ul className="space-y-3">
+          <ul className="grid gap-5 xl:grid-cols-2">
             {items.map((rule) => (
               <RuleRow
                 key={rule.id}
@@ -428,51 +429,54 @@ function RuleRow({
   const cancellable = rule.status !== 'cancelled'
 
   return (
-    <li>
+    <li className="min-w-0">
       <article
         aria-labelledby={`${id}-title`}
-        className="card gap-2 border border-base-300 bg-base-100 p-3"
+        className="surface flex h-full flex-col gap-4 p-4 sm:p-5"
       >
-        <div className="flex min-w-0 items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h3 id={`${id}-title`} className="font-medium wrap-anywhere">
-                {rule.title}
-              </h3>
-              <span className="badge badge-outline badge-xs capitalize">
-                {rule.kind}
-              </span>
-              <span
-                className={`badge badge-xs ${
-                  rule.status === 'active'
-                    ? 'badge-success'
-                    : rule.status === 'paused'
-                      ? 'badge-warning'
-                      : 'badge-ghost'
-                }`}
-              >
-                {STATUS_LABELS[rule.status]}
-              </span>
-            </div>
-            <p className="mt-1 truncate text-sm text-base-content/70">
-              {rule.categoryName}
+        <header className="flex items-start gap-3">
+          <span className="tile-icon">
+            <Repeat aria-hidden="true" className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3
+              id={`${id}-title`}
+              className="text-lg font-semibold tracking-tight wrap-anywhere"
+            >
+              {rule.title}
+            </h3>
+            <p className="text-sm text-base-content/75 wrap-anywhere">
+              {rule.categoryName} ·{' '}
+              <span className="capitalize">{rule.kind}</span>
             </p>
           </div>
+          <span
+            className={`badge badge-soft badge-sm font-semibold ${rule.status === 'active' ? 'badge-success' : rule.status === 'paused' ? 'badge-warning text-base-content' : 'badge-ghost'}`}
+          >
+            {STATUS_LABELS[rule.status]}
+          </span>
+          <RuleHistoryDialog userId={userId} rule={rule} />
+        </header>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <Money
             value={formatMoney(rule.amountMinor, rule.currency)}
-            className="shrink-0 text-sm font-semibold"
+            className="text-2xl font-semibold tracking-tight wrap-anywhere"
           />
+          <span className="text-sm font-medium text-base-content/75">
+            {FREQUENCY_LABELS[rule.frequency]}
+          </span>
         </div>
-
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
+        <dl className="rule-metrics">
           <div className="space-y-0.5">
-            <dt className="text-xs text-base-content/60">Next due</dt>
+            <dt className="text-xs text-base-content/75">Next due</dt>
             <dd className="tabular-nums">
               {rule.nextDueDate ? formatDay(rule.nextDueDate, style) : '—'}
             </dd>
           </div>
           <div className="space-y-0.5">
-            <dt className="text-xs text-base-content/60">Yearly cost</dt>
+            <dt className="text-xs text-base-content/75">
+              {rule.kind === 'income' ? 'Yearly income' : 'Yearly cost'}
+            </dt>
             <dd>
               <Money
                 value={formatMoney(rule.yearlyCostMinor, rule.currency)}
@@ -480,8 +484,8 @@ function RuleRow({
               />
             </dd>
           </div>
-          <div className="space-y-0.5">
-            <dt className="text-xs text-base-content/60">Posted</dt>
+          <div className="posting-count">
+            <dt className="text-xs text-base-content/75">Posted</dt>
             <dd className="tabular-nums">
               {rule.occurrenceCount === 0
                 ? 'Nothing yet'
@@ -492,98 +496,95 @@ function RuleRow({
           </div>
         </dl>
 
-        {/* History stays reachable for every status — cancelled rules are
-            final, but their past is still worth reading (AC14.2). */}
-        <div className="flex flex-wrap items-center gap-1">
-          <RuleHistoryDialog userId={userId} rule={rule} />
-          {cancellable && (
-            <>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={busy}
-                onClick={onEdit}
-              >
-                <Pencil aria-hidden="true" className="size-4" />
-                Edit
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={busy}
-                onClick={onPauseToggle}
-              >
-                {rule.status === 'active' ? (
-                  <>
-                    <Pause aria-hidden="true" className="size-4" />
-                    Pause
-                  </>
-                ) : (
-                  <>
-                    <Play aria-hidden="true" className="size-4" />
-                    Resume
-                  </>
-                )}
-              </button>
+        {cancellable && (
+          <div className="card-actions-row">
+            <button
+              type="button"
+              className="btn btn-soft btn-primary btn-sm"
+              disabled={busy}
+              onClick={onEdit}
+            >
+              <Pencil aria-hidden="true" className="size-4" />
+              Edit
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={busy}
+              onClick={onPauseToggle}
+            >
+              {rule.status === 'active' ? (
+                <>
+                  <Pause aria-hidden="true" className="size-4" />
+                  Pause
+                </>
+              ) : (
+                <>
+                  <Play aria-hidden="true" className="size-4" />
+                  Resume
+                </>
+              )}
+            </button>
+            <ConfirmDialog
+              trigger={
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                >
+                  Cancel rule
+                </button>
+              }
+              title="Cancel rule"
+              body={`Cancel “${rule.title}”? No future transactions will be posted. Cancelling is permanent — the rule cannot be reused, resumed or deleted, though its posted transactions are kept.`}
+              confirmLabel="Cancel rule"
+              destructive
+              onConfirm={onCancel}
+            />
+            {deletable ? (
               <ConfirmDialog
                 trigger={
                   <button
                     type="button"
                     aria-haspopup="dialog"
-                    className="btn btn-ghost btn-sm"
+                    className="btn btn-ghost btn-square btn-sm enabled:text-error disabled:text-base-content/50"
+                    aria-label="Delete"
+                    title="Delete rule"
                     disabled={busy}
                   >
-                    Cancel rule
+                    <Trash2 aria-hidden="true" className="size-4" />
                   </button>
                 }
-                title="Cancel rule"
-                body={`Cancel “${rule.title}”? No future transactions will be posted. Cancelling is permanent — the rule cannot be reused, resumed or deleted, though its posted transactions are kept.`}
-                confirmLabel="Cancel rule"
+                title="Delete rule"
+                body={`Delete “${rule.title}” permanently? Only rules that have never posted a transaction can be deleted.`}
+                confirmLabel="Delete rule"
                 destructive
-                onConfirm={onCancel}
+                onConfirm={onDelete}
               />
-              {deletable ? (
-                <ConfirmDialog
-                  trigger={
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      className="btn btn-ghost btn-sm text-error"
-                      disabled={busy}
-                    >
-                      <Trash2 aria-hidden="true" className="size-4" />
-                      Delete
-                    </button>
-                  }
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-square btn-sm enabled:text-error disabled:text-base-content/50"
+                  aria-label="Delete"
                   title="Delete rule"
-                  body={`Delete “${rule.title}” permanently? Only rules that have never posted a transaction can be deleted.`}
-                  confirmLabel="Delete rule"
-                  destructive
-                  onConfirm={onDelete}
-                />
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm text-error"
-                    disabled
-                    aria-describedby={`${id}-delete-hint`}
-                  >
-                    <Trash2 aria-hidden="true" className="size-4" />
-                    Delete
-                  </button>
-                  <p
-                    id={`${id}-delete-hint`}
-                    className="w-full text-xs text-base-content/60"
-                  >
-                    This rule has posted transactions — cancel it instead of
-                    deleting it.
-                  </p>
-                </>
-              )}
-            </>
-          )}
-        </div>
+                  disabled
+                  aria-describedby={`${id}-delete-hint`}
+                >
+                  <Trash2 aria-hidden="true" className="size-4" />
+                </button>
+                <p
+                  id={`${id}-delete-hint`}
+                  className="order-last w-full text-xs text-base-content/75"
+                >
+                  This rule has posted transactions — cancel it instead of
+                  deleting it.
+                </p>
+              </>
+            )}
+          </div>
+        )}
         {rule.status === 'cancelled' && (
           <p className="text-xs text-base-content/60">
             Cancelled

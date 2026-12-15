@@ -376,7 +376,7 @@ export function TrashPage({ userId, backSlot }: TrashPageProps) {
               >
                 <span className="flex flex-col items-start leading-tight">
                   <span>Empty trash</span>
-                  <span className="text-[11px] font-normal opacity-80">
+                  <span className="text-xs font-normal opacity-80">
                     removes all deleted transactions
                   </span>
                 </span>

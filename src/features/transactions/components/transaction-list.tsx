@@ -77,22 +77,35 @@ export function TransactionList({
   const id = useId()
   const style = useDateFormat()
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {groupByDay(items).map((group) => (
-        <section key={group.date} aria-labelledby={`${id}-day-${group.date}`}>
-          <div className="flex items-baseline justify-between gap-3 px-1">
-            <h3
-              id={`${id}-day-${group.date}`}
-              className="text-sm font-semibold text-base-content/70"
-            >
+        <section
+          key={group.date}
+          aria-labelledby={`${id}-day-${group.date}`}
+          className="surface overflow-hidden"
+        >
+          <header className="flex flex-wrap items-baseline justify-between gap-2 bg-base-200/60 px-4 py-3 sm:px-5">
+            <h3 id={`${id}-day-${group.date}`} className="font-semibold">
               {formatDayHeading(group.date, today, style)}
             </h3>
-            <Money
-              value={formatMoney(group.totalMinor, group.currency)}
-              className="text-sm text-base-content/60"
-            />
+            <span className="text-sm text-base-content/75 wrap-anywhere">
+              Net{' '}
+              <Money
+                className="font-semibold text-base-content"
+                value={formatMoney(group.totalMinor, group.currency)}
+              />
+            </span>
+          </header>
+          <div
+            aria-hidden="true"
+            className="transaction-columns hidden px-5 py-2 text-xs font-semibold text-base-content/70 lg:grid"
+          >
+            <span>Category</span>
+            <span>Notes and tags</span>
+            <span>Type</span>
+            <span className="text-right">Amount</span>
           </div>
-          <ul className="dashboard-panel mt-2 divide-y divide-base-300/60 px-1">
+          <ul className="divide-y divide-base-300/60 border-t border-base-300/60">
             {group.items.map((item) => (
               <li key={item.id}>
                 <button
@@ -100,44 +113,52 @@ export function TransactionList({
                   aria-haspopup="dialog"
                   disabled={disabled}
                   onClick={() => onOpen(item)}
-                  className="flex w-full items-center gap-3 rounded-field px-2 py-3.5 sm:px-4 text-left transition-colors hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  className="transaction-columns grid w-full items-center gap-y-1 px-4 py-3.5 text-left transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-5"
                 >
-                  <CategoryIcon category={item.category} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-sm font-medium">
-                          {item.category?.name ?? 'Uncategorised'}
-                        </span>
+                  <span className="flex min-w-0 items-center gap-3">
+                    <CategoryIcon category={item.category} />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold wrap-anywhere">
+                        {item.category?.name ?? 'Uncategorised'}
                       </span>
                       {item.isRecurring && (
-                        <span className="badge badge-secondary badge-xs gap-0.5">
-                          <Repeat aria-hidden="true" className="size-3" />
+                        <span className="flex items-center gap-1 text-xs text-primary">
+                          <Repeat aria-hidden="true" className="size-3.5" />
                           Recurring
                         </span>
                       )}
-                      {item.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="badge badge-ghost badge-xs max-w-24 truncate"
-                        >
-                          {tag}
-                        </span>
-                      ))}
                     </span>
+                  </span>
+                  <span
+                    className={`col-span-2 row-start-2 min-w-0 space-y-1 pl-12 text-sm text-base-content/75 lg:col-auto lg:row-auto lg:pl-0 lg:block ${!item.notes && !item.tags.length ? 'hidden' : ''}`}
+                  >
                     {item.notes && (
-                      <span className="truncate text-xs text-base-content/60">
-                        {item.notes}
+                      <span className="block truncate">{item.notes}</span>
+                    )}
+                    {item.tags.length > 0 && (
+                      <span className="flex flex-wrap gap-1">
+                        {item.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="max-w-full truncate rounded-md bg-base-200 px-2 py-0.5 text-xs"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {!item.notes && !item.tags.length && (
+                      <span aria-hidden="true" className="hidden lg:inline">
+                        —
                       </span>
                     )}
                   </span>
+                  <span className="sr-only text-sm capitalize text-base-content/75 lg:not-sr-only">
+                    {item.kind}
+                  </span>
                   <Money
-                    value={`${
-                      item.kind === 'income' ? '+' : ''
-                    }${formatMoney(item.amountMinor, item.currency)}`}
-                    className={`max-w-[48%] text-right text-sm font-semibold [overflow-wrap:anywhere] ${
-                      item.kind === 'income' ? 'text-success' : ''
-                    }`}
+                    value={`${item.kind === 'income' ? '+' : '−'}${formatMoney(item.amountMinor, item.currency)}`}
+                    className={`col-start-2 row-start-1 text-right font-semibold wrap-anywhere lg:col-auto lg:row-auto ${item.kind === 'income' ? 'text-success' : ''}`}
                   />
                 </button>
               </li>

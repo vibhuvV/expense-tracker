@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Target } from 'lucide-react'
+import { Archive, Target, Trophy } from 'lucide-react'
 import { useId } from 'react'
 
 import { ConfirmDialog } from '../../../components/confirm-dialog'
@@ -213,7 +213,7 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
       {active.length > 0 && (
         <section aria-label="Active goals">
           <h2 className="text-lg font-semibold">Active</h2>
-          <ul className="mt-3 space-y-3">
+          <ul className="mt-4 grid gap-5 xl:grid-cols-2">
             {active.map((goal) => (
               <GoalCard
                 key={goal.id}
@@ -257,7 +257,7 @@ export function GoalsPage({ userId, today }: GoalsPageProps) {
       {achieved.length > 0 && (
         <section aria-label="Achieved goals" className="mt-8">
           <h2 className="text-lg font-semibold">Achieved</h2>
-          <ul className="mt-3 space-y-3">
+          <ul className="mt-4 grid gap-5 xl:grid-cols-2">
             {achieved.map((goal) => (
               <GoalCard
                 key={goal.id}
@@ -322,6 +322,11 @@ function GoalCard({
   const achieved = goal.status === 'achieved'
   const barValue = Math.max(goal.savedMinor, 0)
   const remaining = goal.targetMinor - goal.savedMinor
+  // Round only the display ratio. A nearly funded goal must not read 100%.
+  const percent =
+    remaining > 0
+      ? Math.min(99, Math.round((barValue / goal.targetMinor) * 100))
+      : 100
   // AC11.1: the required monthly saving is the SERVER's figure — null when
   // there is no target date or it is today/past (no full month remains),
   // 0 once fully funded. The UI never recomputes it.
@@ -329,85 +334,41 @@ function GoalCard({
   const targetDatePassed = goal.targetDate !== null && goal.targetDate <= today
 
   return (
-    <li>
+    <li className="min-w-0">
       <article
         aria-labelledby={nameId}
         data-status={goal.status}
-        className={`rounded-box border border-base-300 bg-base-100 p-4 ${
-          achieved ? 'border-success/40 bg-success/5' : ''
-        }`}
+        className="surface flex h-full flex-col gap-4 p-4 sm:p-5"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 id={nameId} className="font-medium wrap-anywhere">
-                {goal.name}
-              </h3>
-              {achieved && (
-                <span className="badge badge-sm badge-success badge-outline">
-                  Achieved
-                </span>
-              )}
-            </div>
-            <p className="mt-1 text-sm text-base-content/60">
-              {goal.targetDate
-                ? `Target date: ${formatDay(goal.targetDate, style)}`
-                : 'No target date'}
-              {' · '}
+        <header className="flex items-start gap-3">
+          <span className="tile-icon">
+            {achieved ? (
+              <Trophy aria-hidden="true" className="size-5" />
+            ) : (
+              <Target aria-hidden="true" className="size-5" />
+            )}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3
+              id={nameId}
+              className="text-lg font-semibold tracking-tight wrap-anywhere"
+            >
+              {goal.name}
+            </h3>
+            <p className="text-sm text-base-content/75">
               {goal.entryCount} {goal.entryCount === 1 ? 'entry' : 'entries'}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-1">
-            <GoalHistoryDialog userId={userId} goal={goal} />
+          <div className="flex shrink-0 items-center">
             {!achieved && (
-              <>
-                <GoalEntryDialog
-                  goal={{
-                    id: goal.id,
-                    name: goal.name,
-                    currency: goal.currency,
-                    savedMinor: goal.savedMinor,
-                  }}
-                  kind="add"
-                  today={today}
-                  onSave={(payload) => onEntry('add', payload)}
-                />
-                <GoalEntryDialog
-                  goal={{
-                    id: goal.id,
-                    name: goal.name,
-                    currency: goal.currency,
-                    savedMinor: goal.savedMinor,
-                  }}
-                  kind="withdraw"
-                  today={today}
-                  onSave={(payload) => onEntry('withdraw', payload)}
-                />
-                <GoalDialog
-                  goal={goal}
-                  today={today}
-                  disabled={busy}
-                  onSave={onSave}
-                />
-                <ConfirmDialog
-                  trigger={
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-label={`Mark ${goal.name} achieved`}
-                      aria-disabled={busy}
-                      className="btn btn-ghost btn-sm text-success"
-                    >
-                      Achieve
-                    </button>
-                  }
-                  title="Mark goal achieved"
-                  body={`Mark “${goal.name}” as achieved? This milestone is permanent — an achieved goal can no longer change.`}
-                  confirmLabel="Mark achieved"
-                  onConfirm={onAchieve}
-                />
-              </>
+              <GoalDialog
+                goal={goal}
+                today={today}
+                disabled={busy}
+                onSave={onSave}
+              />
             )}
+            <GoalHistoryDialog userId={userId} goal={goal} />
             <ConfirmDialog
               trigger={
                 <button
@@ -415,9 +376,10 @@ function GoalCard({
                   aria-haspopup="dialog"
                   aria-label={`Archive ${goal.name}`}
                   aria-disabled={busy}
-                  className="btn btn-ghost btn-sm text-error"
+                  className="btn btn-ghost btn-square btn-sm"
+                  title="Archive goal"
                 >
-                  Archive
+                  <Archive aria-hidden="true" className="size-4" />
                 </button>
               }
               title="Archive goal"
@@ -427,33 +389,47 @@ function GoalCard({
               onConfirm={onArchive}
             />
           </div>
-        </div>
-
-        <progress
-          className={`progress mt-3 h-2 ${
-            achieved ? 'progress-success' : 'progress-primary'
-          }`}
-          value={barValue}
-          max={goal.targetMinor}
-          aria-label={`Progress saving for ${goal.name}`}
-        />
-        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
-          <span className="text-base-content/80">
-            Saved{' '}
-            <Money
-              value={formatMoney(goal.savedMinor, goal.currency)}
-              className={`font-medium ${goal.savedMinor < 0 ? 'text-error' : ''}`}
-            />{' '}
-            of <Money value={formatMoney(goal.targetMinor, goal.currency)} />
-          </span>
-          {remaining > 0 && (
-            <span className="text-base-content/60">
-              <Money value={formatMoney(remaining, goal.currency)} /> to go
+        </header>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-sm text-base-content/75 wrap-anywhere">
+              Saved{' '}
+              <Money
+                value={formatMoney(goal.savedMinor, goal.currency)}
+                className={`text-xl font-semibold tracking-tight ${goal.savedMinor < 0 ? 'text-error' : 'text-base-content'}`}
+              />{' '}
+              of <Money value={formatMoney(goal.targetMinor, goal.currency)} />
             </span>
-          )}
+            {achieved ? (
+              <span className="badge badge-success badge-soft badge-sm">
+                Achieved
+              </span>
+            ) : (
+              <span className="text-sm font-semibold tabular-nums text-primary">
+                {percent}%
+              </span>
+            )}
+          </div>
+          <progress
+            className={`progress block h-2.5 ${achieved ? 'progress-success' : 'progress-primary'}`}
+            value={barValue}
+            max={goal.targetMinor}
+            aria-label={`Progress saving for ${goal.name}`}
+          />
+          <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-base-content/75">
+            <span>
+              {goal.targetDate
+                ? `Target date: ${formatDay(goal.targetDate, style)}`
+                : 'No target date'}
+            </span>
+            {remaining > 0 && (
+              <span className="wrap-anywhere">
+                <Money value={formatMoney(remaining, goal.currency)} /> to go
+              </span>
+            )}
+          </div>
         </div>
-
-        <p className="mt-2 text-sm">
+        <p className="rounded-xl bg-base-200/70 px-3 py-2.5 text-sm wrap-anywhere">
           {saving === null ? (
             <span className="text-base-content/70">
               Monthly saving:{' '}
@@ -481,6 +457,49 @@ function GoalCard({
             </span>
           )}
         </p>
+        {!achieved && (
+          <div className="card-actions-row">
+            <GoalEntryDialog
+              goal={{
+                id: goal.id,
+                name: goal.name,
+                currency: goal.currency,
+                savedMinor: goal.savedMinor,
+              }}
+              kind="add"
+              today={today}
+              onSave={(payload) => onEntry('add', payload)}
+            />
+            <GoalEntryDialog
+              goal={{
+                id: goal.id,
+                name: goal.name,
+                currency: goal.currency,
+                savedMinor: goal.savedMinor,
+              }}
+              kind="withdraw"
+              today={today}
+              onSave={(payload) => onEntry('withdraw', payload)}
+            />
+            <ConfirmDialog
+              trigger={
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-label={`Mark ${goal.name} achieved`}
+                  aria-disabled={busy}
+                  className="btn btn-ghost btn-sm text-success"
+                >
+                  Achieve
+                </button>
+              }
+              title="Mark goal achieved"
+              body={`Mark “${goal.name}” as achieved? This milestone is permanent — an achieved goal can no longer change.`}
+              confirmLabel="Mark achieved"
+              onConfirm={onAchieve}
+            />
+          </div>
+        )}
       </article>
     </li>
   )

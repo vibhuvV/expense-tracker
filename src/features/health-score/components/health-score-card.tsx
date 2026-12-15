@@ -145,10 +145,7 @@ export function HealthScoreCard({ userId }: { userId: string }) {
   const score = query.data
 
   return (
-    <section
-      aria-label="Financial health"
-      className="rounded-box border border-base-300 p-4"
-    >
+    <section aria-label="Financial health" className="surface p-4 sm:p-5">
       <h3 className="text-sm font-semibold">Financial health</h3>
 
       {query.isPending && (
@@ -199,9 +196,7 @@ export function HealthScoreCard({ userId }: { userId: string }) {
                 <span className="text-2xl font-semibold tabular-nums text-base-content">
                   {Math.round(score.total)}
                 </span>
-                <span className="text-[0.65rem] text-base-content/60">
-                  of 100
-                </span>
+                <span className="text-xs text-base-content/75">of 100</span>
               </div>
             </div>
             <div className="min-w-0 flex-1">

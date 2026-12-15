@@ -1,5 +1,5 @@
 import { useForm } from '@tanstack/react-form'
-import { Plus } from 'lucide-react'
+import { Pencil, Plus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { z } from 'zod'
 
@@ -87,12 +87,7 @@ function ErrorText({ id, message }: { id: string; message?: string }) {
  * click. Edits send only the changed fields — `targetDate: null` is how
  * the contract CLEARS the date, an omitted key keeps it.
  */
-export function GoalDialog({
-  today,
-  goal,
-  disabled,
-  onSave,
-}: GoalDialogProps) {
+export function GoalDialog({ today, goal, disabled, onSave }: GoalDialogProps) {
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -147,7 +142,9 @@ export function GoalDialog({
             kind: 'create',
             name: value.name,
             target: value.target,
-            ...(value.targetDate !== '' ? { targetDate: value.targetDate } : {}),
+            ...(value.targetDate !== ''
+              ? { targetDate: value.targetDate }
+              : {}),
           })
         }
         dialog.current?.close()
@@ -160,7 +157,9 @@ export function GoalDialog({
         setFields(details.fields)
         if (
           reported.length === 0 ||
-          reported.some((field) => !['name', 'target', 'targetDate'].includes(field))
+          reported.some(
+            (field) => !['name', 'target', 'targetDate'].includes(field),
+          )
         ) {
           setMessage(details.message)
         }
@@ -189,14 +188,19 @@ export function GoalDialog({
           <button
             ref={trigger}
             type="button"
-            className={`btn ${editing ? 'btn-ghost btn-sm' : 'btn-primary'}`}
+            className={`btn ${editing ? 'btn-ghost btn-square btn-sm' : 'btn-primary'}`}
             aria-disabled={disabled || submitting || undefined}
             aria-haspopup="dialog"
+            title={goal ? 'Edit goal' : undefined}
             aria-label={goal ? `Edit ${goal.name}` : undefined}
             onClick={open}
           >
             {!editing && <Plus aria-hidden="true" className="size-4" />}
-            {editing ? 'Edit' : 'New goal'}
+            {editing ? (
+              <Pencil className="size-4" aria-hidden="true" />
+            ) : (
+              'New goal'
+            )}
           </button>
         )}
       </form.Subscribe>

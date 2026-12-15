@@ -30,7 +30,7 @@ export function GoalsWidget({
   if (query.isSuccess && goals.length === 0) return null
 
   return (
-    <section aria-label="Savings goals" className="dashboard-panel p-4 sm:p-5">
+    <section aria-label="Savings goals" className="surface p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">Savings goals</h3>
         <button

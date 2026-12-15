@@ -11,10 +11,10 @@ import { formatMoney } from '../lib/money'
 
 /**
  * Shared edit-history UI (AC14.2) for every entity with revisions —
- * transactions (its own dialog), recurring rules, budgets, goals and
+ * transactions, recurring rules, budgets, goals and
  * net-worth accounts. The rendering follows the transaction detail
  * dialog's history section: one entry per change with an action badge,
- * a timestamp, and a 'Field: before → after' diff line. The data shape
+ * a timestamp, and separate rows for changed fields. The data shape
  * is the transactions feature's RevisionDto (the define-once home);
  * this file renders it, it never assumes what the diffs store — every
  * entity supplies its own field labels and value formatters.
@@ -96,8 +96,7 @@ interface HistoryPanelProps {
 /**
  * The revision list itself — loading skeleton, error with retry, the
  * 'No changes yet' empty state, then one entry per revision. Rendered
- * inside the feature dialog (or the transaction detail's history
- * section's peers); it owns no fetching.
+ * inside the feature dialog, which owns fetching and scrolling.
  */
 export function HistoryPanel({
   revisions,
@@ -106,20 +105,6 @@ export function HistoryPanel({
   onRetry,
   fields,
 }: HistoryPanelProps) {
-  const describe = (revision: RevisionDto): string =>
-    Object.entries(revision.diff)
-      .map(([field, change]) => {
-        const meta = fields[field]
-        const format = (value: RevisionValue) =>
-          meta?.format?.(value) ?? formatRevisionValue(value)
-        // A create records a snapshot (before = null everywhere): show
-        // what was set, not a wall of 'none → x'.
-        return revision.action === 'create'
-          ? `${meta?.label ?? field}: ${format(change.after)}`
-          : `${meta?.label ?? field}: ${format(change.before)} → ${format(change.after)}`
-      })
-      .join(' · ')
-
   if (pending) {
     return (
       <div role="status" className="mt-2 space-y-2" aria-live="polite">
@@ -154,28 +139,53 @@ export function HistoryPanel({
   }
 
   return (
-    <ol
-      aria-live="polite"
-      className="mt-3 max-h-72 space-y-4 overflow-y-auto pr-1"
-    >
+    <ol aria-live="polite" className="mt-4 space-y-4">
       {revisions.map((revision) => (
         <li
           key={revision.id}
-          className="border-l-2 border-base-300 pl-3 text-sm"
+          className="relative border-l-2 border-primary/20 pl-4 ml-1"
         >
-          <p className="flex flex-wrap items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="absolute -left-[6px] top-1.5 size-2.5 rounded-full bg-primary ring-4 ring-base-100"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span
-              className={`badge badge-sm ${ACTION_BADGES[revision.action]}`}
+              className={`badge badge-soft badge-sm font-semibold ${ACTION_BADGES[revision.action]}`}
             >
               {ACTION_LABELS[revision.action]}
             </span>
-            <span className="text-xs text-base-content/60 tabular-nums">
+            <time
+              dateTime={revision.createdAt}
+              className="text-xs text-base-content/75 tabular-nums"
+            >
               {formatTimestamp(revision.createdAt, USER_TIME_ZONE)}
-            </span>
-          </p>
-          <p className="mt-1.5 text-xs leading-relaxed text-base-content/80 break-words">
-            {describe(revision)}
-          </p>
+            </time>
+          </div>
+          <dl className="mt-2 divide-y divide-base-300/60 rounded-xl bg-base-200/60 px-3 text-sm empty:hidden">
+            {Object.entries(revision.diff).map(([field, change]) => {
+              const meta = fields[field]
+              const format = meta?.format ?? formatRevisionValue
+              return (
+                <div
+                  key={field}
+                  className="grid grid-cols-[minmax(4rem,30%)_1fr] gap-3 py-2 wrap-anywhere"
+                >
+                  <dt className="font-medium text-base-content/75">
+                    {meta?.label ?? field}
+                  </dt>
+                  <dd className="min-w-0 tabular-nums">
+                    {revision.action !== 'create' && (
+                      <span className="text-base-content/70">
+                        {format(change.before)} →{' '}
+                      </span>
+                    )}
+                    <span className="font-medium">{format(change.after)}</span>
+                  </dd>
+                </div>
+              )
+            })}
+          </dl>
         </li>
       ))}
     </ol>
@@ -232,6 +242,7 @@ export function HistoryDialog<TQueryKey extends QueryKey = QueryKey>({
         className="btn btn-ghost btn-square btn-sm"
         aria-haspopup="dialog"
         aria-label={triggerLabel}
+        title={triggerLabel}
         onClick={openDialog}
       >
         <History aria-hidden="true" className="size-4" />

@@ -185,8 +185,10 @@ export function GoalEntryDialog({
           <button
             ref={trigger}
             type="button"
-            className={`btn btn-sm ${withdrawing ? 'btn-ghost' : 'btn-outline'}`}
-            aria-disabled={submitting || (withdrawing && availableMinor === 0) || undefined}
+            className={`btn btn-sm ${withdrawing ? 'btn-ghost' : 'btn-primary'}`}
+            aria-disabled={
+              submitting || (withdrawing && availableMinor === 0) || undefined
+            }
             aria-haspopup="dialog"
             aria-label={`${withdrawing ? 'Withdraw from' : 'Add funds to'} ${goal.name}`}
             onClick={open}

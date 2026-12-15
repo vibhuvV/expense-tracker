@@ -10,12 +10,18 @@ import {
   USER_TIME_ZONE,
 } from '../../../components/format'
 import { useDateFormat } from '../../../hooks/use-date-format'
+import {
+  HistoryPanel,
+  dayRevisionValue,
+  moneyRevisionValue,
+  timestampRevisionValue,
+} from '../../../components/history-panel'
 import { Modal } from '../../../components/modal'
 import { Money } from '../../../components/money'
 import { getCategoryIcon } from '../../categories/client/appearance'
 import { formatMoney } from '../../../lib/money'
 import { revisionsQuery } from '../client/queries'
-import type { CategorySnapshot, RevisionDto, TransactionDto } from '../schema'
+import type { CategorySnapshot, TransactionDto } from '../schema'
 
 interface TransactionDetailDialogProps {
   userId: string
@@ -32,10 +38,10 @@ interface TransactionDetailDialogProps {
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="space-y-0.5">
-      <p className="text-xs font-medium tracking-wide text-base-content/60 uppercase">
+    <div className="min-w-0 space-y-1 wrap-anywhere">
+      <dt className="text-xs font-semibold tracking-wide text-base-content/70 uppercase">
         {label}
-      </p>
+      </dt>
       {children}
     </div>
   )
@@ -60,71 +66,6 @@ function CategoryChip({ category }: { category: CategorySnapshot | null }) {
       )}
     </p>
   )
-}
-
-const ACTION_LABELS = {
-  create: 'Created',
-  update: 'Edited',
-  delete: 'Moved to Trash',
-  restore: 'Restored',
-} as const
-
-const ACTION_BADGES = {
-  create: 'badge-success',
-  update: 'badge-info',
-  delete: 'badge-error',
-  restore: 'badge-warning',
-} as const
-
-const FIELD_LABELS: Record<string, string> = {
-  kind: 'Type',
-  amountMinor: 'Amount',
-  currency: 'Currency',
-  date: 'Date',
-  categoryId: 'Category',
-  notes: 'Note',
-  tags: 'Tags',
-  deletedAt: 'Deleted',
-}
-
-/**
- * Formats one revision-diff value for display. Category IDs resolve against
- * the CURRENT snapshot only — history keeps ids, and renamed/deleted
- * categories fall back to a neutral word rather than a bare uuid.
- */
-function formatRevisionValue(
-  field: string,
-  value: RevisionDto['diff'][string]['after'],
-  transaction: TransactionDto,
-): string {
-  if (value === null) return 'none'
-  if (Array.isArray(value))
-    return value.length === 0 ? 'none' : value.join(', ')
-  if (field === 'amountMinor' && typeof value === 'number')
-    return formatMoney(value, transaction.currency)
-  if (field === 'categoryId') {
-    return value === transaction.categoryId
-      ? (transaction.category?.name ?? 'category')
-      : 'previous category'
-  }
-  if (field === 'deletedAt' && typeof value === 'string')
-    return formatTimestamp(value, USER_TIME_ZONE)
-  return String(value)
-}
-
-/** One line per changed field: 'Note: coffee run' or 'Amount: ₹100.00 → ₹150.00'. */
-function describeRevision(
-  revision: RevisionDto,
-  transaction: TransactionDto,
-): string {
-  return Object.entries(revision.diff)
-    .map(([field, change]) => {
-      const label = FIELD_LABELS[field] ?? field
-      if (revision.action === 'create')
-        return `${label}: ${formatRevisionValue(field, change.after, transaction)}`
-      return `${label}: ${formatRevisionValue(field, change.before, transaction)} → ${formatRevisionValue(field, change.after, transaction)}`
-    })
-    .join(' · ')
 }
 
 /**
@@ -210,9 +151,9 @@ export function TransactionDetailDialog({
         </>
       }
     >
-      <header className="flex items-start justify-between gap-3">
+      <header className="rounded-box bg-primary/8 p-4 wrap-anywhere">
         <div>
-          <p className="text-xl font-semibold">
+          <p className="text-3xl font-semibold tracking-tight">
             <Money
               value={formatMoney(transaction.amountMinor, transaction.currency)}
             />
@@ -260,7 +201,7 @@ export function TransactionDetailDialog({
           </dd>
         </Field>
       </dl>
-      <p className="mt-4 text-xs text-base-content/60 tabular-nums">
+      <p className="mt-4 text-xs text-base-content/75 tabular-nums">
         Recorded {formatTimestamp(transaction.createdAt, USER_TIME_ZONE)} · last
         changed {formatTimestamp(transaction.updatedAt, USER_TIME_ZONE)}
       </p>
@@ -269,52 +210,34 @@ export function TransactionDetailDialog({
         className="mt-6 border-t border-base-300 pt-5"
         aria-label="History"
       >
-        <h3 className="text-sm font-semibold">History</h3>
-        {revisions.isPending && (
-          <div role="status" className="mt-2 space-y-2" aria-live="polite">
-            <span className="sr-only">Loading history…</span>
-            <div className="skeleton h-4 w-2/3" />
-            <div className="skeleton h-4 w-1/2" />
-          </div>
-        )}
-        {revisions.isError && (
-          <div className="mt-2 flex items-center justify-between gap-2 text-sm">
-            <p role="alert" className="text-error">
-              {revisions.error.message}
-            </p>
-            <button
-              type="button"
-              className="btn btn-xs"
-              onClick={() => void revisions.refetch()}
-            >
-              Try again
-            </button>
-          </div>
-        )}
-        {revisions.data && (
-          <ol className="mt-3 max-h-64 space-y-4 overflow-y-auto pr-1">
-            {revisions.data.map((revision) => (
-              <li
-                key={revision.id}
-                className="border-l-2 border-base-300 pl-3 text-sm"
-              >
-                <p className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`badge badge-sm ${ACTION_BADGES[revision.action]}`}
-                  >
-                    {ACTION_LABELS[revision.action]}
-                  </span>
-                  <span className="text-xs text-base-content/60 tabular-nums">
-                    {formatTimestamp(revision.createdAt, USER_TIME_ZONE)}
-                  </span>
-                </p>
-                <p className="mt-1.5 text-xs leading-relaxed text-base-content/80 break-words">
-                  {describeRevision(revision, transaction)}
-                </p>
-              </li>
-            ))}
-          </ol>
-        )}
+        <h3 className="text-base font-semibold">History</h3>
+        <HistoryPanel
+          revisions={revisions.data}
+          pending={revisions.isPending}
+          error={revisions.error?.message}
+          onRetry={() => void revisions.refetch()}
+          fields={{
+            kind: { label: 'Type' },
+            amountMinor: {
+              label: 'Amount',
+              format: moneyRevisionValue(transaction.currency),
+            },
+            currency: { label: 'Currency' },
+            date: { label: 'Date', format: dayRevisionValue(style) },
+            categoryId: {
+              label: 'Category',
+              format: (value) =>
+                value === null
+                  ? 'none'
+                  : value === transaction.categoryId
+                    ? (transaction.category?.name ?? 'category')
+                    : 'previous category',
+            },
+            notes: { label: 'Note' },
+            tags: { label: 'Tags' },
+            deletedAt: { label: 'Deleted', format: timestampRevisionValue() },
+          }}
+        />
       </section>
     </Modal>
   )

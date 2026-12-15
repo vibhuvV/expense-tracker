@@ -5,12 +5,8 @@ import { linkFrom, readMail } from './mail'
 import { signIn } from './sign-in'
 import { submitSignUp } from './sign-up'
 
-/**
- * Visual-check journey: seeds data through the real UI and screenshots the
- * Phase 6 surfaces (budgets, goals, dashboard strip/widget) at phone and
- * desktop widths, in both themes — a permanent smoke over the newest
- * surfaces, same spirit as the Phase 4 calendar journey.
- */
+/** Populate the main screens through the UI and exercise both themes at
+ * phone and desktop widths. Screenshots use only synthetic test records. */
 async function quickAdd(
   page: Page,
   kind: 'expense' | 'income',
@@ -25,8 +21,41 @@ async function quickAdd(
   await dialog
     .getByRole('combobox', { name: 'Category' })
     .selectOption({ label: category })
+  if (category === 'Entertainment') {
+    await dialog.getByRole('textbox', { name: 'Notes' }).fill('Movie tickets')
+    await dialog
+      .getByRole('combobox', { name: 'Tags' })
+      .fill('weekend, friends')
+  }
   await dialog.getByRole('textbox', { name: 'Amount' }).press('Enter')
   await expect(dialog).toBeHidden()
+}
+
+async function checkUndo(page: Page, theme: 'light' | 'dark') {
+  await page.mouse.move(0, 0)
+  const undo = page.getByRole('button', { name: 'Undo', exact: true })
+  await expect(undo).toBeVisible()
+  await setTheme(page, theme)
+  await expect(page.locator('html')).toHaveAttribute(
+    'data-theme',
+    'expense-' + theme,
+  )
+  await expect(undo).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const colors = await undo.evaluate((button) => {
+    const style = getComputedStyle(button)
+    const parent = getComputedStyle(button.parentElement!)
+    return [
+      style.color,
+      style.backgroundColor,
+      parent.backgroundColor,
+      parent.color,
+    ]
+  })
+  // The unhovered button reverses the toast's foreground and background.
+  expect(colors[0]).toBe(colors[2])
+  expect(colors[1]).toBe(colors[3])
+  expect(colors[0]).not.toBe(colors[1])
+  await page.screenshot({ path: '/tmp/phase6-shots/undo-' + theme + '.png' })
 }
 
 async function checkDashboardLayout(page: Page) {
@@ -36,6 +65,10 @@ async function checkDashboardLayout(page: Page) {
   await expect(
     page.getByRole('heading', { name: 'Savings rate' }),
   ).toBeVisible()
+  await checkWidth(page)
+}
+
+async function checkWidth(page: Page) {
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth))
@@ -46,7 +79,9 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
   await page.getByRole('menuitemradio', { name: theme }).click()
 }
 
-test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
+test('visual: account screens at phone and desktop widths in both themes', async ({
+  page,
+}) => {
   test.setTimeout(180_000)
   const email = `visual-${randomUUID()}@example.test`
   const password = 'correct-horse-battery'
@@ -86,7 +121,9 @@ test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
   await quickAdd(page, 'income', '50000', 'Salary')
   await quickAdd(page, 'expense', '250', 'Groceries')
   await quickAdd(page, 'expense', '4000', 'Groceries')
+  await checkUndo(page, 'dark')
   await quickAdd(page, 'expense', '850', 'Entertainment')
+  await checkUndo(page, 'light')
 
   await expect(
     page.getByRole('region', { name: 'Recent spending' }),
@@ -94,9 +131,21 @@ test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: 'Undo', exact: true }),
   ).toBeHidden({ timeout: 12000 })
+  await expect(
+    page.getByRole('button', { name: /Entertainment/ }),
+  ).toContainText('Movie tickets')
+  await checkWidth(page)
   await page.screenshot({ path: '/tmp/phase6-shots/transactions-mobile.png' })
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.screenshot({ path: '/tmp/phase6-shots/transactions-desktop.png' })
+  await page.getByRole('button', { name: /Entertainment/ }).click()
+  const details = page.getByRole('dialog', { name: 'Transaction details' })
+  await expect(details.getByText('Created')).toBeVisible()
+  await page.screenshot({ path: '/tmp/phase6-shots/history-desktop.png' })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await details.getByText('Created').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: '/tmp/phase6-shots/history-mobile.png' })
+  await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 375, height: 812 })
 
   // Budgets: Groceries 5,000 (→ warning) and Transport 1,200 (→ ok, no spend).
@@ -201,6 +250,7 @@ test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
     path: '/tmp/phase6-shots/goal-entry-dialog-mobile.png',
   })
   await page.keyboard.press('Escape')
+  await checkWidth(page)
   await page.screenshot({
     path: '/tmp/phase6-shots/goals-mobile-light.png',
     fullPage: true,
@@ -223,4 +273,32 @@ test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
     path: '/tmp/phase6-shots/dashboard-mobile-dark.png',
     fullPage: true,
   })
+
+  await page.goto('/recurring')
+  await expect(
+    page.getByRole('heading', { name: 'No recurring rules yet' }),
+  ).toBeVisible()
+  for (const title of ['Rent', 'Music subscription']) {
+    await page
+      .locator('header')
+      .getByRole('button', { name: 'Create a rule' })
+      .click()
+    const form = page.getByRole('dialog', { name: 'New recurring rule' })
+    await form.getByLabel('Title').fill(title)
+    await form.getByLabel('Amount').fill(title === 'Rent' ? '15000' : '149')
+    await form
+      .getByLabel('Category')
+      .selectOption({ label: title === 'Rent' ? 'Rent' : 'Entertainment' })
+    await form.getByLabel('Frequency').selectOption({ label: 'Monthly' })
+    await form.getByRole('button', { name: 'Create rule' }).click()
+    await expect(form).toBeHidden()
+    await expect(page.getByRole('article', { name: title })).toBeVisible()
+  }
+  await page.goto('/recurring')
+  await expect(page.getByRole('article', { name: 'Rent' })).toBeVisible()
+  await checkWidth(page)
+  await page.screenshot({ path: '/tmp/phase6-shots/recurring-mobile.png' })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await setTheme(page, 'light')
+  await page.screenshot({ path: '/tmp/phase6-shots/recurring-desktop.png' })
 })

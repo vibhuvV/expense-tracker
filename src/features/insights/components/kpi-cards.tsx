@@ -79,7 +79,7 @@ function KpiCard({
 }) {
   return (
     <div
-      className={`dashboard-panel min-w-0 p-3 sm:p-4 ${featured ? 'savings-panel' : ''}`}
+      className={`surface min-w-0 p-3 sm:p-4 ${featured ? 'savings-panel' : ''}`}
     >
       <h3 className="flex items-center gap-2 text-xs font-medium text-base-content/80 sm:text-sm">
         <span className="grid size-7 shrink-0 place-items-center rounded-field bg-primary/10 text-primary">

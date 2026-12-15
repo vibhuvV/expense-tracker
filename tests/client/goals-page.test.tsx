@@ -119,6 +119,7 @@ test('AC11.1: goal cards show progress, amounts and the required monthly saving'
     .element(card.getByText(/Saved ₹3,000\.00 of ₹12,000\.00/))
     .toBeVisible()
   await expect.element(card.getByText('₹9,000.00')).toBeVisible()
+  await expect.element(card.getByText('25%')).toBeVisible()
   await expect.element(card.getByText(/Target date: 15 Mar 2027/)).toBeVisible()
   await expect
     .element(

@@ -31,7 +31,7 @@ export function UpcomingBillsCard({
   const items = query.data?.items.slice(0, 4) ?? []
 
   return (
-    <section aria-label="Upcoming bills" className="dashboard-panel p-4 sm:p-5">
+    <section aria-label="Upcoming bills" className="surface p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">Upcoming bills</h3>
         {query.data && items.length > 0 ? (

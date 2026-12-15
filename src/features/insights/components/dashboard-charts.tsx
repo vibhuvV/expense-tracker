@@ -114,7 +114,7 @@ function ChartCard({
   children: ReactNode
 }) {
   return (
-    <section aria-label={title} className="dashboard-panel p-4 sm:p-5">
+    <section aria-label={title} className="surface p-4 sm:p-5">
       <h3 className="text-sm font-semibold">{title}</h3>
       {description ? (
         <p className="mt-0.5 text-xs text-base-content/60">{description}</p>

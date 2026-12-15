@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { CalendarDays, Download, Plus, X } from 'lucide-react'
+import { CalendarDays, Download, Plus, Undo2, X } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -404,14 +404,14 @@ export function TransactionsPage({
             <button
               type="button"
               disabled={softDelete.isPending}
-              className="btn btn-sm btn-ghost"
+              className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-field bg-base-100 px-3 font-semibold text-base-content hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-100 disabled:opacity-70"
               onClick={() =>
                 softDelete.mutate(undoId, {
                   onError: () => flash('Could not undo. Try again.'),
                 })
               }
             >
-              Undo
+              <Undo2 aria-hidden="true" className="size-4" /> Undo
             </button>
           )}
         </div>

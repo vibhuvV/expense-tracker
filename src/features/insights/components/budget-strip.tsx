@@ -36,7 +36,7 @@ export function BudgetStrip({
   return (
     <section
       aria-label={`Budgets for ${formatMonthHeading(month)}`}
-      className="dashboard-panel p-4 sm:p-5"
+      className="surface p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">Budgets</h3>
