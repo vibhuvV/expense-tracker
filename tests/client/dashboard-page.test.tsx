@@ -8,8 +8,12 @@ import type {
   MonthInsights,
 } from '../../src/features/insights/schema'
 import type { UpcomingBills } from '../../src/features/recurring/schema'
+import type { BudgetMonth } from '../../src/features/budgets/schema'
+import type { GoalDto } from '../../src/features/goals/schema'
 import { DashboardPage } from '../../src/features/insights/components/dashboard-page'
 import { insightsKeys } from '../../src/features/insights/client/queries'
+import { budgetsKeys } from '../../src/features/budgets/client/queries'
+import { goalsKeys } from '../../src/features/goals/client/queries'
 import { upcomingKeys } from '../../src/features/recurring/client/queries'
 
 // Keep the Start server graph out of the browser bundle under test, exactly
@@ -32,6 +36,20 @@ vi.mock('../../src/features/recurring/server/functions', () => ({
   resumeRule: vi.fn(),
   cancelRule: vi.fn(),
   deleteRule: vi.fn(),
+}))
+vi.mock('../../src/features/budgets/server/functions', () => ({
+  listBudgetsForMonth: vi.fn(),
+  setBudget: vi.fn(),
+  removeBudget: vi.fn(),
+}))
+vi.mock('../../src/features/goals/server/functions', () => ({
+  listGoals: vi.fn(),
+  createGoal: vi.fn(),
+  updateGoal: vi.fn(),
+  archiveGoal: vi.fn(),
+  achieveGoal: vi.fn(),
+  addGoalEntry: vi.fn(),
+  withdrawGoalEntry: vi.fn(),
 }))
 
 afterEach(cleanup)
@@ -141,14 +159,57 @@ const emptyDashboardFixture: DashboardMonth = {
   },
 }
 
+const budgetsFixture: BudgetMonth = {
+  month: MONTH,
+  budgets: [
+    {
+      id: 'budget-groceries',
+      categoryId: 'cat-groceries',
+      categoryName: 'Groceries',
+      categoryColor: '#22c55e',
+      categoryIcon: 'shopping-cart',
+      currency: 'INR',
+      budgetMinor: 500_000,
+      spentMinor: 400_000,
+      remainingMinor: 100_000,
+      status: 'warning',
+      effectiveFrom: `${MONTH}-01`,
+    },
+  ],
+  unbudgeted: [],
+}
+
+const goalsFixture: GoalDto[] = [
+  {
+    id: 'goal-japan',
+    name: 'Japan trip',
+    status: 'active',
+    targetMinor: 1_000_000_00,
+    currency: 'INR',
+    targetDate: '2027-06-01',
+    savedMinor: 300_000_00,
+    remainingMinor: 700_000_00,
+    progressPercent: 0.3,
+    requiredMonthlySavingMinor: 10_000_00,
+    entryCount: 3,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-06-01T00:00:00.000Z',
+  },
+]
+
 function renderDashboard(overrides?: {
   dashboard?: DashboardMonth
   cards?: MonthInsights
   upcoming?: UpcomingBills
+  budgets?: BudgetMonth
+  goals?: GoalDto[]
   /** Leave the dashboard month unseeded (error / loading paths). */
   omitDashboard?: boolean
   /** Leave the cards unseeded so the mocked server fn answers. */
   omitCards?: boolean
+  /** Leave the Phase 6 widgets unseeded (pending widgets show skeletons). */
+  omitBudgets?: boolean
+  omitGoals?: boolean
 }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -165,6 +226,18 @@ function renderDashboard(overrides?: {
       overrides?.cards ?? cardsFixture,
     )
   }
+  if (!overrides?.omitBudgets) {
+    client.setQueryData(
+      budgetsKeys.month(USER, MONTH),
+      overrides?.budgets ?? budgetsFixture,
+    )
+  }
+  if (!overrides?.omitGoals) {
+    client.setQueryData(
+      goalsKeys.list(USER),
+      overrides?.goals ?? goalsFixture,
+    )
+  }
   client.setQueryData(
     upcomingKeys.bills(USER),
     overrides?.upcoming ?? upcomingFixture,
@@ -172,6 +245,8 @@ function renderDashboard(overrides?: {
   const onMonthChange = vi.fn()
   const onOpenTransactions = vi.fn()
   const onSeeAllBills = vi.fn()
+  const onSeeAllBudgets = vi.fn()
+  const onSeeAllGoals = vi.fn()
   const { container } = render(
     <QueryClientProvider client={client}>
       <DashboardPage
@@ -181,10 +256,19 @@ function renderDashboard(overrides?: {
         onMonthChange={onMonthChange}
         onOpenTransactions={onOpenTransactions}
         onSeeAllBills={onSeeAllBills}
+        onSeeAllBudgets={onSeeAllBudgets}
+        onSeeAllGoals={onSeeAllGoals}
       />
     </QueryClientProvider>,
   )
-  return { container, onMonthChange, onOpenTransactions, onSeeAllBills }
+  return {
+    container,
+    onMonthChange,
+    onOpenTransactions,
+    onSeeAllBills,
+    onSeeAllBudgets,
+    onSeeAllGoals,
+  }
 }
 
 test('AC7.2: KPI cards show the month per currency, with deltas and rate', async () => {
@@ -321,4 +405,44 @@ test('the upcoming-bills widget links its first bills and points at the calendar
     .getByRole('button', { name: /See all on the calendar/ })
     .click()
   expect(onSeeAllBills).toHaveBeenCalledTimes(1)
+})
+
+test('Phase 6: the budget strip shows per-category progress and links out', async () => {
+  const { onSeeAllBudgets } = renderDashboard()
+
+  const strip = page.getByRole('region', { name: 'Budgets for June 2026' })
+  await expect.element(strip.getByText('Groceries')).toBeVisible()
+  await expect.element(strip.getByText('₹4,000.00')).toBeVisible()
+  await expect.element(strip.getByText('₹5,000.00')).toBeVisible()
+  await expect
+    .element(strip.getByRole('progressbar', { name: 'Groceries: Warning' }))
+    .toBeVisible()
+
+  await strip.getByRole('button', { name: 'Manage budgets' }).click()
+  expect(onSeeAllBudgets).toHaveBeenCalledTimes(1)
+})
+
+test('Phase 6: the goals widget shows active goals and links out', async () => {
+  const { onSeeAllGoals } = renderDashboard()
+
+  const widget = page.getByRole('region', { name: 'Savings goals' })
+  await expect.element(widget.getByText('Japan trip')).toBeVisible()
+  await expect.element(widget.getByText('₹3,00,000.00')).toBeVisible()
+  await expect
+    .element(widget.getByRole('progressbar', { name: 'Progress for Japan trip' }))
+    .toBeVisible()
+
+  await widget.getByRole('button', { name: 'See all goals' }).click()
+  expect(onSeeAllGoals).toHaveBeenCalledTimes(1)
+})
+
+test('Phase 6: with no budgets or goals the widgets stay hidden', async () => {
+  renderDashboard({ budgets: { month: MONTH, budgets: [], unbudgeted: [] }, goals: [] })
+
+  await expect
+    .element(page.getByRole('region', { name: /Budgets for/ }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('region', { name: 'Savings goals' }))
+    .not.toBeInTheDocument()
 })

@@ -1,0 +1,184 @@
+import { randomUUID } from 'node:crypto'
+import { expect, test, type Page } from '@playwright/test'
+import { setTimeout as delay } from 'node:timers/promises'
+
+import { linkFrom, readMail } from './mail'
+import { signIn } from './sign-in'
+
+/**
+ * TEMPORARY visual-check journey (frontend verification only): seeds data
+ * through the real UI and screenshots the Phase 6 surfaces at phone and
+ * desktop widths, in both themes. Deleted after the check.
+ */
+async function submitSignUp(page: Page) {
+  const submit = async () => {
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (candidate) =>
+          new URL(candidate.url()).pathname === '/api/auth/sign-up/email' &&
+          candidate.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: 'Create account' }).click(),
+    ])
+    return response
+  }
+  let response = await submit()
+  for (let attempt = 1; response.status() === 429; attempt += 1) {
+    if (attempt >= 5) {
+      throw new Error('Sign-up stayed rate-limited after 5 attempts.')
+    }
+    const seconds = Number(response.headers()['x-retry-after'])
+    if (!Number.isFinite(seconds) || seconds < 0) {
+      await delay(10_250)
+    } else {
+      await delay((seconds + 0.25) * 1000)
+    }
+    response = await submit()
+  }
+}
+
+async function quickAdd(
+  page: Page,
+  kind: 'expense' | 'income',
+  amount: string,
+  category: string,
+) {
+  await page.keyboard.press('n')
+  const dialog = page.getByRole('dialog', { name: 'Add transaction' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel(kind === 'income' ? 'Income' : 'Expense').check()
+  await dialog.getByRole('textbox', { name: 'Amount' }).fill(amount)
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOption({ label: category })
+  await dialog.getByRole('textbox', { name: 'Amount' }).press('Enter')
+  await expect(dialog).toBeHidden()
+}
+
+async function setTheme(page: Page, theme: 'light' | 'dark') {
+  await page.getByRole('button', { name: /Theme: .*\. Change theme\./ }).click()
+  await page.getByRole('menuitemradio', { name: theme }).click()
+}
+
+test('visual: Phase 6 surfaces at both widths and themes', async ({ page }) => {
+  test.setTimeout(180_000)
+  const email = `visual-${randomUUID()}@example.test`
+  const password = 'correct-horse-battery'
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/signup')
+  await page.getByLabel('Name').fill('Visual E2E')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await submitSignUp(page)
+  const mail = await readMail(
+    (item) => item.to === email && item.subject.startsWith('Verify'),
+  )
+  await page.goto(linkFrom(mail))
+  await page.getByRole('link', { name: 'Sign in' }).click()
+  await signIn(page, email, password)
+
+  // Money to look at: one salary, two grocery expenses (4,250 of 5,000
+  // budgeted = 85 % → warning), one unbudgeted eating-out expense.
+  await page.goto('/transactions')
+  await expect(
+    page.getByRole('button', { name: 'Add your first transaction' }),
+  ).toBeVisible()
+  await quickAdd(page, 'income', '50000', 'Salary')
+  await quickAdd(page, 'expense', '250', 'Groceries')
+  await quickAdd(page, 'expense', '4000', 'Groceries')
+  await quickAdd(page, 'expense', '850', 'Entertainment')
+
+  // Budgets: Groceries 5,000 (→ warning) and Transport 1,200 (→ ok, no spend).
+  await page.goto('/budgets')
+  await page.getByRole('button', { name: 'Set budget' }).first().click()
+  let dialog = page.getByRole('dialog', { name: 'Set budget' })
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOption({ label: 'Groceries' })
+  await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('5000')
+  await dialog.getByRole('button', { name: 'Save budget' }).click()
+  await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: 'Set budget' }).first().click()
+  dialog = page.getByRole('dialog', { name: 'Set budget' })
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOption({ label: 'Transport' })
+  await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('1200')
+  await dialog.getByRole('button', { name: 'Save budget' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('article', { name: 'Transport' })).toBeVisible()
+
+  const budgetsMobile = page.getByRole('article', { name: 'Groceries' })
+  await expect(budgetsMobile).toBeVisible()
+  await page.screenshot({ path: '/tmp/phase6-shots/budgets-mobile-light.png', fullPage: true })
+
+  // Dialog open (mobile, light).
+  await page.getByRole('button', { name: 'Set budget' }).first().click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: '/tmp/phase6-shots/budget-dialog-mobile.png' })
+  await page.keyboard.press('Escape')
+
+  // Desktop, light.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.screenshot({ path: '/tmp/phase6-shots/budgets-desktop-light.png', fullPage: true })
+  await setTheme(page, 'dark')
+  await page.screenshot({ path: '/tmp/phase6-shots/budgets-desktop-dark.png', fullPage: true })
+
+  // Goals: one with a target date (required monthly saving) and one without.
+  await page.goto('/goals')
+  await page.getByRole('button', { name: 'New goal' }).click()
+  dialog = page.getByRole('dialog', { name: 'New goal' })
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Japan trip')
+  await dialog.getByRole('textbox', { name: 'Target amount' }).fill('150000')
+  await dialog.getByRole('textbox', { name: 'Target date (optional)' }).click()
+  const calendar = page.getByRole('dialog', { name: /Choose a date/ })
+  for (let i = 0; i < 6; i += 1) {
+    await calendar.getByRole('button', { name: 'Go to the Next Month' }).click()
+  }
+  await calendar.getByRole('button', { name: '2027-06-15' }).click()
+  await dialog.getByRole('button', { name: 'Create goal' }).click()
+  await expect(dialog).toBeHidden()
+
+  await page.getByRole('button', { name: 'New goal' }).click()
+  dialog = page.getByRole('dialog', { name: 'New goal' })
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Emergency fund')
+  await dialog.getByRole('textbox', { name: 'Target amount' }).fill('300000')
+  await dialog.getByRole('button', { name: 'Create goal' }).click()
+  await expect(dialog).toBeHidden()
+
+  // Add funds to the dated goal so the bar has progress.
+  const japan = page.getByRole('article', { name: 'Japan trip' })
+  await japan.getByRole('button', { name: 'Add funds to Japan trip' }).click()
+  dialog = page.getByRole('dialog', { name: 'Add funds to Japan trip' })
+  await dialog.getByRole('textbox', { name: 'Amount' }).fill('25000')
+  await dialog.getByRole('button', { name: 'Add funds' }).click()
+  await expect(dialog).toBeHidden()
+  // Match the visible "Saved …" line: the closed entry dialog also holds a
+  // ₹25,000.00 preview inside this article's subtree, so an unscoped amount
+  // match resolves to the hidden one first.
+  await expect(japan.getByText(/Saved ₹25,000\.00 of ₹1,50,000\.00/)).toBeVisible()
+
+  await page.screenshot({ path: '/tmp/phase6-shots/goals-desktop-dark.png', fullPage: true })
+  await setTheme(page, 'light')
+  await page.screenshot({ path: '/tmp/phase6-shots/goals-desktop-light.png', fullPage: true })
+
+  // Mobile goals (light) with the entry dialog open.
+  await page.setViewportSize({ width: 375, height: 812 })
+  const fund = page.getByRole('article', { name: 'Emergency fund' })
+  await fund.getByRole('button', { name: 'Add funds to Emergency fund' }).click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: '/tmp/phase6-shots/goal-entry-dialog-mobile.png' })
+  await page.keyboard.press('Escape')
+  await page.screenshot({ path: '/tmp/phase6-shots/goals-mobile-light.png', fullPage: true })
+
+  // Dashboard with the strip + goals widget (desktop light, mobile dark).
+  await page.goto('/dashboard')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: '/tmp/phase6-shots/dashboard-desktop-light.png', fullPage: true })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await setTheme(page, 'dark')
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: '/tmp/phase6-shots/dashboard-mobile-dark.png', fullPage: true })
+})
