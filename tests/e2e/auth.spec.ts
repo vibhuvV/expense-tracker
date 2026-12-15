@@ -107,7 +107,34 @@ test.describe('authentication journey', () => {
     // 6. Request a reset — the generic confirmation must appear (AC1.6).
     await page.goto('/forgot-password')
     await page.getByLabel('Email').fill(email)
-    await page.getByRole('button', { name: 'Send reset link' }).click()
+    // The specs run in parallel against one origin and share the auth
+    // rate-limit bucket, so a 429 is an expected outcome: wait out the
+    // window and retry, exactly like the sign-up and sign-in helpers.
+    const requestReset = async () => {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (candidate) =>
+            new URL(candidate.url()).pathname ===
+              '/api/auth/request-password-reset' &&
+            candidate.request().method() === 'POST',
+        ),
+        page.getByRole('button', { name: 'Send reset link' }).click(),
+      ])
+      return response
+    }
+    let resetResponse = await requestReset()
+    for (let attempt = 1; resetResponse.status() === 429; attempt += 1) {
+      if (attempt >= 5) {
+        throw new Error('Reset link stayed rate-limited after 5 attempts.')
+      }
+      const seconds = Number(resetResponse.headers()['x-retry-after'])
+      if (!Number.isFinite(seconds) || seconds < 0) {
+        await delay(10_250)
+      } else {
+        await delay((seconds + 0.25) * 1000)
+      }
+      resetResponse = await requestReset()
+    }
     await expect(
       page.getByText(
         'If that address has an account, a reset link is on its way.',

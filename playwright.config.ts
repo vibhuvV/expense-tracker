@@ -46,6 +46,11 @@ if (!BETTER_AUTH_SECRET) {
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
+  // Journey default: 30s is enough per step on a warm server, but the
+  // first navigation of a cold worker pays route compilation — 60s keeps
+  // that off the critical path without masking real slowness.
+  timeout: 60_000,
+  globalSetup: 'tests/e2e/global-setup.ts',
   retries: process.env.CI ? 2 : 1,
   reporter: process.env.CI
     ? [['github'], ['html', { open: 'never' }]]
