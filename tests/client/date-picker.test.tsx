@@ -145,3 +145,22 @@ test('min alone leaves forward navigation open for years (no implicit year cap)'
   await day.click()
   expect(onChange).toHaveBeenCalledWith('2027-01-10')
 })
+
+test('unbounded pickers still navigate forward past the current year', async () => {
+  // Same library default, other side: with neither min nor max the implicit
+  // endOfYear(today) cap hid all future months — the net-worth snapshot
+  // field (schema permits future dates) could not reach them. The explicit
+  // horizon keeps forward navigation open.
+  const { onChange } = renderPicker()
+  const field = page.getByRole('textbox', { name: 'Date' })
+  await field.click()
+  const panel = page.getByRole('dialog', { name: /Choose a date/ })
+
+  for (let i = 0; i < 7; i += 1) {
+    await panel.getByRole('button', { name: 'Go to the Next Month' }).click()
+  }
+  const day = panel.getByRole('button', { name: '2027-01-20' })
+  await expect.element(day).toBeEnabled()
+  await day.click()
+  expect(onChange).toHaveBeenCalledWith('2027-01-20')
+})
