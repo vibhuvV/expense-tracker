@@ -315,6 +315,140 @@ describe('schema guard: recurring engine invariants (Phase 4, task 4.2)', () => 
   })
 })
 
+describe('schema guard: budgets and goals (Phase 6, tasks 6.1/6.3)', () => {
+  /** True when `table` has an FK (`childCols` → `parentCols` on parent) with the given delete action. */
+  async function hasCompositeFk(
+    table: string,
+    childCols: [string, string],
+    parent: string,
+    parentCols: [string, string],
+    expectedDelete: 'c' | 'r',
+  ): Promise<boolean> {
+    const rows = await pool.query<{ confdeltype: string }>(
+      `SELECT c.confdeltype
+       FROM pg_constraint c
+       JOIN pg_attribute c1 ON c1.attrelid = c.conrelid
+            AND c1.attname = $2 AND c1.attnum = ANY (c.conkey)
+       JOIN pg_attribute c2 ON c2.attrelid = c.conrelid
+            AND c2.attname = $3 AND c2.attnum = ANY (c.conkey)
+       JOIN pg_attribute p1 ON p1.attrelid = c.confrelid
+            AND p1.attname = $5 AND p1.attnum = ANY (c.confkey)
+       JOIN pg_attribute p2 ON p2.attrelid = c.confrelid
+            AND p2.attname = $6 AND p2.attnum = ANY (c.confkey)
+       WHERE c.contype = 'f'
+         AND c.conrelid = $1::regclass
+         AND c.confrelid = $4::regclass`,
+      [
+        `"${schemaName}"."${table}"`,
+        ...childCols,
+        `"${schemaName}"."${parent}"`,
+        ...parentCols,
+      ],
+    )
+    return (
+      rows.rows.length === 1 && rows.rows[0]?.confdeltype === expectedDelete
+    )
+  }
+
+  /** True when `table` has an index over EXACTLY the given columns in order. */
+  async function hasIndexOn(
+    table: string,
+    columns: [string, ...string[]],
+    unique: boolean,
+  ): Promise<boolean> {
+    const qualified = `"${schemaName}"."${table}"`
+    const columnsRows = await pool.query<{
+      attname: string
+      attnum: number
+    }>(
+      `SELECT attname, attnum FROM pg_attribute
+       WHERE attrelid = $1::regclass AND attnum > 0`,
+      [qualified],
+    )
+    const attnumOf = new Map(
+      columnsRows.rows.map((row) => [row.attname, String(row.attnum)]),
+    )
+    const wanted = columns.map((name) => attnumOf.get(name)).join(' ')
+    const indexes = await pool.query<{
+      indkey: string
+      indisunique: boolean
+    }>(
+      `SELECT indkey::text AS indkey, indisunique
+       FROM pg_index
+       WHERE indrelid = $1::regclass AND NOT indisprimary`,
+      [qualified],
+    )
+    return indexes.rows.some(
+      (row) => row.indkey === wanted && row.indisunique === unique,
+    )
+  }
+
+  test('budgets: category composite FK RESTRICT + month uniqueness', async () => {
+    expect(
+      await hasCompositeFk(
+        'budgets',
+        ['category_id', 'user_id'],
+        'categories',
+        ['id', 'user_id'],
+        'r',
+      ),
+    ).toBe(true)
+    // setBudget's upsert key: one row per (user, category, month).
+    expect(
+      await hasIndexOn(
+        'budgets',
+        ['user_id', 'category_id', 'effective_from'],
+        true,
+      ),
+    ).toBe(true)
+  })
+
+  test('budgets: amount positive + effective_from is a month start', async () => {
+    const checks = await pool.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+       WHERE contype = 'c'
+         AND conrelid = '"${schemaName}"."budgets"'::regclass`,
+    )
+    const names = checks.rows.map((row) => row.conname)
+    expect(names).toContain('budgets_amount_minor_positive_check')
+    expect(names).toContain('budgets_effective_from_month_start_check')
+  })
+
+  test('savings_goals: target positive check', async () => {
+    const checks = await pool.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+       WHERE contype = 'c'
+         AND conrelid = '"${schemaName}"."savings_goals"'::regclass`,
+    )
+    expect(checks.rows.map((row) => row.conname)).toContain(
+      'savings_goals_target_minor_positive_check',
+    )
+  })
+
+  test('goal_entries: goal composite FK RESTRICT, signed amounts, goal index', async () => {
+    expect(
+      await hasCompositeFk(
+        'goal_entries',
+        ['goal_id', 'user_id'],
+        'savings_goals',
+        ['id', 'user_id'],
+        'r',
+      ),
+    ).toBe(true)
+    expect(
+      await hasIndexOn('goal_entries', ['user_id', 'goal_id'], false),
+    ).toBe(true)
+    const checks = await pool.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+       WHERE contype = 'c'
+         AND conrelid = '"${schemaName}"."goal_entries"'::regclass`,
+    )
+    expect(checks.rows.map((row) => row.conname)).toContain(
+      'goal_entries_amount_minor_nonzero_check',
+    )
+  })
+})
+
 describe('schema guard: sessionMiddleware source check (Architecture §7)', () => {
   /** function modules found under src/features/<name>/server/functions.ts. */
   const functionFiles = readdirSync('src/features', { withFileTypes: true })
