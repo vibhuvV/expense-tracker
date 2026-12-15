@@ -384,6 +384,75 @@ describe('schema guard: budgets and goals (Phase 6, tasks 6.1/6.3)', () => {
   })
 })
 
+describe('schema guard: net worth (Phase 7, task 7.1)', () => {
+  test('net_worth_snapshots: account composite FK RESTRICT + upsert key', async () => {
+    expect(
+      await hasCompositeFk(
+        'net_worth_snapshots',
+        ['account_id', 'user_id'],
+        'net_worth_accounts',
+        ['id', 'user_id'],
+        'r',
+      ),
+    ).toBe(true)
+    // The AC10.2 upsert key: one snapshot per (user, account, day) —
+    // re-saving a date overwrites instead of adding a row.
+    expect(
+      await hasIndexOn(
+        'net_worth_snapshots',
+        ['user_id', 'account_id', 'as_of_date'],
+        true,
+      ),
+    ).toBe(true)
+    // The as-of reads: latest snapshot ≤ a date, per account.
+    expect(
+      await hasIndexOn('net_worth_snapshots', ['user_id', 'as_of_date'], false),
+    ).toBe(true)
+  })
+
+  test('net_worth_snapshots: signed balance stays in the safe-integer range', async () => {
+    const checks = await pool.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+       WHERE contype = 'c'
+         AND conrelid = '"${schemaName}"."net_worth_snapshots"'::regclass`,
+    )
+    expect(checks.rows.map((row) => row.conname)).toContain(
+      'net_worth_snapshots_balance_minor_range_check',
+    )
+    // Postgres normalises BETWEEN into >=/<= with quoted bigint literals;
+    // both bounds must carry the ADR-0005 exact ceiling (±9e15).
+    const def = await pool.query<{ def: string }>(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE contype = 'c'
+         AND conrelid = '"${schemaName}"."net_worth_snapshots"'::regclass
+         AND conname = 'net_worth_snapshots_balance_minor_range_check'`,
+    )
+    expect(def.rows[0]?.def).toContain("'-9000000000000000'::bigint")
+    expect(def.rows[0]?.def).toContain("'9000000000000000'::bigint")
+  })
+
+  test('net_worth_accounts: name/notes length checks and the enums exist', async () => {
+    const checks = await pool.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+       WHERE contype = 'c'
+         AND conrelid = '"${schemaName}"."net_worth_accounts"'::regclass`,
+    )
+    const names = checks.rows.map((row) => row.conname)
+    expect(names).toContain('net_worth_accounts_name_length_check')
+    expect(names).toContain('net_worth_accounts_notes_length_check')
+    const enums = await pool.query<{ enum_name: string }>(
+      `SELECT t.typname AS enum_name FROM pg_type t
+       JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE t.typname IN ('account_type', 'account_kind')
+         AND t.typtype = 'e' AND n.nspname = current_schema()`,
+    )
+    expect(enums.rows.map((row) => row.enum_name).sort()).toEqual([
+      'account_kind',
+      'account_type',
+    ])
+  })
+})
+
 describe('schema guard: sessionMiddleware source check (Architecture §7)', () => {
   /** function modules found under src/features/<name>/server/functions.ts. */
   const functionFiles = readdirSync('src/features', { withFileTypes: true })

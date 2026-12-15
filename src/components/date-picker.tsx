@@ -231,14 +231,15 @@ export function DatePicker({
                   : // With `captionLayout="dropdown"`, react-day-picker v10
                     // implicitly caps navigation at endOfYear(today) when no
                     // endMonth is passed — which would weld the month
-                    // chevrons shut for the rest of the current year
-                    // whenever the caller bounds the picker from below (a
-                    // goal's min=today, an end date ≥ start). Give an
-                    // explicit ten-year horizon instead; the schema's own
-                    // validation stays the real limit.
-                    min
-                    ? isoToDate(`${String(Number(min.slice(0, 4)) + 10)}-${min.slice(5, 7)}-01`)
-                    : undefined
+                    // chevrons shut for the rest of the current year. That
+                    // bites twice: bounded-from-below pickers (a goal's
+                    // min=today, an end date ≥ start) and fully unbounded
+                    // ones alike (a net-worth snapshot dated into the
+                    // future). Give an explicit ten-year horizon instead;
+                    // the schema's own validation stays the real limit.
+                    isoToDate(
+                      `${String(Number(today.slice(0, 4)) + 10)}-12-01`,
+                    )
               }
               defaultMonth={
                 value ? isoToDate(`${value.slice(0, 7)}-01`) : undefined
