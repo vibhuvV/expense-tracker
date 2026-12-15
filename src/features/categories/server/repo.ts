@@ -4,7 +4,7 @@
  * `ownedValues` (src/db/owned.ts); there is no unscoped query here. Business
  * rules live in service.ts.
  */
-import { asc, eq, sql, type ExtractTablesWithRelations } from 'drizzle-orm'
+import { asc, eq, isNull, sql, type ExtractTablesWithRelations } from 'drizzle-orm'
 import type {
   NodePgDatabase,
   NodePgQueryResultHKT,
@@ -13,7 +13,12 @@ import type { PgTransaction } from 'drizzle-orm/pg-core'
 
 import { db } from '../../../db/client'
 import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
-import { categories, entityRevisions, transactions } from '../../../db/schema'
+import {
+  budgets,
+  categories,
+  entityRevisions,
+  transactions,
+} from '../../../db/schema'
 import type * as schema from '../../../db/schema'
 
 export type CategoryRow = typeof categories.$inferSelect
@@ -119,10 +124,21 @@ export async function updateById(
 
 /**
  * Counts the rows that physically reference the category. Transactions
- * (including trash) and budgets (Phase 6 — still zero) are counted HERE;
- * recurring rules are counted cross-feature through the recurring service's
+ * (including trash) and budgets (Phase 6) are counted HERE; recurring rules
+ * are counted cross-feature through the recurring service's
  * countRulesForCategory (Architecture §3: other features through their
  * service, never their repo) and merged in the service layer.
+ *
+ * Budget counts mirror the recurring-rules semantics (AC2.4/AC2.5):
+ * - `budgets` counts EVERY row (removed rows included) — the DELETE guard:
+ *   the composite foreign key is ON DELETE RESTRICT, so even an archived
+ *   budget row physically blocks the delete, and counting everything gives
+ *   the friendly conflict with its counts first.
+ * - `activeBudgets` counts rows that still apply (archived_at IS NULL) —
+ *   the ARCHIVE guard: a removed budget no longer blocks archiving, a live
+ *   one does, exactly like an active (non-trashed) rule. A live row always
+ *   governs at least its own effective month, so no effective_from filter
+ *   is needed.
  */
 export async function countReferences(
   scope: Scope,
@@ -133,14 +149,31 @@ export async function countReferences(
   budgets: number
   activeBudgets: number
 }> {
-  const [row] = await tx
-    .select({ count: sql<number>`count(*)::integer` })
-    .from(transactions)
-    .where(ownedFilter(transactions, scope, eq(transactions.categoryId, id)))
+  const [transactionsRow, budgetsRow, activeBudgetsRow] = await Promise.all([
+    tx
+      .select({ count: sql<number>`count(*)::integer` })
+      .from(transactions)
+      .where(ownedFilter(transactions, scope, eq(transactions.categoryId, id))),
+    tx
+      .select({ count: sql<number>`count(*)::integer` })
+      .from(budgets)
+      .where(ownedFilter(budgets, scope, eq(budgets.categoryId, id))),
+    tx
+      .select({ count: sql<number>`count(*)::integer` })
+      .from(budgets)
+      .where(
+        ownedFilter(
+          budgets,
+          scope,
+          eq(budgets.categoryId, id),
+          isNull(budgets.archivedAt),
+        ),
+      ),
+  ])
   return {
-    transactions: row?.count ?? 0,
-    budgets: 0,
-    activeBudgets: 0,
+    transactions: transactionsRow[0]?.count ?? 0,
+    budgets: budgetsRow[0]?.count ?? 0,
+    activeBudgets: activeBudgetsRow[0]?.count ?? 0,
   }
 }
 
