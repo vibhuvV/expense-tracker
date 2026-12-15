@@ -3,7 +3,61 @@
 Ideas that are worth keeping but are **not** in iteration 1. Nothing here gets built without first being added to
 `docs/IMPLEMENTATION_PLAN.md` and approved. Add new ideas here instead of expanding the current phase.
 
-## Product priorities for the next iteration
+## Product direction — one ledger across accounts
+
+**Reduce typing and show how each transaction changes wealth.** Start with INR and let people add accounts gradually.
+The first useful outcome is a user importing activity for two bank accounts and a card, resolving only exceptions,
+and seeing balances that agree with statements. This proposed sequence takes priority over the earlier manual-entry experiments below.
+It requires a new plan and decisions on PRD AC10.2–4, AC11.3, recurring posting and investment spending (#8).
+Iteration 1 stays unchanged.
+
+### Build order and acceptance checks
+
+1. **Account ledger and statement import (#1, #2, #54).** Start with one supported bank CSV format and a second account for transfers.
+   Set a dated opening balance per account. If starting from today's closing balance, earlier history can inform reports but cannot change that balance again.
+   Preserve existing snapshots as checkpoints. Ask users to map historical transactions before counting them. Never silently change past totals.
+   Require balanced entries per currency. Corrections and reversals must update dependent balances and retain an audit trail.
+2. **Daily capture (#55–57).** Pilot Android alerts alongside statement imports. Test against a month of consented, locally processed or synthetic records.
+   Count missed events, false matches, duplicate postings, manual corrections per 100 transactions and time to reconcile.
+   Gate unattended posting on demonstrated reliability. Keep quick-add for cash and share or paste for individual alerts.
+3. **Loans (#58).** Verify a lender schedule, a rate reset and a part-payment against known fixtures.
+   The scheduled EMI, debit alert and bank row must settle one installment. A missed payment stays due.
+4. **Investments (#59–60).** Import the same holdings report twice and then a later report after a sale.
+   Units must agree with the latest confirmed statement. Price changes affect wealth without creating cash income.
+5. **Decision tools (#48, #61–62).** Show cash available, savings, debt and valuation changes separately.
+   Validate explanations against ledger entries before considering conversational access.
+
+### What one event changes
+
+| Confirmed event | Account effects | Reporting |
+| --- | --- | --- |
+| Salary received | Bank increases | Income once |
+| Transfer to another owned account or cash withdrawal | One asset falls, another rises | No income or spending. Separate any fee. |
+| Card purchase then card payment | Purchase increases debt. Payment reduces bank and debt. | Expense at purchase only |
+| ₹20,000 EMI with ₹6,000 interest | Bank falls ₹20,000 and principal owed falls ₹14,000 | Cash outflow ₹20,000. Interest expense ₹6,000 assuming no prior accrual. |
+| SIP purchase | Cash becomes investment units, possibly via a pending settlement | Contribution, separate from consumption. Match the bank debit to the allotment. |
+| Money earmarked for a goal | Reserve reduces available cash. Only an actual transfer moves funds. | No new asset or expense |
+
+### How daily capture earns trust
+
+Treat each incoming record as evidence. Prefer stable source IDs and use account, direction, amount, reference and date to suggest matches.
+Two identical purchases can be real. Never merge on amount and date alone. Link pending, posted, failed and reversed events.
+Match both sides of transfers and existing manual or recurring entries. Reimporting must be idempotent.
+Undoing a batch must preserve independently confirmed entries. Show a per-account last sync, last reconciled date and unexplained difference.
+A missing alert is unknown activity. Never force a balance to match with a fabricated expense.
+
+- **Android.** A short-lived, single-use QR opens a [verified app link](https://developer.android.com/training/app-links/troubleshoot).
+  Confirm both devices and allow revocation. The QR grants no inbox access. [Google Play](https://support.google.com/googleplay/android-developer/answer/10208820)
+  lists SMS money management as a possible exception requiring declaration and review. Request explicit consent for selected sources and history range.
+  Parse on-device, exclude OTPs and unrelated messages, and send only necessary structured fields. Never log message contents.
+- **iPhone and web.** Offer statement upload and deliberate sharing of selected text. [Apple's filtering extension](https://developer.apple.com/documentation/identitylookup/sms-and-mms-message-filtering)
+  covers unknown senders and cannot serve as a historical inbox reader. Treat email as optional partial coverage.
+- **India Account Aggregator.** Investigate eligibility with a regulated Financial Information User under the
+  [AA framework](https://sahamati.org.in/wp-content/uploads/2024/02/Sahamati_-AA-Community-Code-of-Conduct_v1.2.pdf).
+  Confirm permitted purpose, consent, revocation, retention, institution coverage and [fetch frequency](https://sahamati.org.in/wp-content/uploads/2026/04/FairUseExplained_PFM_WM_Templates_webinar_presentation.pdf)
+  before promising daily refresh. Never request banking credentials.
+
+## Earlier product experiments
 
 **Start with people who track spending manually on a phone and want to avoid surprises before payday.**
 This is a proposed audience to test. The [PRD](PRD.md#3-users) currently describes one owner.
@@ -80,3 +134,12 @@ Try annual budgets (#10) when irregular expenses cause surprises. Defer dashboar
 | 51 | Trace concurrent queries on a single PostgreSQL client | The test run raised a pg deprecation warning. Locate the call sites with a warning trace and verify transaction behavior before upgrading. | Before pg 9 |
 | 52 | Investigate aborted requests in production preview | A passing browser journey logged an unexpected aborted request. Reproduce during navigation and distinguish client cancellations from actual failed saves before changing error reporting. | Reproduce with the visual journey |
 | 53 | Benchmark dashboard loading with realistic history | Check the PRD target of under one second with about 5,000 synthetic transactions. Record cold and warm timings and isolate slow queries before optimizing. | Phase 9 performance work |
+| 54 | Reconcile each account and review exceptions | Match evidence across sources, flag missing activity and show differences against confirmed closing balances. | #1, #2, #5 |
+| 55 | Android companion paired by QR | Test opt-in local SMS extraction for historical and new bank alerts, device removal and permission denial. | #54, platform approval and privacy review |
+| 56 | Selected alert import | Share or paste a single bank message for preview and correction without connecting an inbox. | #54 |
+| 57 | Consent-based bank refresh in India | Validate feasibility of Account Aggregator access and supported accounts with an eligible partner. | #54, regulatory and commercial review |
+| 58 | Loan ledger and EMI schedule | Start with outstanding principal, annual rate, remaining term, next due date and lender EMI. Model monthly reducing balance with zero-rate handling, paise rounding and final installment adjustment. Show principal, interest, fees, payoff date and total remaining interest. Recalculate on rate changes and prepayments. Keep lender-confirmed splits separate from projections. | #1, #5, #54 |
+| 59 | Holdings by broker, folio and instrument | Manual entry or broker file and [consolidated account statement](https://investor.sebi.gov.in/consolidated_account_statement.html) import. Preserve fractional units and cost when known. Snapshots verify positions without inventing trades. | #1, #54 |
+| 60 | Dated stock and mutual fund valuations | Separate holdings refresh from price refresh. Start with manual or statement prices. Show stale or missing values explicitly. Assess [AMFI NAV reports](https://www.amfiindia.com/net-asset-value/nav-download) and licensed stock feeds before automated use or redistribution. | #59, data rights review |
+| 61 | Extend the simulator with loan and savings comparisons | Compare prepayment, higher EMI, rate changes and goal dates without posting simulated transactions. Surface assumptions and estimated cash impact. | #48, #58 |
+| 62 | Optional read-only financial assistant | Answer spending and wealth questions with linked records, date ranges and coverage gaps. Use deterministic calculations, explicit opt-in and minimal data access. No autonomous transactions. | Reliable ledger, privacy review and answer-quality tests |
