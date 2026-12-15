@@ -221,7 +221,7 @@ test('create sends the raw amount string, previews it, and lists recent categori
   const amount = dialog.getByRole('textbox', { name: 'Amount' })
   await expect.element(amount).toHaveFocus()
   await amount.fill('1,250.50')
-  await expect.element(dialog.getByText('₹1,250.50')).toBeVisible()
+  await expect.element(dialog.getByText('Records as ₹1,250.50')).toBeVisible()
 
   const select = dialog
     .getByRole('combobox', { name: 'Category' })
@@ -390,4 +390,55 @@ test('a submit click validates in place and an empty draft never saves', async (
   await dialog.getByRole('button', { name: 'Add transaction' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
   expect(onCreate).toHaveBeenCalledTimes(1)
+})
+
+test('repeat recent creates a fresh draft for today and waits for confirmation', async () => {
+  const { onCreate, onUpdate } = renderDialog({
+    today: '2026-12-13',
+    recentTransactions: [
+      { ...savedTransaction, id: 'auto', amountMinor: 999, isRecurring: true },
+      savedTransaction,
+    ],
+  })
+  await page.getByRole('button', { name: 'Open' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add transaction' })
+  const repeat = dialog.getByRole('button', { name: /Groceries/ })
+  await repeat.click()
+  const amount = dialog.getByRole('textbox', { name: 'Amount' })
+  await expect.element(amount).toHaveValue('1250.50')
+  expect(onCreate).not.toHaveBeenCalled()
+  await amount.fill('89')
+  await expect.element(repeat).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Add transaction' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(onCreate).toHaveBeenCalledWith({
+    kind: 'expense',
+    amount: '89',
+    date: '2026-12-13',
+    categoryId: GROCERIES,
+    tags: ['groceries'],
+    notes: 'Weekly shop',
+  })
+  expect(onUpdate).not.toHaveBeenCalled()
+})
+
+test('switching to income on an empty draft allows repeating income', async () => {
+  renderDialog({
+    today: '2026-12-13',
+    recentTransactions: [
+      {
+        ...savedTransaction,
+        kind: 'income',
+        categoryId: SALARY,
+        category: snapshot(SALARY),
+      },
+    ],
+  })
+  await page.getByRole('button', { name: 'Open' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add transaction' })
+  await dialog.getByRole('radio', { name: 'income' }).click()
+  await dialog.getByRole('button', { name: /Salary/ }).click()
+  await expect
+    .element(dialog.getByRole('combobox', { name: 'Category' }))
+    .toHaveValue(SALARY)
 })

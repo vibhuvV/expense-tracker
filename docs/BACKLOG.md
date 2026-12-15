@@ -3,11 +3,17 @@
 Ideas that are worth keeping but are **not** in iteration 1. Nothing here gets built without first being added to
 `docs/IMPLEMENTATION_PLAN.md` and approved. Add new ideas here instead of expanding the current phase.
 
-## Product direction — one ledger across accounts
+## Current MVP trial
+
+Try **Repeat recent** (#46) during everyday use. In Add transaction, choose a recent manual entry, adjust the amount and save.
+After a week, check whether these shortcuts cover frequent purchases and what still takes too much typing.
+Keep the larger ledger proposal parked until daily use reveals a need for it.
+
+## Future product direction — one ledger across accounts
 
 **Reduce typing and show how each transaction changes wealth.** Start with INR and let people add accounts gradually.
 The first useful outcome is a user importing activity for two bank accounts and a card, resolving only exceptions,
-and seeing balances that agree with statements. This proposed sequence takes priority over the earlier manual-entry experiments below.
+and seeing balances that agree with statements. This sequence is for consideration after the MVP trial.
 It requires a new plan and decisions on PRD AC10.2–4, AC11.3, recurring posting and investment spending (#8).
 Iteration 1 stays unchanged.
 
@@ -126,7 +132,7 @@ Try annual budgets (#10) when irregular expenses cause surprises. Defer dashboar
 | 43 | `assertBalance`'s >9e15 branch in the net-worth service is unreachable via the public path — parseAmount caps input at 13 rupee digits (9,999,999,999,999.99). Kept as defence-in-depth; revisit only if the wire contract ever widens | Pinned as contract by the Phase 7 edge suite | — |
 | 44 | Net-worth snapshots list shows future-dated rows (the series/current reads clamp at today, the audit list deliberately does not). Hide or badge future rows if that reads oddly in the UI | Design choice recorded in Phase 7 | when wanted |
 | 45 | Guided first use with contextual empty states | Let people skip setup, add a real purchase, see its effect and optionally add their next bill. Avoid requiring a complete budget or account history. | Existing quick-add and recurring forms |
-| 46 | Faster repeat entry and clearer transaction rows | Show category icons with text, align amounts and distinguish generated entries. Let users reuse a recent purchase with today's date, review the amount and explicitly save a new entry. | Existing transaction form and day groups |
+| 46 | Repeat recent (MVP trial) and clearer transaction rows | Show category icons with text, align amounts and distinguish generated entries. Let users reuse a recent purchase with today's date, review the amount and explicitly save a new entry. | Existing transaction form and day groups |
 | 47 | Weekly review with direct actions | Show the last seven days of recorded spending, affected monthly budgets and bills due in the next seven days. Let users inspect generated entries, correct mistakes and add missing purchases. Distinguish missing records from confirmed zero spending. | Existing calendar, filters and budgets. Skipping a generated occurrence depends on #5. |
 | 48 | Cash available until a chosen date | Start from confirmed spendable cash today. Deduct unpaid commitments before the next income and a user-chosen reserve. Show the calculation, shortfall and balance timestamp. Exclude expected income, avoid double-counting paid bills and require confirmation of uncertain items. | Prototype with manual confirmation. Automatic balances depend on #1. |
 | 49 | Consistent controls and feedback across pages | Extend the dashboard styling to forms, lists, dialogs and empty states. Check keyboard focus, contrast, narrow screens and long amounts in both themes. | Coordinate with the Phase 9 accessibility audit (9.4) |

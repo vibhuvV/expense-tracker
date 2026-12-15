@@ -252,6 +252,21 @@ export const TransactionDialog = forwardRef<
       categoryList.find((category) => category.id === categoryId),
     )
     .filter((category): category is CategoryDto => category !== undefined)
+  // One shortcut per active category. Scheduled payments already post themselves.
+  const shortcuts = recentCategories
+    .flatMap((category) => {
+      const source = recentTransactions?.find(
+        (item) =>
+          item.categoryId === category.id &&
+          item.kind === kind &&
+          !item.isRecurring &&
+          !item.deletedAt &&
+          item.currency === 'INR' &&
+          item.date <= today,
+      )
+      return source ? [{ category, source }] : []
+    })
+    .slice(0, 3)
   const otherCategories = categoryList.filter(
     (category) => !recentIds.includes(category.id),
   )
@@ -382,7 +397,9 @@ export const TransactionDialog = forwardRef<
                           // Category IDs belong to one kind; a kind switch
                           // must not keep a foreign selection.
                           clearField('categoryId')
-                          form.setFieldValue('categoryId', '')
+                          if (form.getFieldValue('categoryId')) {
+                            form.setFieldValue('categoryId', '')
+                          }
                           setKind(option)
                         }}
                       />
@@ -396,6 +413,52 @@ export const TransactionDialog = forwardRef<
                   </p>
                 )}
               </fieldset>
+
+              {!editing && shortcuts.length > 0 && (
+                <form.Subscribe selector={(state) => state.isDirty}>
+                  {(dirty) => (
+                    <fieldset
+                      disabled={dirty || !!tagDraft}
+                      className="min-w-0 space-y-1"
+                    >
+                      <legend className="text-xs font-medium text-base-content/75">
+                        Repeat recent
+                      </legend>
+                      <div className="flex gap-2 overflow-x-auto py-1">
+                        {shortcuts.map(({ category, source }) => (
+                          <button
+                            key={category.id}
+                            type="button"
+                            className="btn btn-sm h-auto min-h-10 shrink-0 flex-col items-start gap-0.5 bg-base-200 py-1"
+                            onClick={() => {
+                              const draft = formValuesFor(source, today)
+                              form.setFieldValue('amount', draft.amount)
+                              form.setFieldValue('categoryId', draft.categoryId)
+                              form.setFieldValue('tags', [...draft.tags])
+                              form.setFieldValue('notes', draft.notes)
+                              setFields({})
+                              setMessage(undefined)
+                              requestAnimationFrame(() =>
+                                amountRef.current?.select(),
+                              )
+                            }}
+                          >
+                            <span className="max-w-28 truncate text-xs">
+                              {category.name}
+                            </span>
+                            <Money
+                              value={formatMoney(
+                                source.amountMinor,
+                                source.currency,
+                              )}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
+                  )}
+                </form.Subscribe>
+              )}
 
               <form.Field
                 name="amount"
