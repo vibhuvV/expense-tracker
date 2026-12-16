@@ -1,0 +1,14 @@
+# ChatGPT remote MCP research
+
+Verified against official documentation on 2026-12-16.
+
+## ChatGPT access
+
+- OpenAI lists Business and Enterprise/Edu on ChatGPT web for custom remote MCP connections with full read and write support. Business owners and admins create and publish connections. Enterprise/Edu owners and admins can grant selected members creation access through RBAC, while publishing stays with owners and admins. Confirm the target workspace’s plan and permission before relying on this integration. OpenAI's eligibility page does not list personal plans for full write access. [OpenAI Help Center](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+- Add a custom MCP server under Plugins. ChatGPT supports Streamable HTTP and SSE, OAuth, and write tools. Write actions require confirmation by default. ChatGPT uses `readOnlyHint` to identify reads and treats tools without it as writes. [OpenAI custom MCP server guide](https://developers.openai.com/api/docs/guides/custom-mcp-server)
+
+## OAuth compatibility
+
+- ChatGPT requires protected-resource and authorization-server discovery, authorization code with PKCE S256, and resource-bound bearer tokens. OpenAI supports predefined credentials, Dynamic Client Registration (DCR), and Client ID Metadata Documents (CIMD). ChatGPT supports CIMD token exchange using public-client PKCE (`none`) or signed assertions (`private_key_jwt`). Its connection page shows the exact metadata document and callback URI. [OpenAI authentication guide](https://developers.openai.com/plugins/build/auth)
+- Better Auth documents `@better-auth/mcp` as its OAuth provider for MCP and shows the same 1.7.30 release as this repo’s core dependency. The plugin provides discovery, resource binding and protected-resource challenges. It requires the JWT plugin, database schema changes, and configured login and consent pages. For CIMD use `@better-auth/cimd` with the documented Node metadata transport. DCR requires explicit configuration. [Better Auth MCP](https://better-auth.com/docs/plugins/mcp) · [Better Auth clients](https://better-auth.com/docs/plugins/oauth-provider/clients)
+- The documented capabilities align. An end-to-end test with the deployed HTTPS endpoint and an eligible ChatGPT workspace still needs to verify discovery, registration or static client setup, login and consent, token issuance and refresh, and a confirmed write. Validate the access token’s issuer, audience, expiration and required scope before resolving the user from its subject. ChatGPT tool-level OAuth linking also needs tool `securitySchemes` and a runtime `mcp/www_authenticate` challenge. [OpenAI authentication guide](https://developers.openai.com/plugins/build/auth) · [Better Auth MCP](https://better-auth.com/docs/plugins/mcp)
