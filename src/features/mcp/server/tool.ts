@@ -1,7 +1,8 @@
 /**
- * The MCP tool surface (docs/MCP_IMPLEMENTATION_PLAN.md step 1) — tool
+ * The MCP tool surface (docs/MCP_IMPLEMENTATION_PLAN.md steps 1–3) — tool
  * registration and input-shape glue. The /mcp route stays thin: it wires
- * auth (requireMcpAuth) and hands requests to the handler built here.
+ * auth (requireMcpAuth), the grant/rate-limit gates and the per-tool scope
+ * check, then hands the request to the handler built here.
  *
  * This module is SERVER-ONLY: the route imports it dynamically (like the
  * cron route), so nothing here can leak into a client graph. Within the
@@ -19,13 +20,28 @@ import {
   type McpHttpHandler,
 } from '@modelcontextprotocol/server'
 
-import { NotImplementedError, AppError } from '../../../lib/errors'
+import { AppError } from '../../../lib/errors'
 import { logger } from '../../../lib/logger'
-import { DEFAULT_TIME_ZONE } from '../../../lib/dates'
-import { DEFAULT_DATE_FORMAT } from '../../auth/contracts'
-import { addTransactionInput } from '../schema'
+import {
+  addTransactionInput,
+  dashboardSummaryInput,
+  getTransactionsInput,
+} from '../schema'
 
 const SERVER_INFO = { name: 'expense-tracker', version: '1.0.0' } as const
+
+/**
+ * The scope each tool needs (plan step 3, amended). The ROUTE enforces this
+ * against the verified token's scope claim and raises the RFC 6750
+ * step-up challenge; the handlers below re-check defensively so a wiring
+ * regression can never expose account data. A token holding BOTH scopes can
+ * call everything; a read-only token never writes and vice versa.
+ */
+export const TOOL_REQUIRED_SCOPES = {
+  add_transaction: ['transactions:create'],
+  get_transactions: ['transactions:read'],
+  get_dashboard_summary: ['transactions:read'],
+} as const satisfies Record<string, readonly string[]>
 
 /** A tool result that reports an error to the model (SDK v2 semantics). */
 function toolError(message: string) {
@@ -35,7 +51,50 @@ function toolError(message: string) {
   }
 }
 
-/** One fresh server instance per request, with the single tool registered. */
+/** The verified subject stamped by the route (never present in tool input). */
+function subjectOf(ctx: unknown): string | undefined {
+  const authInfo = (
+    ctx as { http?: { authInfo?: { extra?: { sub?: unknown } } } }
+  ).http?.authInfo
+  const sub = authInfo?.extra?.sub
+  return typeof sub === 'string' && sub !== '' ? sub : undefined
+}
+
+/** The verified scopes stamped by the route (empty when absent). */
+function scopesOf(ctx: unknown): string[] {
+  const scopes = (ctx as { http?: { authInfo?: { scopes?: unknown } } }).http
+    ?.authInfo?.scopes
+  return Array.isArray(scopes)
+    ? scopes.filter((s): s is string => typeof s === 'string')
+    : []
+}
+
+/**
+ * Defensive per-tool scope check behind the route's challenge gate: a
+ * handler whose token lacks the tool's scope answers a tool error (never
+ * account data, never a write). The route turns the same situation into a
+ * 403 step-up challenge before dispatch.
+ */
+function handlerHasScope(
+  ctx: unknown,
+  tool: keyof typeof TOOL_REQUIRED_SCOPES,
+): boolean {
+  const granted = new Set(scopesOf(ctx))
+  return TOOL_REQUIRED_SCOPES[tool].every((scope) => granted.has(scope))
+}
+
+/** One shared error mapper: AppError messages are user-readable by contract;
+ * anything else stays generic so internals never reach the model context. */
+function errorResult(error: unknown, userId: string, action: string) {
+  logger.info(`mcp ${action} rejected`, userId)
+  const message =
+    error instanceof AppError
+      ? error.message
+      : 'The request could not be completed. Nothing was written — please try again.'
+  return toolError(message)
+}
+
+/** One fresh server instance per request, with the three tools registered. */
 function buildMcpServer(): McpServer {
   const server = new McpServer(SERVER_INFO)
   server.registerTool(
@@ -47,15 +106,21 @@ function buildMcpServer(): McpServer {
         'amount is a plain INR string like "450.50". date accepts an ISO ' +
         'YYYY-MM-DD day, "today" (default) or "yesterday", resolved in the ' +
         "user's timezone. category is a name that must match one of the " +
-        "user's active categories of the given kind. Reuse requestId when " +
-        'retrying the same intended entry; use a fresh one for a new entry. ' +
-        'Ask for missing or ambiguous information instead of guessing.',
+        "user's active categories of the given kind exactly (case does not " +
+        'matter). Reuse requestId when retrying the same intended entry; ' +
+        'use a fresh one for a new entry. Ask for missing or ambiguous ' +
+        'information instead of guessing.',
       inputSchema: addTransactionInput,
       // ChatGPT reads this hint to decide whether a call writes (MCP
-      // research: tools without readOnlyHint are treated as writes).
+      // research: tools without readOnlyHint are treated as writes). The
+      // read tools below are the opposite — explicit true.
       annotations: { readOnlyHint: false },
     },
     async (args, ctx) => {
+      const userId = subjectOf(ctx)
+      if (userId === undefined || !handlerHasScope(ctx, 'add_transaction')) {
+        return toolError('This call is not authorized to save entries.')
+      }
       const { env } = await import('../../../lib/env')
       // Release gate: discovery and account linking work while writes are
       // disabled; a tool call answers with an explicit error result and
@@ -67,45 +132,123 @@ function buildMcpServer(): McpServer {
             'intended entry.',
         )
       }
-      // The verified access token's subject, stamped by the route's auth
-      // gate. Tool input can never name a user (strictObject rejects ids).
-      const userId = ctx.http?.authInfo?.extra?.sub
-      if (typeof userId !== 'string' || userId === '') {
-        // Unreachable behind requireMcpAuth; defensive so a wiring
-        // regression can never attempt an unscoped write.
-        return toolError('This call is not authorized to save entries.')
-      }
-      // One line, id + action only (logger redaction rules: no amounts,
-      // notes, tokens or emails).
       try {
         const { saveMcpTransaction } = await import('./service')
-        const receipt = await saveMcpTransaction(
-          { userId },
-          args,
-          new Date(),
-          DEFAULT_TIME_ZONE,
-          DEFAULT_DATE_FORMAT,
-        )
+        const receipt = await saveMcpTransaction({ userId }, args, new Date())
         logger.info('mcp add_transaction saved', userId)
         return {
           content: [
             {
               type: 'text',
-              text: `Saved ${receipt.kind} ${receipt.amountDisplay} in ${receipt.category} on ${receipt.dateDisplay} (id ${receipt.savedId}).`,
+              text: `Saved ${receipt.kind} ${receipt.amountDisplay} in ${receipt.category} on ${receipt.dateDisplay} (id ${receipt.savedId}).${receipt.duplicated ? ' This was a retry — the original entry stands, nothing new was written.' : ''}`,
             },
           ],
           structuredContent: { ...receipt },
         }
       } catch (error) {
-        logger.info('mcp add_transaction rejected', userId)
-        // AppError messages are user-readable by contract; the not-yet-
-        // wired stub answers with its own explicit message. Anything else
-        // stays generic so internals never reach the model's context.
-        const message =
-          error instanceof AppError || error instanceof NotImplementedError
-            ? error.message
-            : 'The entry could not be saved. Nothing was written — please try again.'
-        return toolError(message)
+        return errorResult(error, userId, 'add_transaction')
+      }
+    },
+  )
+  server.registerTool(
+    'get_transactions',
+    {
+      title: 'Read transactions',
+      description:
+        'Read saved transactions for the linked account with optional ' +
+        'filters: kind ("expense" or "income"), from/to (inclusive ISO ' +
+        'YYYY-MM-DD days), category (exact name of an ACTIVE category — ' +
+        'case does not matter; if the kind is omitted and two active ' +
+        'categories share the name, disambiguate with kind), q (case- ' +
+        'insensitive text across notes, category and tags, at most 100 ' +
+        'characters), amountMin/amountMax (plain INR strings, inclusive). ' +
+        'limit defaults to 10 and caps at 25. Page with cursor: pass the ' +
+        "previous result's nextCursor back verbatim.",
+      inputSchema: getTransactionsInput,
+      annotations: { readOnlyHint: true },
+    },
+    async (args, ctx) => {
+      const userId = subjectOf(ctx)
+      if (userId === undefined || !handlerHasScope(ctx, 'get_transactions')) {
+        return toolError('This call is not authorized to read transactions.')
+      }
+      try {
+        const { getMcpTransactions } = await import('./service')
+        const page = await getMcpTransactions({ userId }, args)
+        logger.info('mcp get_transactions read', userId)
+        const lines = page.items.map(
+          (entry) =>
+            `${entry.dateDisplay} (${entry.date}) ${entry.kind} ${entry.amountDisplay}${entry.category ? ` in ${entry.category}` : ''}${entry.tags.length > 0 ? ` tags: ${entry.tags.join(', ')}` : ''}${entry.notes ? ` notes: ${entry.notes}` : ''} (id ${entry.id})`,
+        )
+        const text =
+          page.items.length === 0
+            ? 'No transactions match these filters.'
+            : `${lines.join('\n')}${page.nextCursor ? `\nMore pages available — pass cursor "${page.nextCursor}" to continue.` : '\nEnd of results.'}`
+        return {
+          content: [{ type: 'text', text }],
+          structuredContent: { ...page },
+        }
+      } catch (error) {
+        return errorResult(error, userId, 'get_transactions')
+      }
+    },
+  )
+  server.registerTool(
+    'get_dashboard_summary',
+    {
+      title: 'Read the dashboard summary',
+      description:
+        'Read the dashboard aggregates the linked account sees for one ' +
+        'month: last-seven-days spending, month income/expenses/net, budget ' +
+        'statuses, savings-goal progress and the financial health score. ' +
+        'month is optional (YYYY-MM) and defaults to the CURRENT month in ' +
+        "the user's timezone; the health score always covers the current " +
+        'month, exactly like the dashboard card.',
+      inputSchema: dashboardSummaryInput,
+      annotations: { readOnlyHint: true },
+    },
+    async (args, ctx) => {
+      const userId = subjectOf(ctx)
+      if (
+        userId === undefined ||
+        !handlerHasScope(ctx, 'get_dashboard_summary')
+      ) {
+        return toolError(
+          'This call is not authorized to read the dashboard summary.',
+        )
+      }
+      try {
+        const { getMcpDashboardSummary } = await import('./service')
+        const summary = await getMcpDashboardSummary(
+          { userId },
+          args,
+          new Date(),
+        )
+        logger.info('mcp get_dashboard_summary read', userId)
+        const joinRows = (
+          rows: Array<{ amountDisplay: string; currency: string }>,
+        ) =>
+          rows.length === 0
+            ? '0'
+            : rows.map((row) => row.amountDisplay).join(' + ')
+        const text = [
+          `Month ${summary.month} (today ${summary.today}, zone ${summary.timeZone})`,
+          `Spending: today ${summary.spending.today.amountDisplay}, last 7 days ${summary.spending.lastSevenDays.amountDisplay}`,
+          `Income ${joinRows(summary.income)}; expenses ${joinRows(summary.expenses)}; net ${joinRows(summary.net)}`,
+          summary.budgets.length === 0
+            ? 'Budgets: none this month.'
+            : `Budgets:\n${summary.budgets.map((b) => `- ${b.category}: ${b.spentDisplay} of ${b.budgetDisplay} (${b.status}), ${b.remainingDisplay} left`).join('\n')}`,
+          summary.goals.length === 0
+            ? 'Goals: none yet.'
+            : `Goals:\n${summary.goals.map((g) => `- ${g.name}: ${g.savedDisplay} of ${g.targetDisplay} (${Math.round(g.progressPercent * 100)}%, ${g.status})`).join('\n')}`,
+          `Health score ${summary.healthScore.total}/100: ${summary.healthScore.components.map((c) => `${c.label} ${c.status}`).join(', ')}`,
+        ].join('\n')
+        return {
+          content: [{ type: 'text', text }],
+          structuredContent: { ...summary },
+        }
+      } catch (error) {
+        return errorResult(error, userId, 'get_dashboard_summary')
       }
     },
   )
@@ -114,7 +257,8 @@ function buildMcpServer(): McpServer {
 
 /**
  * The web-standard fetch handler for POST /mcp. Built per request by the
- * route (the route owns the auth gate and the dynamic server-only imports).
+ * route (the route owns the auth gate, the grant/rate gates and the
+ * per-tool scope challenges; dynamic server-only imports stay here).
  */
 export function createMcpFetchHandler(): McpHttpHandler {
   return createMcpHandler(() => buildMcpServer(), {

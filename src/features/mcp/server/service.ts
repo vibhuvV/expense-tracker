@@ -1,45 +1,384 @@
 /**
- * MCP transaction saving (docs/MCP_IMPLEMENTATION_PLAN.md step 3) — the
- * write path behind the `add_transaction` tool.
+ * MCP service (docs/MCP_IMPLEMENTATION_PLAN.md steps 2–3): the business
+ * rules behind the three tools. Framework-free (ADR-0013) — the tool glue
+ * (server/tool.ts) is the only caller. Cross-feature reads and writes go
+ * through the services (categories list, transactions create/list/spending),
+ * never their repositories (Architecture §3).
  *
- * BE-1 pins ONLY the signature; the body is BE-2's slice (category
- * resolution, idempotent replay table, createTransaction reuse, receipt
- * formatting). The stub is reachable only when MCP_WRITES_ENABLED=true —
- * with writes off the tool never reaches it — and answers with the app's
- * explicit 501 error so a premature enable cannot half-write anything.
- *
- * Layering: this service (business rules) → the transactions service and
- * the MCP request repo — never the database directly.
+ * The write path is exactly-once per requestId: the (userId, requestId) key
+ * is claimed inside the SAME transaction that writes the entry and its
+ * revision; the sha-256 of the canonical VALIDATED arguments pins what was
+ * asked, so a retry returns the ORIGINAL receipt (duplicated: true), reuse
+ * with different arguments is a CONFLICT, and any failure rolls the claim
+ * back — leaving the key free for a corrected retry. Replays are checked
+ * BEFORE relative dates or category names are resolved, so a cross-midnight
+ * retry returns the original receipt unchanged.
  */
 import type { Scope } from '../../../db/owned'
-import { NotImplementedError } from '../../../lib/errors'
-import type { McpReceipt } from '../schema'
+import {
+  addDays,
+  isIsoDate,
+  todayIn,
+  DEFAULT_TIME_ZONE,
+} from '../../../lib/dates'
+import { AppError } from '../../../lib/errors'
+import { formatMoney, parseAmount } from '../../../lib/money'
+import { formatDay } from '../../../components/format'
+import {
+  DATE_FORMATS,
+  DEFAULT_DATE_FORMAT,
+  type DateFormat,
+} from '../../auth/contracts'
+import { listCategories } from '../../categories/server/service'
+import type { CategoryDto } from '../../categories/schema'
+import {
+  createTransactionCore,
+  getSpendingSummary,
+  listTransactions,
+} from '../../transactions/server/service'
+import { dashboardMonth } from '../../insights/server/queries'
+import { budgetProgressForMonth } from '../../budgets/server/service'
+import { listGoals } from '../../goals/server/service'
+import { healthScore } from '../../health-score/server/queries'
+import {
+  addTransactionInput,
+  dashboardSummaryInput,
+  dashboardSummaryDto,
+  getTransactionsInput,
+  mcpReceiptDto,
+  type DashboardSummary,
+  type McpReceipt,
+  type McpTransactionEntry,
+  type McpTransactionsPage,
+} from '../schema'
+import { argsDigest } from './digest'
+import * as repo from './repo'
+import type { McpClaimRow } from './repo'
+import { parseMcpInput } from './validation'
+
+/* --------------------------------------------------------------------- *
+ * Shared plumbing
+ * --------------------------------------------------------------------- */
+
+/** The user's display preferences, with the column defaults as the fallback. */
+interface UserPrefs {
+  timeZone: string
+  dateFormat: DateFormat
+}
+
+async function loadPrefs(scope: Scope): Promise<UserPrefs> {
+  const row = await repo.findUserDisplayPrefs(scope)
+  const dateFormat = DATE_FORMATS.find((format) => format === row?.dateFormat)
+  return {
+    timeZone: row?.timeZone ?? DEFAULT_TIME_ZONE,
+    dateFormat: dateFormat ?? DEFAULT_DATE_FORMAT,
+  }
+}
+
+/**
+ * The active-exact category matching rule (plan step 3): trimmed,
+ * case-insensitive match among the caller's ACTIVE categories of the given
+ * kind (kind absent = all kinds, for the read tools). Zero matches asks for
+ * an exact active category; several matches are ambiguous and ask too (the
+ * write path can never hit that — same-kind names are unique per user — but
+ * the read filter with kind omitted can, e.g. an expense AND an income
+ * category both named Coffee).
+ */
+async function matchActiveCategory(
+  scope: Scope,
+  name: string,
+  kind: 'expense' | 'income' | undefined,
+): Promise<CategoryDto> {
+  const rows = await listCategories(scope, { kind, includeArchived: false })
+  const needle = name.toLowerCase()
+  const matches = rows.filter((row) => row.name.toLowerCase() === needle)
+  if (matches.length === 0) {
+    throw new AppError(
+      'VALIDATION',
+      kind === undefined
+        ? `No active category named “${name}”. Use the exact name of one of your active categories.`
+        : `No active ${kind} category named “${name}”. Use the exact name of one of your active ${kind} categories.`,
+      { fieldErrors: { category: 'No matching active category.' } },
+    )
+  }
+  if (matches.length > 1) {
+    throw new AppError(
+      'VALIDATION',
+      `“${name}” matches ${matches.length} active categories (expense and income). Say which kind, or use a unique category name.`,
+      { fieldErrors: { category: 'Ambiguous category name.' } },
+    )
+  }
+  return matches[0] as CategoryDto
+}
+
+/** 'today' / 'yesterday' resolve in the user's zone; ISO days pass through. */
+function resolveDay(word: string, timeZone: string, now: Date): string {
+  if (word === 'today') return todayIn(timeZone, now)
+  if (word === 'yesterday') return addDays(todayIn(timeZone, now), -1)
+  if (!isIsoDate(word)) {
+    throw new AppError('VALIDATION', 'Use a real date in YYYY-MM-DD format.')
+  }
+  return word
+}
+
+/** The committed receipt of an earlier call — flagged as a replay. */
+function replayOf(claim: McpClaimRow, digest: string): McpReceipt {
+  if (claim.argsDigest !== digest) {
+    throw new AppError(
+      'CONFLICT',
+      'This request ID was already used with different arguments. Send a fresh request ID for a new entry.',
+    )
+  }
+  const parsed = mcpReceiptDto.safeParse(claim.result)
+  if (!parsed.success) {
+    // Unreachable: a claim is only committed together with its receipt.
+    throw new AppError(
+      'CONFLICT',
+      'The original result for this request ID is unavailable. Send a fresh request ID.',
+    )
+  }
+  return { ...parsed.data, duplicated: true }
+}
+
+/* --------------------------------------------------------------------- *
+ * add_transaction — write, idempotent
+ * --------------------------------------------------------------------- */
 
 /**
  * Resolves the entry and saves it exactly once per `requestId`.
  *
  * @param scope - The caller's scope, built server-side from the verified
  *   access token's subject — never from tool input.
- * @param input - The already Zod-validated tool arguments
- *   (AddTransactionInput); `amount` arrives as the raw string and is parsed
- *   once, downstream, by the transactions feature.
- * @param now - Injected clock (tests time-travel).
- * @param timeZone - The linked user's IANA zone, for relative dates.
- * @param dateFormat - The linked user's display format, for the receipt.
+ * @param input - The tool arguments (AddTransactionInput); re-validated
+ *   here (strictObject). `amount` stays the raw string and is parsed once,
+ *   downstream, by the transactions feature (ADR-0005).
+ * @param now - Injected clock (tests time-travel; relative days follow it).
  */
 export async function saveMcpTransaction(
   scope: Scope,
   input: unknown,
   now: Date,
-  timeZone: string,
-  dateFormat: string,
 ): Promise<McpReceipt> {
-  void scope
-  void input
-  void now
-  void timeZone
-  void dateFormat
-  throw new NotImplementedError(
-    'Saving from ChatGPT is not enabled yet. Your entry was not saved.',
-  )
+  // (a) Strict validation — the wire schema is the boundary; the digest is
+  // taken over the canonical VALIDATED arguments, never the raw payload.
+  const args = parseMcpInput(addTransactionInput, input)
+  const digest = argsDigest(args)
+
+  // (b) Replay check BEFORE resolving relative dates or categories: a retry
+  // must return the ORIGINAL receipt even across midnight, and a changed
+  // payload must conflict without touching any account data.
+  const existing = await repo.findClaim(scope, args.requestId)
+  if (existing) return replayOf(existing, digest)
+
+  // (c) ONE transaction: claim → resolve → write (shared core) → store.
+  return repo.inMcpTransaction(scope, async (tx) => {
+    const claimed = await repo.insertClaim(
+      scope,
+      { requestId: args.requestId, argsDigest: digest },
+      tx,
+    )
+    if (!claimed) {
+      // Another call won the key. It has committed (the unique index released
+      // us), so its claim AND receipt are visible here in read committed.
+      const committed = await repo.findClaim(scope, args.requestId, tx)
+      if (!committed) {
+        // Unreachable behind the advisory lock; refusing keeps a race from
+        // ever double-writing.
+        throw new AppError(
+          'CONFLICT',
+          'Another request with this ID is still in progress. Retry the same request ID shortly.',
+        )
+      }
+      return replayOf(committed, digest)
+    }
+
+    const prefs = await loadPrefs(scope)
+    const day = resolveDay(args.date, prefs.timeZone, now)
+    const category = await matchActiveCategory(scope, args.category, args.kind)
+    const dto = await createTransactionCore(
+      scope,
+      {
+        kind: args.kind,
+        // One authoritative parse of the raw string (ADR-0005): the shared
+        // write core takes integer paise. The wire schema already
+        // shape-checked the string; parseAmount owns the range/zero rules
+        // and any rejection throws here — rolling the claim back.
+        amountMinor: parseAmount(args.amount),
+        currency: 'INR',
+        date: day,
+        categoryId: category.id,
+        notes: args.notes ?? null,
+        tags: args.tags ?? [],
+        category: {
+          id: category.id,
+          name: category.name,
+          color: category.color,
+          icon: category.icon,
+        },
+      },
+      now,
+      tx,
+    )
+    const receipt: McpReceipt = {
+      savedId: dto.id,
+      kind: dto.kind,
+      amountMinor: dto.amountMinor,
+      amountDisplay: formatMoney(dto.amountMinor, dto.currency),
+      currency: 'INR',
+      categoryId: dto.categoryId,
+      category: category.name,
+      date: dto.date,
+      dateDisplay: formatDay(dto.date, prefs.dateFormat),
+      duplicated: false,
+    }
+    await repo.storeClaimResult(scope, args.requestId, receipt, tx)
+    return receipt
+  })
+}
+
+/* --------------------------------------------------------------------- *
+ * get_transactions — read
+ * --------------------------------------------------------------------- */
+
+/**
+ * The receipt-style list: resolves an optional category NAME with the same
+ * active-exact rule, then runs the TRANSACTIONS LIST service — filters,
+ * parsing and cursor semantics are the Transactions page's own, so reads
+ * can never drift from it (plan step 3, amended). Reads are safe to repeat;
+ * no idempotency layer.
+ */
+export async function getMcpTransactions(
+  scope: Scope,
+  input: unknown,
+): Promise<McpTransactionsPage> {
+  const args = parseMcpInput(getTransactionsInput, input)
+  const prefs = await loadPrefs(scope)
+  const category =
+    args.category !== undefined
+      ? await matchActiveCategory(scope, args.category, args.kind)
+      : undefined
+
+  const page = await listTransactions(scope, {
+    kind: args.kind,
+    from: args.from,
+    to: args.to,
+    categoryId: category?.id,
+    q: args.q,
+    amountMin: args.amountMin,
+    amountMax: args.amountMax,
+    cursor: args.cursor,
+    pageSize: args.limit,
+  })
+
+  const items: McpTransactionEntry[] = page.items.map((dto) => ({
+    id: dto.id,
+    date: dto.date,
+    dateDisplay: formatDay(dto.date, prefs.dateFormat),
+    kind: dto.kind,
+    amountMinor: dto.amountMinor,
+    amountDisplay: formatMoney(dto.amountMinor, dto.currency),
+    currency: dto.currency,
+    category: dto.category?.name ?? null,
+    tags: dto.tags,
+    notes: dto.notes,
+  }))
+  return { items, nextCursor: page.nextCursor }
+}
+
+/* --------------------------------------------------------------------- *
+ * get_dashboard_summary — read
+ * --------------------------------------------------------------------- */
+
+/** One per-currency total with its formatted display. */
+function moneyRow(total: { currency: string; amountMinor: number }): {
+  currency: string
+  amountMinor: number
+  amountDisplay: string
+} {
+  return {
+    currency: total.currency,
+    amountMinor: total.amountMinor,
+    amountDisplay: formatMoney(total.amountMinor, total.currency),
+  }
+}
+
+/**
+ * The dashboard's aggregates for one month (default: the current month in
+ * the user's timezone), assembled from the SAME read seams the dashboard
+ * route renders — insights KPIs/deltas model, budgets' typed progress seam,
+ * the goals list with live progress and the health score (which always
+ * scores the CURRENT month, exactly like the dashboard card). Compact and
+ * labelled: the output doubles as the dashboard's text alternative.
+ */
+export async function getMcpDashboardSummary(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<DashboardSummary> {
+  const args = parseMcpInput(dashboardSummaryInput, input)
+  const prefs = await loadPrefs(scope)
+  const today = todayIn(prefs.timeZone, now)
+  const month = args.month ?? today.slice(0, 7)
+
+  const [spending, dashboard, budgets, goals, health] = await Promise.all([
+    getSpendingSummary(scope, today),
+    dashboardMonth(scope, { month, today }),
+    budgetProgressForMonth(scope, month),
+    listGoals(scope, today),
+    healthScore(scope, { today, now }),
+  ])
+
+  const summary: DashboardSummary = {
+    month,
+    today,
+    timeZone: prefs.timeZone,
+    spending: {
+      today: moneyRow({
+        currency: spending.currency,
+        amountMinor: spending.today,
+      }),
+      lastSevenDays: moneyRow({
+        currency: spending.currency,
+        amountMinor: spending.lastSevenDays,
+      }),
+    },
+    income: dashboard.kpis.income.map(moneyRow),
+    expenses: dashboard.kpis.expenses.map(moneyRow),
+    net: dashboard.kpis.savings.map(moneyRow),
+    budgets: budgets.map((budget) => ({
+      category: budget.categoryName,
+      status: budget.status,
+      currency: budget.currency,
+      budgetMinor: budget.budgetMinor,
+      budgetDisplay: formatMoney(budget.budgetMinor, budget.currency),
+      spentMinor: budget.spentMinor,
+      spentDisplay: formatMoney(budget.spentMinor, budget.currency),
+      remainingMinor: budget.remainingMinor,
+      remainingDisplay: formatMoney(budget.remainingMinor, budget.currency),
+    })),
+    goals: goals.map((goal) => ({
+      name: goal.name,
+      status: goal.status,
+      currency: goal.currency,
+      targetMinor: goal.targetMinor,
+      targetDisplay: formatMoney(goal.targetMinor, goal.currency),
+      savedMinor: goal.savedMinor,
+      savedDisplay: formatMoney(goal.savedMinor, goal.currency),
+      progressPercent: goal.progressPercent,
+    })),
+    healthScore: {
+      total: health.total,
+      components: health.components.map((component) => ({
+        id: component.id,
+        label: component.label,
+        status: component.status,
+        points: component.points,
+        maxPoints: component.maxPoints,
+      })),
+    },
+  }
+  // The output contract is validated at the boundary (safe integers, enums)
+  // so a drift in an upstream read model surfaces as a VALIDATION, not as
+  // silent malformed tool output.
+  return parseMcpInput(dashboardSummaryDto, summary)
 }

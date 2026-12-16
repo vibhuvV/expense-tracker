@@ -213,7 +213,16 @@ export const auth = betterAuth({
       loginPage: '/login',
       consentPage: '/consent',
       resource: mcpResource,
-      scopes: ['openid', 'profile', 'offline_access', 'transactions:create'],
+      // transactions:create writes (add_transaction); transactions:read
+      // covers the two read tools (get_transactions, get_dashboard_summary)
+      // — enforced per tool at the /mcp route (plan step 3, amended).
+      scopes: [
+        'openid',
+        'profile',
+        'offline_access',
+        'transactions:create',
+        'transactions:read',
+      ],
       refreshTokenReuseInterval: 0,
     }),
     // Client ID Metadata Documents — the MCP 2026-07-28 registration path.

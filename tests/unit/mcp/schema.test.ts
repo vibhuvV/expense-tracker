@@ -13,6 +13,8 @@ import { describe, expect, test } from 'vitest'
 
 import {
   addTransactionInput,
+  dashboardSummaryInput,
+  getTransactionsInput,
   mcpReceiptDto,
 } from '../../../src/features/mcp/schema'
 import { isIsoDate } from '../../../src/lib/dates'
@@ -236,5 +238,99 @@ describe('mcpReceiptDto', () => {
     expect(() => mcpReceiptDto.parse({ ...base, amountMinor: 450.5 })).toThrow()
     const { duplicated: _duplicated, ...withoutFlag } = base
     expect(() => mcpReceiptDto.parse(withoutFlag)).toThrow()
+  })
+})
+
+/* --------------------------------------------------------------------- *
+ * BE-2 read tools: strict inputs (plan step 3, amended)
+ * --------------------------------------------------------------------- */
+
+const READ_VALID = {
+  kind: 'expense' as const,
+  from: '2026-12-01',
+  to: '2026-12-31',
+  category: ' Groceries ',
+  q: 'market',
+  amountMin: '10.00',
+  amountMax: '500.50',
+  cursor: 'MjAyNi0xMi0xMX4xMjM0',
+}
+
+describe('getTransactionsInput', () => {
+  test('an empty call is valid and defaults the limit to 10', () => {
+    const parsed = getTransactionsInput.parse({})
+    expect(parsed.limit).toBe(10)
+    expect(parsed.kind).toBeUndefined()
+    expect(parsed.category).toBeUndefined()
+  })
+
+  test('every filter rides along; category and q are trimmed; limit is kept', () => {
+    const parsed = getTransactionsInput.parse({ ...READ_VALID, limit: 25 })
+    expect(parsed.kind).toBe('expense')
+    expect(parsed.from).toBe('2026-12-01')
+    expect(parsed.to).toBe('2026-12-31')
+    expect(parsed.category).toBe('Groceries')
+    expect(parsed.q).toBe('market')
+    expect(parsed.amountMin).toBe('10.00')
+    expect(parsed.amountMax).toBe('500.50')
+    expect(parsed.cursor).toBe('MjAyNi0xMi0xMX4xMjM0')
+    expect(parsed.limit).toBe(25)
+  })
+
+  test('limit caps at 25 and floors at 1', () => {
+    expect(() => getTransactionsInput.parse({ limit: 26 })).toThrow()
+    expect(() => getTransactionsInput.parse({ limit: 0 })).toThrow()
+    expect(() => getTransactionsInput.parse({ limit: 1.5 })).toThrow()
+    expect(getTransactionsInput.parse({ limit: 1 }).limit).toBe(1)
+  })
+
+  test('amount bounds are RAW decimal strings — zero, signs and commas are rejected', () => {
+    for (const bound of ['0', '0.00', '-5', '1,000.50', '₹50', '10.123']) {
+      expect(() => getTransactionsInput.parse({ amountMin: bound })).toThrow()
+    }
+    expect(getTransactionsInput.parse({ amountMin: '0.01' }).amountMin).toBe(
+      '0.01',
+    )
+  })
+
+  test('impossible calendar days are rejected on from/to', () => {
+    expect(() => getTransactionsInput.parse({ from: '2026-02-30' })).toThrow()
+    expect(() => getTransactionsInput.parse({ to: '15/12/2026' })).toThrow()
+    expect(() =>
+      getTransactionsInput.parse({ from: '2026-12-11', to: '2026-12-11' }),
+    ).not.toThrow()
+  })
+
+  test('strictness: unknown fields and category ids are rejected', () => {
+    expect(() =>
+      getTransactionsInput.parse({ ...READ_VALID, userId: 'x' }),
+    ).toThrow()
+    // The tool resolves NAMES, never ids — a categoryId is not on contract.
+    expect(() =>
+      getTransactionsInput.parse({ categoryId: crypto.randomUUID() }),
+    ).toThrow()
+    // And neither month (dashboard's own tool) nor tags leak in here.
+    expect(() => getTransactionsInput.parse({ month: '2026-12' })).toThrow()
+    expect(() => getTransactionsInput.parse({ tags: ['x'] })).toThrow()
+  })
+})
+
+describe('dashboardSummaryInput', () => {
+  test('an empty call is valid (month defaults server-side)', () => {
+    expect(dashboardSummaryInput.parse({}).month).toBeUndefined()
+  })
+
+  test('accepts YYYY-MM only', () => {
+    expect(dashboardSummaryInput.parse({ month: '2026-12' }).month).toBe(
+      '2026-12',
+    )
+    expect(() => dashboardSummaryInput.parse({ month: '2026-13' })).toThrow()
+    expect(() => dashboardSummaryInput.parse({ month: '2026-12-01' })).toThrow()
+  })
+
+  test('strictness: unknown fields are rejected', () => {
+    expect(() =>
+      dashboardSummaryInput.parse({ month: '2026-12', timeZone: 'UTC' }),
+    ).toThrow()
   })
 })

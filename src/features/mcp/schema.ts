@@ -109,3 +109,179 @@ export const mcpReceiptDto = z.object({
   duplicated: z.boolean(),
 })
 export type McpReceipt = z.infer<typeof mcpReceiptDto>
+
+/* --------------------------------------------------------------------- *
+ * Read tools (plan step 3, amended) — strict inputs, receipt-style output
+ * --------------------------------------------------------------------- */
+
+const monthWire = z
+  .string()
+  .regex(/^\d{4}-(?:0[1-9]|1[0-2])$/, 'Use the YYYY-MM month format.')
+
+/** A filter amount bound: the SAME wire shape as the write tool's amount
+ * (raw INR decimal string, zero rejected) so reads and writes cannot drift. */
+const amountBound = mcpAmountInput
+
+/**
+ * get_transactions input. Time is `from`/`to` (inclusive ISO days) — no
+ * month on this tool. `category` is a NAME resolved with the active-exact
+ * matching rule; `limit` defaults to 10 and caps at 25; `cursor` is the
+ * opaque token the previous page returned (the LIST service's cursor, so
+ * paging semantics can never drift from the Transactions page).
+ */
+export const getTransactionsInput = z.strictObject({
+  kind: mcpKindSchema.optional(),
+  from: z
+    .string()
+    .refine(isIsoDate, 'Use a real date in YYYY-MM-DD format.')
+    .optional(),
+  to: z
+    .string()
+    .refine(isIsoDate, 'Use a real date in YYYY-MM-DD format.')
+    .optional(),
+  /** Category NAME — resolved against the caller's own ACTIVE categories. */
+  category: z.string().trim().min(1, 'Name a category.').max(80).optional(),
+  q: z.string().trim().min(1).max(100).optional(),
+  amountMin: amountBound.optional(),
+  amountMax: amountBound.optional(),
+  limit: z.number().int().min(1).max(25).default(10),
+  cursor: z.string().min(1).optional(),
+})
+export type GetTransactionsInput = z.infer<typeof getTransactionsInput>
+
+/** One listed transaction, receipt-style (labelled, display-ready). */
+export const mcpTransactionEntryDto = z.object({
+  id: z.string(),
+  date: z.string().refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
+  dateDisplay: z.string(),
+  kind: mcpKindSchema,
+  amountMinor: z
+    .number()
+    .int()
+    .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+  amountDisplay: z.string(),
+  currency: z.string().length(3),
+  /** The category's stored name (the snapshot the app itself renders). */
+  category: z.string().nullable(),
+  tags: z.array(z.string()),
+  notes: z.string().nullable(),
+})
+export type McpTransactionEntry = z.infer<typeof mcpTransactionEntryDto>
+
+export const mcpTransactionsPageDto = z.object({
+  items: z.array(mcpTransactionEntryDto),
+  /** Opaque cursor for the next page, or null when this was the last one. */
+  nextCursor: z.string().nullable(),
+})
+export type McpTransactionsPage = z.infer<typeof mcpTransactionsPageDto>
+
+/** get_dashboard_summary input: an optional YYYY-MM month, nothing else. */
+export const dashboardSummaryInput = z.strictObject({
+  /** Defaults to the current month in the user's timezone. */
+  month: monthWire.optional(),
+})
+export type DashboardSummaryInput = z.infer<typeof dashboardSummaryInput>
+
+/** One labelled per-currency total with its formatted display. */
+export const mcpMoneyRowDto = z.object({
+  currency: z.string().length(3),
+  amountMinor: z
+    .number()
+    .int()
+    .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+  amountDisplay: z.string(),
+})
+export type McpMoneyRow = z.infer<typeof mcpMoneyRowDto>
+
+/**
+ * The dashboard's aggregates, text-alternative shaped: the same read models
+ * the dashboard page renders — last-7-days spending, month income/expenses/
+ * net (net = savings, computed by the insights read model itself), budget
+ * statuses, goal progress and the health score (which always scores the
+ * user's CURRENT month, exactly like the dashboard card).
+ */
+export const dashboardSummaryDto = z.object({
+  month: monthWire,
+  today: z.string().refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
+  timeZone: z.string().min(1),
+  spending: z.object({
+    today: mcpMoneyRowDto,
+    lastSevenDays: mcpMoneyRowDto,
+  }),
+  income: z.array(mcpMoneyRowDto),
+  expenses: z.array(mcpMoneyRowDto),
+  net: z.array(mcpMoneyRowDto),
+  budgets: z.array(
+    z.object({
+      category: z.string(),
+      status: z.enum(['ok', 'warning', 'over']),
+      currency: z.string().length(3),
+      budgetMinor: z
+        .number()
+        .int()
+        .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+      budgetDisplay: z.string(),
+      spentMinor: z
+        .number()
+        .int()
+        .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+      spentDisplay: z.string(),
+      remainingMinor: z
+        .number()
+        .int()
+        .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+      remainingDisplay: z.string(),
+    }),
+  ),
+  goals: z.array(
+    z.object({
+      name: z.string(),
+      status: z.enum(['active', 'achieved', 'archived']),
+      currency: z.string().length(3),
+      targetMinor: z
+        .number()
+        .int()
+        .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+      targetDisplay: z.string(),
+      savedMinor: z
+        .number()
+        .int()
+        .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+      savedDisplay: z.string(),
+      progressPercent: z.number().min(0).max(1),
+    }),
+  ),
+  healthScore: z.object({
+    total: z.number().min(0).max(100),
+    components: z.array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        status: z.enum(['ok', 'neutral', 'low']),
+        points: z.number().min(0),
+        maxPoints: z.number().int().positive(),
+      }),
+    ),
+  }),
+})
+export type DashboardSummary = z.infer<typeof dashboardSummaryDto>
+
+/** One linked client (Settings → Integrations status panel). */
+export const mcpConsentDto = z.object({
+  clientId: z.string(),
+  clientName: z.string().nullable(),
+  scopes: z.array(z.string()),
+  /** ISO 8601 timestamp. */
+  createdAt: z.iso.datetime(),
+})
+export type McpConsent = z.infer<typeof mcpConsentDto>
+
+/** getMcpIntegrationStatus output — the Settings panel's server side. */
+export const integrationStatusDto = z.object({
+  writesEnabled: z.boolean(),
+  /** The canonical MCP endpoint URL to copy into the client. */
+  endpointUrl: z.string(),
+  timeZone: z.string().min(1),
+  consents: z.array(mcpConsentDto),
+})
+export type IntegrationStatus = z.infer<typeof integrationStatusDto>

@@ -64,6 +64,13 @@
       "when": 1797431767896,
       "tag": "0008_careless_gideon",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797434314284,
+      "tag": "0009_chief_chamber",
+      "breakpoints": true
     }
   ]
 }

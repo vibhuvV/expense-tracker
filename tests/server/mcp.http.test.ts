@@ -15,10 +15,11 @@
  * with the plugin's own key. requireMcpAuth verifies it the same way it
  * would verify a real client's token.
  *
- * The isolation facts this suite proves (two-user grant tests come with
- * BE-2): the token's sub is the consenting user and its aud is the MCP
- * resource; discovery leaks no account data; a cookie alone never
- * authenticates a tool call.
+ * The isolation facts this suite proves (revocation and per-user rate
+ * limits come with BE-2): the token's sub is the consenting user and its
+ * aud is the MCP resource; discovery leaks no account data; a cookie alone
+ * never authenticates a tool call. The harness seeds an oauth_consents row
+ * per grant (the /mcp gate requires one — see grantToken).
  */
 import { readFile, rm } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -32,6 +33,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import {
   oauthClientResources,
   oauthClients,
+  oauthConsents,
   oauthResources,
   transactions,
   users,
@@ -56,8 +58,11 @@ const PREVIEW_DB_URL = (() => {
 
 const CLIENT_ID = 'mcp-http-test-static-client'
 const REDIRECT_URI = 'http://127.0.0.1/loopback-callback'
-const ALL_SCOPES = 'openid profile offline_access transactions:create'
-const NO_WRITE_SCOPES = 'openid profile offline_access'
+const ALL_SCOPES =
+  'openid profile offline_access transactions:create transactions:read'
+const READ_ONLY_SCOPES = 'openid profile offline_access transactions:read'
+const CREATE_ONLY_SCOPES = 'openid profile offline_access transactions:create'
+const NO_TRANSACTION_SCOPES = 'openid profile offline_access'
 
 interface OutboxMail {
   to: string
@@ -325,8 +330,8 @@ async function exchangeCode(
   return body.access_token
 }
 
-/** Full grant for one user: authorize + token for the given scope/resource. */
-async function grantToken(
+/** Mints a token via authorize + code exchange (no consent row seeded). */
+async function mintToken(
   user: { userId: string; email: string; cookie: string },
   scope = ALL_SCOPES,
   resource = mcpResource(),
@@ -339,6 +344,30 @@ async function grantToken(
     baseUrl,
   )
   return exchangeCode(codeAndVerifier, baseUrl)
+}
+
+/** Full grant for one user: consent row (BE-2 gate) + minted token. */
+async function grantToken(
+  user: { userId: string; email: string; cookie: string },
+  scope = ALL_SCOPES,
+  resource = mcpResource(),
+  baseUrl = ts().baseUrl,
+): Promise<string> {
+  await testDb
+    .insert(oauthConsents)
+    .values({
+      id: crypto.randomUUID(),
+      clientId: CLIENT_ID,
+      userId: user.userId,
+      scopes: scope.split(' '),
+    })
+    .onConflictDoNothing()
+  return mintToken(user, scope, resource, baseUrl)
+}
+
+/** Deletes the user's consent row — the Disconnect action's DB effect. */
+async function revokeConsent(userId: string): Promise<void> {
+  await testDb.delete(oauthConsents).where(eq(oauthConsents.userId, userId))
 }
 
 /** Decodes a JWT payload WITHOUT verification (test-side inspection only). */
@@ -405,11 +434,11 @@ test('unauthenticated POST /mcp is a 401 with the RFC 9728 challenge', async () 
   expect(response.headers.get('cache-control')).toBe('no-store')
   const challenge = response.headers.get('www-authenticate') ?? ''
   expect(challenge).toContain('Bearer')
-  // Path-suffixed resource metadata (RFC 9728) + the scope to request.
+  // Path-suffixed resource metadata (RFC 9728) + the scopes to request.
   expect(challenge).toContain(
     `resource_metadata="${ts().baseUrl}/.well-known/oauth-protected-resource/mcp"`,
   )
-  expect(challenge).toContain('scope="transactions:create"')
+  expect(challenge).toContain('scope="transactions:create transactions:read"')
   const body = (await response.json()) as { error?: { code?: number } }
   expect(body.error?.code).toEqual(expect.any(Number))
 })
@@ -468,19 +497,118 @@ test('a token audience-bound to another resource is 401 invalid_token', async ()
   expect(challenge).toContain('oauth-protected-resource/mcp')
 })
 
-test('a token without transactions:create is 403 insufficient_scope', async () => {
+test('discovery is open to any valid token; the WRITE call without transactions:create is 403 insufficient_scope', async () => {
   const user = await createUserWithSession()
   await ensureStaticClient()
-  const token = await grantToken(user, NO_WRITE_SCOPES)
-  const response = await toolsList(token)
+  const token = await grantToken(user, NO_TRANSACTION_SCOPES)
+
+  // BE-2: no blanket requiredScopes — tools/list exposes no account data,
+  // so any VALID token may discover the surface.
+  const discovery = await toolsList(token)
+  expect(discovery.status).toBe(200)
+
+  // But calling the write tool raises the documented 403 step-up challenge
+  // naming the scope the client must request.
+  const response = await mcpRequest(
+    'tools/call',
+    { name: 'add_transaction', arguments: VALID_CALL },
+    2,
+    token,
+  )
   expect(response.status).toBe(403)
   expect(response.headers.get('cache-control')).toBe('no-store')
   const challenge = response.headers.get('www-authenticate') ?? ''
   expect(challenge).toContain('error="insufficient_scope"')
   expect(challenge).toContain('scope="transactions:create"')
+  const rows = await testDb
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(eq(transactions.userId, user.userId))
+  expect(rows).toHaveLength(0)
 })
 
-test('a properly scoped token discovers add_transaction with readOnlyHint false', async () => {
+test('a read-only token can call the reads but never the write', async () => {
+  const user = await createUserWithSession()
+  await ensureStaticClient()
+  const token = await grantToken(user, READ_ONLY_SCOPES)
+
+  const reads = await mcpRequest(
+    'tools/call',
+    { name: 'get_transactions', arguments: {} },
+    2,
+    token,
+  )
+  expect(reads.status).toBe(200)
+  const readBody = (await reads.json()) as {
+    result?: { isError?: boolean; structuredContent?: { items?: unknown[] } }
+  }
+  expect(readBody.result?.isError).toBeUndefined()
+  expect(readBody.result?.structuredContent?.items).toEqual([])
+
+  const dashboards = await mcpRequest(
+    'tools/call',
+    { name: 'get_dashboard_summary', arguments: {} },
+    3,
+    token,
+  )
+  expect(dashboards.status).toBe(200)
+  const dashboardBody = (await dashboards.json()) as {
+    result?: { isError?: boolean; structuredContent?: Record<string, unknown> }
+  }
+  expect(dashboardBody.result?.isError).toBeUndefined()
+  expect(dashboardBody.result?.structuredContent?.month).toEqual(
+    expect.any(String),
+  )
+
+  const write = await mcpRequest(
+    'tools/call',
+    { name: 'add_transaction', arguments: VALID_CALL },
+    4,
+    token,
+  )
+  expect(write.status).toBe(403)
+  expect(write.headers.get('www-authenticate') ?? '').toContain(
+    'scope="transactions:create"',
+  )
+})
+
+test('a create-only token can call the write (scope-wise) but never the reads', async () => {
+  const user = await createUserWithSession()
+  await ensureStaticClient()
+  const token = await grantToken(user, CREATE_ONLY_SCOPES)
+
+  for (const name of ['get_transactions', 'get_dashboard_summary']) {
+    const read = await mcpRequest(
+      'tools/call',
+      { name, arguments: {} },
+      2,
+      token,
+    )
+    expect(read.status).toBe(403)
+    expect(read.headers.get('www-authenticate') ?? '').toContain(
+      'scope="transactions:read"',
+    )
+  }
+  // Scope-wise the write would pass — the WRITES-disabled release gate is
+  // what answers here (200 + explicit error result), proving the scope did
+  // not block it.
+  const write = await mcpRequest(
+    'tools/call',
+    { name: 'add_transaction', arguments: VALID_CALL },
+    3,
+    token,
+  )
+  expect(write.status).toBe(200)
+  const body = (await write.json()) as {
+    result?: { isError?: boolean; content?: Array<{ text?: string }> }
+  }
+  expect(body.result?.isError).toBe(true)
+  expect(body.result?.content?.[0]?.text ?? '').toContain(
+    'temporarily unavailable',
+  )
+})
+
+test('a properly scoped token discovers all three tools with the right write hint', async () => {
   const userA = await createUserWithSession()
   const userB = await createUserWithSession()
   await ensureStaticClient()
@@ -501,13 +629,33 @@ test('a properly scoped token discovers add_transaction with readOnlyHint false'
   const raw = await response.text()
   const body = JSON.parse(raw) as {
     result?: {
-      tools?: Array<{ name?: string; annotations?: { readOnlyHint?: boolean } }>
+      tools?: Array<{
+        name?: string
+        description?: string
+        annotations?: { readOnlyHint?: boolean }
+      }>
     }
   }
   const tools = body.result?.tools ?? []
-  expect(tools).toHaveLength(1)
-  expect(tools[0]?.name).toBe('add_transaction')
-  expect(tools[0]?.annotations?.readOnlyHint).toBe(false)
+  expect(tools.map((tool) => tool.name).sort()).toEqual([
+    'add_transaction',
+    'get_dashboard_summary',
+    'get_transactions',
+  ])
+  const byName = new Map(tools.map((tool) => [tool.name, tool]))
+  // ONLY the write tool carries readOnlyHint:false — the reads are
+  // explicitly read-only with their defaults described.
+  expect(byName.get('add_transaction')?.annotations?.readOnlyHint).toBe(false)
+  expect(byName.get('get_transactions')?.annotations?.readOnlyHint).toBe(true)
+  expect(byName.get('get_dashboard_summary')?.annotations?.readOnlyHint).toBe(
+    true,
+  )
+  expect(byName.get('get_transactions')?.description ?? '').toContain(
+    'nextCursor',
+  )
+  expect(byName.get('get_dashboard_summary')?.description ?? '').toContain(
+    'YYYY-MM',
+  )
   // Discovery exposes the tool surface only — no account data, nobody
   // else's identity, no categories.
   expect(raw).not.toContain(userA.email)
@@ -579,8 +727,8 @@ test('a malformed tool call is rejected by the input schema without writing', as
   expect(rows).toHaveLength(0)
 })
 
-describe('MCP_WRITES_ENABLED=true (the stub behind the gate)', () => {
-  test('tools/call answers the not-yet-wired stub explicitly, still scoped', async () => {
+describe('MCP_WRITES_ENABLED=true (the real write path)', () => {
+  test('tools/call add_transaction saves the entry exactly once over HTTP', async () => {
     // A second preview on the same schema, with the gate open. Tokens are
     // issuer-bound: this flow signs in and grants against THIS server.
     enabledServer = await startTestServer({
@@ -626,15 +774,136 @@ describe('MCP_WRITES_ENABLED=true (the stub behind the gate)', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
     const body = (await response.json()) as {
-      result?: { isError?: boolean; content?: Array<{ text?: string }> }
+      result?: {
+        isError?: boolean
+        content?: Array<{ text?: string }>
+        structuredContent?: { savedId?: string; duplicated?: boolean }
+      }
     }
-    // BE-1's stub is explicit about not saving — never a silent success.
-    expect(body.result?.isError).toBe(true)
-    expect(body.result?.content?.[0]?.text ?? '').toContain('was not saved')
+    // BE-2: the write path commits — a receipt with the saved id, flagged
+    // fresh (not a replay), and the row really exists.
+    expect(body.result?.isError).toBeUndefined()
+    expect(body.result?.structuredContent?.savedId).toEqual(expect.any(String))
+    expect(body.result?.structuredContent?.duplicated).toBe(false)
+    expect(body.result?.content?.[0]?.text ?? '').toContain('Saved expense')
     const rows = await testDb
       .select({ id: transactions.id })
       .from(transactions)
       .where(eq(transactions.userId, user.userId))
-    expect(rows).toHaveLength(0)
+    expect(rows).toHaveLength(1)
+
+    // An instant retry over the SAME requestId replays the original receipt
+    // and never writes a second row.
+    const retry = await fetch(`${enabledServer.baseUrl}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'mcp-protocol-version': '2026-07-28',
+        'mcp-method': 'tools/call',
+        'mcp-name': 'add_transaction',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: {
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+          name: 'add_transaction',
+          arguments: VALID_CALL,
+        },
+      }),
+    })
+    expect(retry.status).toBe(200)
+    const retryBody = (await retry.json()) as {
+      result?: {
+        structuredContent?: { savedId?: string; duplicated?: boolean }
+      }
+    }
+    expect(retryBody.result?.structuredContent?.duplicated).toBe(true)
+    expect(retryBody.result?.structuredContent?.savedId).toBe(
+      body.result?.structuredContent?.savedId,
+    )
+    const after = await testDb
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(eq(transactions.userId, user.userId))
+    expect(after).toHaveLength(1)
   })
+})
+
+describe('grant revocation and the tools/call rate limit (route gate)', () => {
+  test('a revoked (deleted) consent cuts off a previously valid token immediately', async () => {
+    const user = await createUserWithSession()
+    await ensureStaticClient()
+    const token = await grantToken(user)
+    const before = await toolsList(token)
+    expect(before.status).toBe(200)
+
+    // The Disconnect action's DB effect: the consent row is gone.
+    await revokeConsent(user.userId)
+
+    const after = await toolsList(token)
+    expect(after.status).toBe(401)
+    const challenge = after.headers.get('www-authenticate') ?? ''
+    expect(challenge).toContain('error="invalid_token"')
+    expect(challenge).toContain('oauth-protected-resource/mcp')
+    // And the write tool is equally dead — reads and writes alike.
+    const write = await mcpRequest(
+      'tools/call',
+      { name: 'add_transaction', arguments: VALID_CALL },
+      2,
+      token,
+    )
+    expect(write.status).toBe(401)
+  })
+
+  test("another user's consent never satisfies the gate (per-user grants)", async () => {
+    const userA = await createUserWithSession()
+    const userB = await createUserWithSession()
+    await ensureStaticClient()
+    const tokenA = await grantToken(userA)
+    // User B mints a token but NEVER consents — their token must NOT
+    // inherit A's grant (grants are per user, never per client alone).
+    const tokenB = await mintToken(userB, READ_ONLY_SCOPES)
+    expect((await toolsList(tokenA)).status).toBe(200)
+    const response = await toolsList(tokenB)
+    expect(response.status).toBe(401)
+    expect(response.headers.get('www-authenticate') ?? '').toContain(
+      'invalid_token',
+    )
+  })
+
+  test('the tools/call rate limit answers 429 with Retry-After after the budget', async () => {
+    const user = await createUserWithSession()
+    await ensureStaticClient()
+    const token = await grantToken(user)
+    let seen429 = false
+    let retryAfter: string | null = null
+    for (let index = 0; index < 31 && !seen429; index++) {
+      const response = await mcpRequest(
+        'tools/call',
+        { name: 'get_dashboard_summary', arguments: {} },
+        index + 1,
+        token,
+      )
+      if (response.status === 429) {
+        seen429 = true
+        retryAfter = response.headers.get('retry-after')
+        const body = (await response.json()) as { error?: { code?: number } }
+        expect(body.error?.code).toEqual(expect.any(Number))
+      } else {
+        expect(response.status).toBe(200)
+      }
+    }
+    expect(seen429).toBe(true)
+    expect(Number.parseInt(retryAfter ?? '', 10)).toBeGreaterThan(0)
+    // Discovery stays exempt: the same token can still run tools/list.
+    const discovery = await toolsList(token)
+    expect(discovery.status).toBe(200)
+  }, 60_000)
 })

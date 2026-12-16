@@ -16,11 +16,20 @@
  * throwing, because a consent page that errors must not degrade into a
  * form. The session boundary is still `sessionMiddleware`; this handler
  * only adds the OAuth-specific checks on top.
+ *
+ * `getMcpIntegrationStatus` (BE-2, plan step 2) is appended here while the
+ * canonical functions.ts fold is deferred: it is the Settings →
+ * Integrations panel's server side — whether writes are enabled, the
+ * endpoint URL to copy into the client, the user's time zone and the
+ * user's ACTIVE consent grants (the rows the Disconnect action deletes;
+ * deleting one immediately cuts off that client's outstanding access
+ * tokens at the /mcp gate).
  */
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 
-import { sessionMiddleware } from '../../../server/server-fn'
+import { sessionMiddleware, runProtected } from '../../../server/server-fn'
+import { integrationStatusDto, type IntegrationStatus } from '../schema'
 
 /** What the consent page renders, in display-ready shapes. */
 export interface ConsentRequest {
@@ -108,6 +117,60 @@ export const loadConsentContext = createServerFn({ method: 'POST' })
       return { status: 'invalid' }
     }
   })
+
+export const getMcpIntegrationStatus = createServerFn({ method: 'POST' })
+  .middleware([sessionMiddleware])
+  .handler(({ context }) =>
+    runProtected(context.requestId, async (): Promise<IntegrationStatus> => {
+      // Server-only modules stay dynamic so the client bundle never sees
+      // them (the sessionMiddleware client-safe split, see server-fn.ts).
+      const [
+        { auth, mcpResource },
+        { getRequest },
+        { env },
+        { findClientNames },
+      ] = await Promise.all([
+        import('../../../server/auth'),
+        import('@tanstack/react-start/server'),
+        import('../../../lib/env'),
+        import('./repo'),
+      ])
+
+      // The provider's session-protected consent list — the rows the
+      // Disconnect action deletes (the /mcp gate refuses a client whose
+      // row is gone, so this list IS the live connection status).
+      const rows = await auth.api.getOAuthConsents({
+        headers: getRequest().headers,
+      })
+      const names = await findClientNames(
+        rows.map((row) => String(row.clientId)),
+      )
+      const consents: IntegrationStatus['consents'] = rows.map((row) => {
+        const clientId = String(row.clientId)
+        const { createdAt } = row
+        return {
+          clientId,
+          clientName: names.get(clientId) ?? null,
+          scopes: Array.isArray(row.scopes)
+            ? row.scopes.map((scope) => String(scope))
+            : [],
+          createdAt:
+            createdAt instanceof Date
+              ? createdAt.toISOString()
+              : new Date(String(createdAt)).toISOString(),
+        }
+      })
+
+      // The output contract is the boundary: safe shapes only, validated
+      // before the panel ever sees it.
+      return integrationStatusDto.parse({
+        writesEnabled: env.mcpWritesEnabled,
+        endpointUrl: mcpResource,
+        timeZone: context.timeZone,
+        consents,
+      })
+    }),
+  )
 
 /** The host of an https URL, or null when it is not one. */
 function safeHttpsUrl(value: string): string | null {

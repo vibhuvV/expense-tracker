@@ -247,6 +247,73 @@ async function requireOwnedCategory(
   }
 }
 
+/**
+ * The values the shared write core needs, fully resolved: parsing,
+ * ownership, category kind/ownership checks and tag normalisation happen in
+ * the CALLER (the browser path and the MCP path validate differently);
+ * what is shared is the write itself.
+ */
+export interface CreateTransactionValues {
+  kind: TransactionRow['kind']
+  amountMinor: number
+  currency: string
+  date: string
+  categoryId: string
+  notes: string | null
+  tags: string[]
+  /** Already-checked owned category snapshot (id/name/color/icon). */
+  category: CategorySnapshot
+}
+
+/**
+ * The shared transaction write core (plan step 3): insert the row, link its
+ * tags and write the create revision — ALL inside the caller's transaction
+ * (`tx`), so the browser path (createTransaction's own inWriteTransaction)
+ * and the MCP path (claim + write + store in ONE transaction) can never
+ * drift. Returns the DTO from the freshly inserted row.
+ */
+export async function createTransactionCore(
+  scope: Scope,
+  values: CreateTransactionValues,
+  now: Date,
+  tx: repo.TransactionWrite,
+): Promise<TransactionDto> {
+  const row = await repo.insertTransaction(
+    scope,
+    {
+      id: crypto.randomUUID(),
+      kind: values.kind,
+      amountMinor: values.amountMinor,
+      currency: values.currency,
+      date: values.date,
+      categoryId: values.categoryId,
+      notes: values.notes,
+      createdAt: now,
+      updatedAt: now,
+    },
+    tx,
+  )
+  const tagRows =
+    values.tags.length > 0
+      ? await repo.findOrCreateTagsByName(scope, values.tags, tx)
+      : []
+  const tagIds = tagRows.map((tag) => tag.id)
+  await repo.setTransactionTags(scope, row.id, tagIds, tx)
+  const tagNames = tagRows.map((tag) => tag.name)
+  await repo.writeRevision(
+    scope,
+    {
+      entityType: TRANSACTION_ENTITY,
+      entityId: row.id,
+      action: 'create',
+      diff: createDiff(row, tagNames),
+      createdAt: now,
+    },
+    tx,
+  )
+  return toDto(row, values.category, tagNames)
+}
+
 /** Creates a transaction (AC3.1) with its create revision. */
 export async function createTransaction(
   scope: Scope,
@@ -258,37 +325,23 @@ export async function createTransaction(
   const category = await requireOwnedCategory(scope, data.categoryId, data.kind)
   const tags = normalizeTags(data.tags)
 
-  return repo.inWriteTransaction(scope, async (tx) => {
-    const values: NewTransaction = {
-      id: crypto.randomUUID(),
-      kind: data.kind,
-      amountMinor: data.amount,
-      currency: DEFAULT_CURRENCY,
-      date: data.date,
-      categoryId: data.categoryId,
-      notes: data.notes ?? null,
-      createdAt: now,
-      updatedAt: now,
-    }
-    const row = await repo.insertTransaction(scope, values, tx)
-    const tagRows =
-      tags.length > 0 ? await repo.findOrCreateTagsByName(scope, tags, tx) : []
-    const tagIds = tagRows.map((tag) => tag.id)
-    await repo.setTransactionTags(scope, row.id, tagIds, tx)
-    const tagNames = tagRows.map((tag) => tag.name)
-    await repo.writeRevision(
+  return repo.inWriteTransaction(scope, (tx) =>
+    createTransactionCore(
       scope,
       {
-        entityType: TRANSACTION_ENTITY,
-        entityId: row.id,
-        action: 'create',
-        diff: createDiff(row, tagNames),
-        createdAt: now,
+        kind: data.kind,
+        amountMinor: data.amount,
+        currency: DEFAULT_CURRENCY,
+        date: data.date,
+        categoryId: data.categoryId,
+        notes: data.notes ?? null,
+        tags,
+        category,
       },
+      now,
       tx,
-    )
-    return toDto(row, category, tagNames)
-  })
+    ),
+  )
 }
 
 /** Edits a transaction (AC3.3) with a field-level update revision. */
