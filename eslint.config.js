@@ -3,6 +3,7 @@
 import path from 'node:path'
 
 import { tanstackConfig } from '@tanstack/eslint-config'
+import tseslint from 'typescript-eslint'
 
 /**
  * Import-boundary rule (Architecture §3), implemented inline so it needs no
@@ -109,6 +110,8 @@ const boundariesPlugin = {
 export default [
   ...tanstackConfig,
   { plugins: { boundaries: boundariesPlugin } },
+  // This worker is served verbatim, outside the TypeScript build.
+  { ...tseslint.configs.disableTypeChecked, files: ['public/sw.js'] },
 
   // Project conventions (carried over from the scaffold config): the codebase
   // uses `T[]` array syntax, imports are not auto-sorted (Prettier has no

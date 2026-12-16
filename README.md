@@ -28,6 +28,18 @@ including the defaults seeded at sign-up. Deleting or archiving a category is gu
 transactions reference it. Open **Transactions** to record income and expenses (press <kbd>n</kbd>
 for quick-add), browse by month, and recover entries from the Trash.
 
+## Install Expense Tracker
+
+Open the app over HTTPS. For local testing, use a production build on localhost.
+
+- **Desktop** — In Chrome or Edge, select the install icon in the address bar and confirm.
+- **Android** — In Chrome, open the menu and choose **Add to Home screen → Install**.
+- **iPhone or iPad** — In Safari, choose **Share → Add to Home Screen**, enable **Open as Web App**
+  if shown, then tap **Add**.
+
+The app opens in its own window and requires a connection to access your finances.
+If you launch it offline, reconnect and select **Try again**.
+
 ## Demo data
 
 ```bash

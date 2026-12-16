@@ -8,7 +8,7 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { AppShell } from '../components/app-shell'
 import { LoadingSkeleton, SkeletonList } from '../components/loading-skeleton'
@@ -42,6 +42,10 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+      { name: 'theme-color', content: '#573989' },
+      { name: 'mobile-web-app-capable', content: 'yes' },
+      { name: 'apple-mobile-web-app-capable', content: 'yes' },
+      { name: 'apple-mobile-web-app-title', content: 'Expenses' },
       { title: 'Expense Tracker' },
       {
         name: 'description',
@@ -49,7 +53,21 @@ export const Route = createRootRoute({
           'Track expenses, recurring bills, budgets, goals and net worth.',
       },
     ],
-    links: [{ rel: 'stylesheet', href: appCss }],
+    links: [
+      { rel: 'stylesheet', href: appCss },
+      { rel: 'manifest', href: '/manifest.webmanifest' },
+      {
+        rel: 'icon',
+        href: '/icon-192.png',
+        type: 'image/png',
+        sizes: '192x192',
+      },
+      {
+        rel: 'apple-touch-icon',
+        href: '/apple-touch-icon.png',
+        sizes: '180x180',
+      },
+    ],
   }),
   component: RootComponent,
   errorComponent: RootError,
@@ -65,6 +83,15 @@ export const Route = createRootRoute({
  * stable singleton for the session.
  */
 function RootComponent() {
+  useEffect(() => {
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker.register('/sw.js').catch(() => {
+        // A browser may block registration. The online app still works.
+        console.warn('Offline launch screen unavailable.')
+      })
+    }
+  }, [])
+
   const [queryClient] = useState(
     () =>
       new QueryClient({

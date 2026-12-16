@@ -106,7 +106,7 @@ Try annual budgets (#10) when irregular expenses cause surprises. Defer dashboar
 | 14 | `pg_trgm` index for note search | Plain `ilike` is enough for thousands of rows | Phase 9 measurements |
 | 15 | Session management UI (list and revoke sessions) — sign-out-everywhere itself shipped in Phase 8 (Settings) | Sign-out-everywhere covers the main need; the session list remains deferred | when wanted |
 | 16 | Attachments, receipts and OCR | Out of scope | 2 |
-| 17 | Installable app with offline quick-add | Out of scope | — |
+| 17 | Offline quick-add | Installation is supported. Viewing and recording transactions still require a connection. | [Install Expense Tracker](../README.md#install-expense-tracker) |
 | 18 | Automatic purge of trash after N days | Trash is manual in iteration 1 | Phase 3 |
 | 19 | Compromised-password check on sign-up (Better Auth "Have I Been Pwned" plugin) | External service | — |
 | 20 | Full account export (JSON) and account deletion | Privacy hygiene before sharing the app with anyone else | — |
