@@ -21,6 +21,7 @@ To add one: copy the template, use the next number, link it from the table, and 
 | [0014](0014-pluggable-mailer.md) | Pluggable mailer | accepted |
 | [0015](0015-soft-delete-and-revisions.md) | Soft delete and a revision log | accepted |
 | [0016](0016-calendar-day-grid-read-model.md) | /calendar day-grid read model | accepted |
+| [0017](0017-external-mcp-surface.md) | External MCP surface (OAuth resource model) | accepted |
 
 **Amended 2026-12-11:** [0009](0009-feature-folders-and-service-layer.md) appendix — testing seam (signatures unchanged; connection substitution); [0013](0013-test-strategy.md) — the `vi.mock` idiom binding server tests to the harness pool (task 1.7).
 

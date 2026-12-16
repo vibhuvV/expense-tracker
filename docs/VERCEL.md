@@ -41,3 +41,19 @@ To enable verified email registration and password resets, set
 `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` (secret, sending access) and
 `RESEND_FROM` (sender on a verified Resend domain). Then set
 `SIGNUPS_ENABLED=true` and redeploy.
+
+## MCP connector
+
+`POST /mcp` is a public bearer-token endpoint (the ChatGPT/MCP connector,
+[ADR-0017](DECISIONS/0017-external-mcp-surface.md)), discoverable by MCP clients
+through RFC 9728 protected-resource metadata at `/.well-known/oauth-protected-resource/mcp`
+and `/.well-known/oauth-protected-resource`. The endpoint uses bearer tokens.
+Migrations `0008`–`0010` ship with this phase (the Better Auth OAuth-provider
+tables, request ledger and per-user rate limits); the release job applies them as usual
+before the new build takes traffic.
+
+Deploy with `MCP_WRITES_ENABLED=false` (the default). Verify the resource metadata returns HTTP
+200, link an eligible ChatGPT workspace via OAuth, confirm reads work, and confirm
+`add_transaction` returns the disabled result. Verify ChatGPT reuses `requestId` on retries before
+setting `MCP_WRITES_ENABLED=true` in Vercel and redeploying for the pilot. If ChatGPT generates a
+new key on retry, implement a server-issued draft ID first. The flag applies to the deployment.

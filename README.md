@@ -3,6 +3,8 @@
 Personal finance tracker for income, expenses, recurring outflows, budgets, savings goals and net
 worth, with rule-based insights, full search/filter, CSV export, a what-if simulator, a financial
 health score and a unified trash/edit history. Iteration 1 is manual entry only — no bank integrations.
+A ChatGPT/MCP connector (Settings → Integrations) lets a linked user query transactions and dashboard
+summaries from chat. Adding transactions requires enabling MCP writes.
 
 Stack: TanStack Start (React) · PostgreSQL 18 + Drizzle ORM · daisyUI 5 on Tailwind CSS ·
 TypeScript strict. One full-stack TypeScript codebase.
@@ -81,7 +83,8 @@ share state.
 Copy `.env.example` to `.env`; env is validated at startup. Groups: `DATABASE_URL` (dev database,
 required) · `TEST_DATABASE_URL` (server tests; commented default) · `APP_ORIGIN` + auth variables
 (`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SIGNUPS_ENABLED`) · `EMAIL_PROVIDER` (`console`,
-`file`, or `resend`) · optional Google OAuth keys · `CRON_SECRET` (recurring-materialiser route, Phase 4).
+`file`, or `resend`) · optional Google OAuth keys · `CRON_SECRET` (recurring-materialiser route, Phase 4) ·
+`MCP_WRITES_ENABLED` (ChatGPT/MCP write gate, default `false`).
 `console` prints verification and reset links in development. For local production previews that
 exercise auth, set `EMAIL_PROVIDER=file` and `MAIL_OUTBOX_FILE` to a private, gitignored path.
 

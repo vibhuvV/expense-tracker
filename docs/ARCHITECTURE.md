@@ -104,6 +104,11 @@ docs/  .opencode/agents/  .github/workflows/
 
 Cross-feature reads go through the other feature's `service.ts` (or an exported read-model function), never its `repo.ts`.
 
+One sanctioned exception to the table above: `features/mcp/server/service.ts` imports `formatDay` from
+`src/components/format.ts` to build MCP receipts. The formatter is pure string composition and
+byte-identical on server and client (§5), so no framework or hydration boundary is crossed.
+Architect-approved for the MCP surface only — do not generalize it.
+
 ## 4. Data model
 
 ### ERD
@@ -383,6 +388,17 @@ The Phase 0 `publicFn()`/`protectedFn()` factories are therefore retired (BACKLO
 3. **Proof.** Every service test file includes a two-user block, and a schema-guard test fails the build if a table lacks `user_id`, `unique (id, user_id)` or the composite foreign keys.
 
 **Request hardening.** Global request middleware in `src/start.ts`: `createCsrfMiddleware({ filter: ctx => ctx.handlerType === 'serverFn' })` (required once `src/start.ts` exists), `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, HSTS in production, and `Cache-Control: no-store` on authenticated responses. Mutations are always POST.
+
+**External MCP surface** ([ADR-0017](DECISIONS/0017-external-mcp-surface.md)). `POST /mcp` is the one
+bearer-token route: cookie sessions and the CSRF middleware never apply to it. Gate order per request,
+all before JSON-RPC dispatch: token verify (audience-bound to the MCP resource; 401 RFC 9728 challenge)
+→ active consent row → per-user DB rate limit on `tools/call` → per-tool scope (`transactions:create`
+for the write tool, `transactions:read` for the reads) with RFC 6750 `insufficient_scope` challenges.
+Stateless JSON-RPC only — no SSE sessions, nothing shared across instances. Writes are exactly-once
+through the `mcp_requests (user, request_id)` ledger, gated by `MCP_WRITES_ENABLED` (default `false`);
+Disconnect removes the grant and tokens in one transaction. The eight `oauth_*`/`jwkss` tables are
+Better Auth-managed (ADR-0004-exempt); `mcp_requests` / `mcp_rate_limits` follow the full ownership
+contract. Detail lives in the ADR.
 
 ## 8. Read models: dashboard, insights, calendar, health score
 
