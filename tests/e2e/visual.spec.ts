@@ -13,7 +13,9 @@ async function quickAdd(
   amount: string,
   category: string,
 ) {
-  await page.keyboard.press('n')
+  await page
+    .getByRole('button', { name: 'Add transaction (shortcut: N)' })
+    .click()
   const dialog = page.getByRole('dialog', { name: 'Add transaction' })
   await expect(dialog).toBeVisible()
   await dialog.getByLabel(kind === 'income' ? 'Income' : 'Expense').check()
@@ -27,7 +29,7 @@ async function quickAdd(
       .getByRole('combobox', { name: 'Tags' })
       .fill('weekend, friends')
   }
-  await dialog.getByRole('textbox', { name: 'Amount' }).press('Enter')
+  await dialog.getByRole('button', { name: 'Add transaction' }).click()
   await expect(dialog).toBeHidden()
 }
 
