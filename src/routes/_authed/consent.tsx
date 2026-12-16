@@ -1,29 +1,13 @@
-import { useMemo } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { useSyncExternalStore } from 'react'
+import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { zodValidator } from '@tanstack/zod-adapter'
-import { z } from 'zod'
 
 import { authClient } from '../../features/auth/client/auth-client'
-import {
-  consentContextOptions,
-  serializeSearch,
-} from '../../features/mcp/client/consent-query'
+import { consentContextOptions } from '../../features/mcp/client/consent-query'
 import {
   ConsentDecision,
   ConsentErrorState,
 } from '../../features/mcp/components/consent-page'
-
-/**
- * The consent page's query must arrive COMPLETE: the provider signs every
- * authorize parameter (`ba_param` names the covered ones, `sig` carries the
- * signature), so the schema keeps all string params — repeated ones as
- * arrays — and passes them through untouched.
- */
-const consentSearchSchema = z.record(
-  z.string(),
-  z.union([z.string(), z.array(z.string())]),
-)
 
 /**
  * The OAuth consent page (plan step 2, FE-1). ChatGPT reaches it after the
@@ -35,14 +19,20 @@ const consentSearchSchema = z.record(
  * attaches the signed `oauth_query` to the consent call automatically.
  */
 export const Route = createFileRoute('/_authed/consent')({
-  validateSearch: zodValidator(consentSearchSchema),
   component: ConsentRoute,
 })
 
 function ConsentRoute() {
   const { data: session } = authClient.useSession()
-  const search = Route.useSearch()
-  const queryString = useMemo(() => serializeSearch(search), [search])
+  const { history } = useRouter()
+  // The provider signs URL parameter values. Router search parsing interprets
+  // JSON literals and can change values such as an OAuth state of "1e3".
+  const readQuery = () => history.location.search
+  const queryString = useSyncExternalStore(
+    history.subscribe,
+    readQuery,
+    readQuery,
+  )
   const consent = useQuery(consentContextOptions(queryString))
   if (!session) return null // The protected parent handles session loading.
 

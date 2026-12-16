@@ -37,21 +37,3 @@ export function consentContextOptions(queryString: string) {
     retry: false,
   })
 }
-
-/**
- * The router hands the validated search as an object (repeated parameters
- * as arrays). The signature check needs the original query string, so this
- * rebuilds it — URLSearchParams re-encodes exactly the way the provider
- * canonicalizes, and order does not matter to the signature.
- */
-export function serializeSearch(
-  search: Record<string, string | string[]>,
-): string {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(search)) {
-    for (const item of Array.isArray(value) ? value : [value]) {
-      params.append(key, item)
-    }
-  }
-  return params.toString()
-}
