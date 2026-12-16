@@ -278,6 +278,20 @@ export const mcpConsentDto = z.object({
 })
 export type McpConsent = z.infer<typeof mcpConsentDto>
 
+/** disconnectMcpClient input: the consent ROW id (never a client id — the
+ * client to revoke is taken from the verified owned consent row). */
+export const disconnectMcpInput = z.strictObject({ consentId: z.uuid() })
+export type DisconnectMcpInput = z.infer<typeof disconnectMcpInput>
+
+/** disconnectMcpClient result: what was revoked for that one client. */
+export const disconnectResultDto = z.object({
+  /** The client the consent belonged to (resolved server-side). */
+  clientId: z.string(),
+  revokedRefreshTokens: z.number().int().nonnegative(),
+  revokedAccessTokens: z.number().int().nonnegative(),
+})
+export type DisconnectResult = z.infer<typeof disconnectResultDto>
+
 /** getMcpIntegrationStatus output — the Settings panel's server side. */
 export const integrationStatusDto = z.object({
   writesEnabled: z.boolean(),

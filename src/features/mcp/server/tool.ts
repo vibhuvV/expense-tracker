@@ -86,7 +86,7 @@ function handlerHasScope(
 /** One shared error mapper: AppError messages are user-readable by contract;
  * anything else stays generic so internals never reach the model context. */
 function errorResult(error: unknown, userId: string, action: string) {
-  logger.info(`mcp ${action} rejected`, userId)
+  logger.info(`mcp ${action} rejected for user ${userId}`)
   const message =
     error instanceof AppError
       ? error.message
@@ -135,7 +135,7 @@ function buildMcpServer(): McpServer {
       try {
         const { saveMcpTransaction } = await import('./service')
         const receipt = await saveMcpTransaction({ userId }, args, new Date())
-        logger.info('mcp add_transaction saved', userId)
+        logger.info(`mcp add_transaction saved for user ${userId}`)
         return {
           content: [
             {
@@ -175,7 +175,7 @@ function buildMcpServer(): McpServer {
       try {
         const { getMcpTransactions } = await import('./service')
         const page = await getMcpTransactions({ userId }, args)
-        logger.info('mcp get_transactions read', userId)
+        logger.info(`mcp get_transactions read for user ${userId}`)
         const lines = page.items.map(
           (entry) =>
             `${entry.dateDisplay} (${entry.date}) ${entry.kind} ${entry.amountDisplay}${entry.category ? ` in ${entry.category}` : ''}${entry.tags.length > 0 ? ` tags: ${entry.tags.join(', ')}` : ''}${entry.notes ? ` notes: ${entry.notes}` : ''} (id ${entry.id})`,
@@ -224,7 +224,7 @@ function buildMcpServer(): McpServer {
           args,
           new Date(),
         )
-        logger.info('mcp get_dashboard_summary read', userId)
+        logger.info(`mcp get_dashboard_summary read for user ${userId}`)
         const joinRows = (
           rows: Array<{ amountDisplay: string; currency: string }>,
         ) =>

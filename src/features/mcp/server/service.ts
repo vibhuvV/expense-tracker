@@ -44,9 +44,11 @@ import {
   addTransactionInput,
   dashboardSummaryInput,
   dashboardSummaryDto,
+  disconnectMcpInput,
   getTransactionsInput,
   mcpReceiptDto,
   type DashboardSummary,
+  type DisconnectResult,
   type McpReceipt,
   type McpTransactionEntry,
   type McpTransactionsPage,
@@ -245,6 +247,51 @@ export function findClientNames(
   clientIds: string[],
 ): Promise<Map<string, string | null>> {
   return repo.findClientNames(clientIds)
+}
+
+/**
+ * The clientIds among the list that are actually linked to the MCP
+ * resource — the status panel's "already filtered to MCP clients"
+ * contract (a plain OAuth consent for some other client must never
+ * surface as an Expense Tracker integration).
+ */
+export function mcpLinkedClientIds(
+  clientIds: string[],
+  mcpResource: string,
+): Promise<Set<string>> {
+  return repo.findMcpLinkedClientIds(clientIds, mcpResource)
+}
+
+/**
+ * Disconnect (plan step 2): revokes the grant AND the tokens. The consent
+ * row is loaded through a SCOPED query first — a foreign or unknown
+ * consentId is a 404 and nothing is touched — and the clientId that names
+ * the token families to delete comes from that verified row, never from
+ * client input. One transaction: refresh tokens (offline_access could mint
+ * new access tokens indefinitely), access tokens, then the consent row.
+ */
+export async function disconnectMcpClient(
+  scope: Scope,
+  input: unknown,
+): Promise<DisconnectResult> {
+  const { consentId } = parseMcpInput(disconnectMcpInput, input)
+  const consent = await repo.findOwnedConsent(scope, consentId)
+  if (!consent) {
+    throw new AppError('NOT_FOUND', 'No such linked client on this account.')
+  }
+  return repo.inMcpTransaction(scope, async (tx) => {
+    const tokens = await repo.deleteClientTokens(scope, consent.clientId, tx)
+    // The consent row is the /mcp gate's source of truth — delete it last,
+    // inside the same transaction, so the gate and the token store agree.
+    if (!(await repo.deleteOwnedConsent(scope, consentId, tx))) {
+      throw new AppError('NOT_FOUND', 'No such linked client on this account.')
+    }
+    return {
+      clientId: consent.clientId,
+      revokedRefreshTokens: tokens.refresh,
+      revokedAccessTokens: tokens.access,
+    }
+  })
 }
 
 /* --------------------------------------------------------------------- *

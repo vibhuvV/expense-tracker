@@ -439,8 +439,13 @@ test('unauthenticated POST /mcp is a 401 with the RFC 9728 challenge', async () 
     `resource_metadata="${ts().baseUrl}/.well-known/oauth-protected-resource/mcp"`,
   )
   expect(challenge).toContain('scope="transactions:create transactions:read"')
-  const body = (await response.json()) as { error?: { code?: number } }
-  expect(body.error?.code).toEqual(expect.any(Number))
+  const body = (await response.json()) as {
+    error?: { code?: number }
+    result?: unknown
+  }
+  // The plugin's own challenge envelope, pinned exactly.
+  expect(body.error?.code).toBe(-32000)
+  expect(body.result).toBeUndefined()
 })
 
 test('a cookie alone never authenticates a tool call', async () => {
@@ -520,6 +525,13 @@ test('discovery is open to any valid token; the WRITE call without transactions:
   const challenge = response.headers.get('www-authenticate') ?? ''
   expect(challenge).toContain('error="insufficient_scope"')
   expect(challenge).toContain('scope="transactions:create"')
+  // The route's own step-up envelope, pinned exactly.
+  const body = (await response.json()) as {
+    error?: { code?: number }
+    result?: unknown
+  }
+  expect(body.error?.code).toBe(-32000)
+  expect(body.result).toBeUndefined()
   const rows = await testDb
     .select({ id: transactions.id })
     .from(transactions)
@@ -570,6 +582,8 @@ test('a read-only token can call the reads but never the write', async () => {
   expect(write.headers.get('www-authenticate') ?? '').toContain(
     'scope="transactions:create"',
   )
+  const writeBody = (await write.json()) as { error?: { code?: number } }
+  expect(writeBody.error?.code).toBe(-32000)
 })
 
 test('a create-only token can call the write (scope-wise) but never the reads', async () => {
@@ -588,6 +602,8 @@ test('a create-only token can call the write (scope-wise) but never the reads', 
     expect(read.headers.get('www-authenticate') ?? '').toContain(
       'scope="transactions:read"',
     )
+    const readBody = (await read.json()) as { error?: { code?: number } }
+    expect(readBody.error?.code).toBe(-32000)
   }
   // Scope-wise the write would pass — the WRITES-disabled release gate is
   // what answers here (200 + explicit error result), proving the scope did
@@ -714,12 +730,14 @@ test('a malformed tool call is rejected by the input schema without writing', as
   expect(response.status).toBe(200)
   const body = (await response.json()) as {
     error?: { code?: number }
-    result?: { isError?: boolean }
+    result?: { isError?: boolean; content?: Array<{ text?: string }> }
   }
-  // Unknown fields (including user ids) are invalid input for the tool.
-  expect(
-    body.error?.code ?? (body.result?.isError === true ? 0 : undefined),
-  ).toEqual(expect.any(Number))
+  // Unknown fields (including user ids) are invalid input for the tool:
+  // exactly ONE envelope — the SDK's tools/call idiom converts input
+  // validation failures into a tool-error RESULT (isError), never a
+  // JSON-RPC error.
+  expect(body.error).toBeUndefined()
+  expect(body.result?.isError).toBe(true)
   const rows = await testDb
     .select({ id: transactions.id })
     .from(transactions)
@@ -894,8 +912,13 @@ describe('grant revocation and the tools/call rate limit (route gate)', () => {
       if (response.status === 429) {
         seen429 = true
         retryAfter = response.headers.get('retry-after')
-        const body = (await response.json()) as { error?: { code?: number } }
-        expect(body.error?.code).toEqual(expect.any(Number))
+        const body = (await response.json()) as {
+          error?: { code?: number }
+          result?: unknown
+        }
+        // The route's own rate-limit envelope, pinned exactly.
+        expect(body.error?.code).toBe(-32000)
+        expect(body.result).toBeUndefined()
       } else {
         expect(response.status).toBe(200)
       }

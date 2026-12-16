@@ -10,6 +10,7 @@ import {
 } from '../../features/auth/contracts'
 import { integrationStatusOptions } from '../../features/mcp/client/consent-query'
 import { ChatGptPanel } from '../../features/mcp/components/chatgpt-panel'
+import { disconnectMcpClient } from '../../features/mcp/server/functions'
 import { updateProfile } from '../../features/auth/server/functions'
 
 /**
@@ -87,27 +88,43 @@ function SettingsRoute() {
         await navigate({ to: '/login' })
       }}
       integrationsSlot={
-        <ChatGptPanel
-          status={
-            statusQuery.data
-              ? {
-                  writesEnabled: statusQuery.data.writesEnabled,
-                  consents: statusQuery.data.consents.map((consent) => ({
-                    id: consent.id,
-                    clientId: consent.clientId,
-                    scopes: consent.scopes,
-                    createdAt: consent.createdAt,
-                  })),
-                }
-              : { writesEnabled: false, consents: [] }
-          }
-          dateFormat={dateFormat}
-          onDisconnect={async (id) => {
-            const { error } = await authClient.oauth2.deleteConsent({ id })
-            if (error) return 'Could not disconnect ChatGPT. Try again.'
-            await statusQuery.refetch()
-          }}
-        />
+        <div>
+          {statusQuery.isError && (
+            <div role="status" className="alert alert-warning mb-3 text-sm">
+              <span>
+                Couldn&apos;t load the ChatGPT connection status. Reload the
+                page to retry — your saved data is unaffected.
+              </span>
+            </div>
+          )}
+          <ChatGptPanel
+            status={
+              statusQuery.data
+                ? {
+                    writesEnabled: statusQuery.data.writesEnabled,
+                    consents: statusQuery.data.consents.map((consent) => ({
+                      id: consent.id,
+                      clientId: consent.clientId,
+                      scopes: consent.scopes,
+                      createdAt: consent.createdAt,
+                    })),
+                  }
+                : { writesEnabled: false, consents: [] }
+            }
+            dateFormat={dateFormat}
+            onDisconnect={async (id) => {
+              try {
+                // Revokes the consent row AND the client's refresh/access
+                // tokens in one transaction (security review, plan step 2) —
+                // outstanding access tokens die immediately.
+                await disconnectMcpClient({ data: { consentId: id } })
+              } catch {
+                return 'Could not disconnect ChatGPT. Try again.'
+              }
+              await statusQuery.refetch()
+            }}
+          />
+        </div>
       }
       categoriesSlot={
         <Link to="/settings/categories" className="btn btn-outline btn-sm">

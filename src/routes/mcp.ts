@@ -15,13 +15,13 @@
  *     (subject, azp). A disconnected (revoked) grant answers 401
  *     invalid_token so the client re-authorizes — outstanding access tokens
  *     die the moment Disconnect deletes the row (reads AND writes alike).
- *  3. Per-tool scope check on tools/call: the tool's required scope must be
+ *  3. Rate limit on tools/call (discovery exempt): per-user, DB-backed so
+ *     every instance shares it; over the limit answers 429 + Retry-After.
+ *  4. Per-tool scope check on tools/call: the tool's required scope must be
  *     in the verified token's scope claim, otherwise the RFC 6750
  *     insufficient_scope challenge is raised for step-up (403, naming the
  *     scope to request). add_transaction needs transactions:create; the
  *     read tools need transactions:read — neither satisfies the other.
- *  4. Rate limit on tools/call (discovery exempt): per-user, DB-backed so
- *     every instance shares it; over the limit answers 429 + Retry-After.
  *
  * - GET/DELETE -> 405 (Streamable HTTP: no SSE sessions are served; only
  *   the 2026-07-28 stateless JSON protocol, see features/mcp/server/tool.ts).
@@ -167,13 +167,13 @@ export const Route = createFileRoute('/mcp')({
             )
 
             if (rpc?.method === 'tools/call') {
-              // 4. Rate limit (per user, before any dispatch; discovery is
+              // 3. Rate limit (per user, before any dispatch; discovery is
               // exempt by only counting tools/call).
               const verdict = await gate.consumeToolCall({ userId }, new Date())
               if (!verdict.allowed) {
                 return rateLimitedResponse(verdict.retryAfterSeconds)
               }
-              // 3. Per-tool scope enforcement — the documented 403 step-up
+              // 4. Per-tool scope enforcement — the documented 403 step-up
               // challenge naming the scope the client must request, built
               // directly (see gate.insufficientScopeChallenge: the plugin's
               // thrown-error translation cannot cross the build's chunks).

@@ -20,15 +20,19 @@ vi.mock('../../src/db/client', async () => {
   return { pool: helpers.pool, db: helpers.testDb }
 })
 
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { Scope } from '../../src/db/owned'
 import { db } from '../../src/db/client'
 import {
   entityRevisions,
   mcpRateLimits,
   mcpRequests,
+  oauthAccessTokens,
+  oauthClientResources,
   oauthClients,
   oauthConsents,
+  oauthRefreshTokens,
+  oauthResources,
   transactions as transactionsTable,
   users,
 } from '../../src/db/schema'
@@ -43,10 +47,13 @@ import {
   MCP_TOOL_CALLS_PER_HOUR,
 } from '../../src/features/mcp/server/gate'
 import {
+  disconnectMcpClient,
   getMcpDashboardSummary,
   getMcpTransactions,
+  mcpLinkedClientIds,
   saveMcpTransaction,
 } from '../../src/features/mcp/server/service'
+import { mcpResource } from '../../src/server/auth'
 import { createGoal } from '../../src/features/goals/server/service'
 import { setBudget } from '../../src/features/budgets/server/service'
 import { createTransaction } from '../../src/features/transactions/server/service'
@@ -667,5 +674,258 @@ describe('grant revocation + tools/call rate limit (gate)', () => {
     expect(verdictB.allowed).toBe(true)
     const rows = await db.select().from(mcpRateLimits)
     expect(rows).toHaveLength(2)
+  })
+})
+
+describe('disconnectMcpClient — revoke the grant AND the tokens', () => {
+  const OTHER_CLIENT_ID = 'mcp-other-client'
+
+  /** Consents A↔CLIENT_ID, A↔OTHER_CLIENT_ID, B↔CLIENT_ID, with token rows
+   * per pair (two of each family for A↔CLIENT_ID, one elsewhere). */
+  let consentA_Mcp: string
+  let consentA_Other: string
+  let consentB_Mcp: string
+
+  beforeEach(async () => {
+    await db
+      .insert(oauthClients)
+      .values([
+        {
+          id: crypto.randomUUID(),
+          clientId: CLIENT_ID,
+          redirectUris: ['http://127.0.0.1/loopback-callback'],
+        },
+        {
+          id: crypto.randomUUID(),
+          clientId: OTHER_CLIENT_ID,
+          redirectUris: ['http://127.0.0.1/loopback-callback'],
+        },
+      ])
+      .onConflictDoNothing({ target: oauthClients.clientId })
+    const consents = await db
+      .insert(oauthConsents)
+      .values([
+        {
+          id: crypto.randomUUID(),
+          clientId: CLIENT_ID,
+          userId: userA,
+          scopes: ['transactions:create', 'transactions:read'],
+        },
+        {
+          id: crypto.randomUUID(),
+          clientId: OTHER_CLIENT_ID,
+          userId: userA,
+          scopes: ['profile'],
+        },
+        {
+          id: crypto.randomUUID(),
+          clientId: CLIENT_ID,
+          userId: userB,
+          scopes: ['transactions:read'],
+        },
+      ])
+      .returning({
+        id: oauthConsents.id,
+        userId: oauthConsents.userId,
+        clientId: oauthConsents.clientId,
+      })
+    consentA_Mcp =
+      consents.find((row) => row.userId === userA && row.clientId === CLIENT_ID)
+        ?.id ?? ''
+    consentA_Other =
+      consents.find(
+        (row) => row.userId === userA && row.clientId === OTHER_CLIENT_ID,
+      )?.id ?? ''
+    consentB_Mcp = consents.find((row) => row.userId === userB)?.id ?? ''
+
+    const refreshRows: Array<typeof oauthRefreshTokens.$inferInsert> = []
+    const accessRows: Array<typeof oauthAccessTokens.$inferInsert> = []
+    const pairs = [
+      [userA, CLIENT_ID],
+      [userA, CLIENT_ID],
+      [userA, OTHER_CLIENT_ID],
+      [userB, CLIENT_ID],
+    ] as const
+    for (const [pairIndex, [userId, clientId]] of pairs.entries()) {
+      refreshRows.push({
+        id: crypto.randomUUID(),
+        token: `rt-${pairIndex}-${clientId}-${userId.slice(0, 8)}`,
+        clientId,
+        userId,
+        scopes: ['transactions:read'],
+      })
+      accessRows.push({
+        id: crypto.randomUUID(),
+        token: `at-${pairIndex}-${clientId}-${userId.slice(0, 8)}`,
+        clientId,
+        userId,
+        scopes: ['transactions:read'],
+      })
+    }
+    await db.insert(oauthRefreshTokens).values(refreshRows)
+    await db.insert(oauthAccessTokens).values(accessRows)
+  })
+
+  /** Token rows of ONE (user, client) pair. */
+  async function tokenCount(userId: string, clientId: string) {
+    const [refresh, access] = await Promise.all([
+      db
+        .select({ id: oauthRefreshTokens.id })
+        .from(oauthRefreshTokens)
+        .where(
+          and(
+            eq(oauthRefreshTokens.userId, userId),
+            eq(oauthRefreshTokens.clientId, clientId),
+          ),
+        ),
+      db
+        .select({ id: oauthAccessTokens.id })
+        .from(oauthAccessTokens)
+        .where(
+          and(
+            eq(oauthAccessTokens.userId, userId),
+            eq(oauthAccessTokens.clientId, clientId),
+          ),
+        ),
+    ])
+    return { refresh: refresh.length, access: access.length }
+  }
+
+  test('one call revokes the consent and BOTH token families of that client only', async () => {
+    const result = await disconnectMcpClient(scopeA, {
+      consentId: consentA_Mcp,
+    })
+    expect(result).toEqual({
+      clientId: CLIENT_ID,
+      revokedRefreshTokens: 2,
+      revokedAccessTokens: 2,
+    })
+    // The consent row is gone.
+    const consentRows = await db
+      .select({ id: oauthConsents.id })
+      .from(oauthConsents)
+      .where(eq(oauthConsents.id, consentA_Mcp))
+    expect(consentRows).toHaveLength(0)
+    // The disconnected client's tokens are gone for user A…
+    expect(await tokenCount(userA, CLIENT_ID)).toEqual({
+      refresh: 0,
+      access: 0,
+    })
+    // …while the SAME user's other client keeps its rows and consent…
+    expect(await tokenCount(userA, OTHER_CLIENT_ID)).toEqual({
+      refresh: 1,
+      access: 1,
+    })
+    const otherConsent = await db
+      .select({ id: oauthConsents.id })
+      .from(oauthConsents)
+      .where(eq(oauthConsents.id, consentA_Other))
+    expect(otherConsent).toHaveLength(1)
+    // …and user B's rows for the SAME client survive (scope, never client-wide).
+    expect(await tokenCount(userB, CLIENT_ID)).toEqual({
+      refresh: 1,
+      access: 1,
+    })
+    const bConsent = await db
+      .select({ id: oauthConsents.id })
+      .from(oauthConsents)
+      .where(eq(oauthConsents.id, consentB_Mcp))
+    expect(bConsent).toHaveLength(1)
+  })
+
+  test('a consent belonging to ANOTHER user answers 404 and deletes nothing', async () => {
+    const beforeB = await tokenCount(userB, CLIENT_ID)
+    const error = await appErrorOf(
+      disconnectMcpClient(scopeA, { consentId: consentB_Mcp }),
+    )
+    expect(error.code).toBe('NOT_FOUND')
+    // Nothing moved: B's consent and tokens are untouched.
+    const consentRows = await db
+      .select({ id: oauthConsents.id })
+      .from(oauthConsents)
+      .where(eq(oauthConsents.id, consentB_Mcp))
+    expect(consentRows).toHaveLength(1)
+    expect(await tokenCount(userB, CLIENT_ID)).toEqual(beforeB)
+  })
+
+  test('an unknown consentId answers 404', async () => {
+    const error = await appErrorOf(
+      disconnectMcpClient(scopeA, { consentId: crypto.randomUUID() }),
+    )
+    expect(error.code).toBe('NOT_FOUND')
+  })
+
+  test('a non-uuid consentId is a VALIDATION, not a lookup', async () => {
+    const error = await appErrorOf(
+      disconnectMcpClient(scopeA, { consentId: 'not-a-uuid' }),
+    )
+    expect(error.code).toBe('VALIDATION')
+  })
+
+  test('the /mcp gate flips for the disconnected client and ONLY that client', async () => {
+    expect(await isGrantActive(scopeA, CLIENT_ID)).toBe(true)
+    expect(await isGrantActive(scopeA, OTHER_CLIENT_ID)).toBe(true)
+    await disconnectMcpClient(scopeA, { consentId: consentA_Mcp })
+    // The route's grant check (unchanged code) now refuses this client.
+    expect(await isGrantActive(scopeA, CLIENT_ID)).toBe(false)
+    // The other client's grant is untouched.
+    expect(await isGrantActive(scopeA, OTHER_CLIENT_ID)).toBe(true)
+  })
+})
+
+describe('mcpLinkedClientIds — the status panel MCP filter', () => {
+  test('only clients linked to the MCP resource survive', async () => {
+    const UNLINKED_CLIENT_ID = 'mcp-unlinked-client'
+    await db
+      .insert(oauthClients)
+      .values([
+        {
+          id: crypto.randomUUID(),
+          clientId: CLIENT_ID,
+          redirectUris: ['http://127.0.0.1/loopback-callback'],
+        },
+        {
+          id: crypto.randomUUID(),
+          clientId: UNLINKED_CLIENT_ID,
+          redirectUris: ['http://127.0.0.1/loopback-callback'],
+        },
+      ])
+      .onConflictDoNothing({ target: oauthClients.clientId })
+    // The MCP resource row (identifier = the app's canonical resource) and
+    // the client↔resource link for CLIENT_ID only.
+    await db
+      .insert(oauthResources)
+      .values({
+        id: crypto.randomUUID(),
+        identifier: mcpResource,
+        name: 'Expense Tracker MCP',
+      })
+      .onConflictDoNothing({ target: oauthResources.identifier })
+    await db
+      .insert(oauthClientResources)
+      .values({
+        id: crypto.randomUUID(),
+        clientId: CLIENT_ID,
+        resourceId: mcpResource,
+      })
+      .onConflictDoNothing({
+        target: [
+          oauthClientResources.clientId,
+          oauthClientResources.resourceId,
+        ],
+      })
+
+    const linked = await mcpLinkedClientIds(
+      [CLIENT_ID, UNLINKED_CLIENT_ID, 'never-registered'],
+      mcpResource,
+    )
+    expect([...linked]).toEqual([CLIENT_ID])
+    // A plain OAuth client without a resource link is NOT an integration.
+    expect(linked.has(UNLINKED_CLIENT_ID)).toBe(false)
+    expect(linked.has('never-registered')).toBe(false)
+  })
+
+  test('an empty input short-circuits to an empty set', async () => {
+    expect([...(await mcpLinkedClientIds([], mcpResource))]).toEqual([])
   })
 })

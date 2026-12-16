@@ -17,8 +17,12 @@ import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
 import {
   mcpRateLimits,
   mcpRequests,
+  oauthAccessTokens,
+  oauthClientResources,
   oauthClients,
   oauthConsents,
+  oauthRefreshTokens,
+  oauthResources,
   users,
 } from '../../../db/schema'
 import type * as schema from '../../../db/schema'
@@ -127,9 +131,10 @@ export async function findUserDisplayPrefs(
 /**
  * The grant-revocation check (plan step 2): an ACTIVE oauth_consents row
  * for (user, client) must exist before any JSON-RPC dispatch. Deleting the
- * row (the Settings Disconnect action) therefore cuts off outstanding
- * access tokens immediately — the route answers 401 so the client
- * re-authorizes.
+ * row — which `disconnectMcpClient` does TOGETHER WITH the client's token
+ * rows — cuts off outstanding access tokens immediately: the /mcp gate
+ * answers 401, and the provider's own token store no longer has anything
+ * to mint or honour for that client.
  */
 export async function hasActiveGrant(
   scope: Scope,
@@ -147,6 +152,114 @@ export async function hasActiveGrant(
     )
     .limit(1)
   return row !== undefined
+}
+
+/** The user's own consent row, narrowed to the Disconnect's needs. */
+export interface OwnedConsentRow {
+  id: string
+  clientId: string
+}
+
+/** The consent row ONLY when it belongs to the scope user (404 upstream). */
+export async function findOwnedConsent(
+  scope: Scope,
+  consentId: string,
+): Promise<OwnedConsentRow | undefined> {
+  const [row] = await db
+    .select({ id: oauthConsents.id, clientId: oauthConsents.clientId })
+    .from(oauthConsents)
+    .where(
+      and(
+        eq(oauthConsents.id, consentId),
+        eq(oauthConsents.userId, scope.userId),
+      ),
+    )
+    .limit(1)
+  return row
+}
+
+/** How many token rows of each family were revoked for one client. */
+export interface RevokedTokens {
+  refresh: number
+  access: number
+}
+
+/**
+ * Deletes BOTH token families of one client for the scope user, inside the
+ * caller's transaction: the refresh tokens (which could mint new access
+ * tokens indefinitely) first, then the access tokens. The clientId comes
+ * from the VERIFIED OWNED consent row — never from client input.
+ */
+export async function deleteClientTokens(
+  scope: Scope,
+  clientId: string,
+  tx: McpTransactionWrite,
+): Promise<RevokedTokens> {
+  const refresh = await tx
+    .delete(oauthRefreshTokens)
+    .where(
+      and(
+        eq(oauthRefreshTokens.userId, scope.userId),
+        eq(oauthRefreshTokens.clientId, clientId),
+      ),
+    )
+    .returning({ id: oauthRefreshTokens.id })
+  const access = await tx
+    .delete(oauthAccessTokens)
+    .where(
+      and(
+        eq(oauthAccessTokens.userId, scope.userId),
+        eq(oauthAccessTokens.clientId, clientId),
+      ),
+    )
+    .returning({ id: oauthAccessTokens.id })
+  return { refresh: refresh.length, access: access.length }
+}
+
+/** Deletes the user's own consent row; false when it was already gone. */
+export async function deleteOwnedConsent(
+  scope: Scope,
+  consentId: string,
+  tx: McpTransactionWrite,
+): Promise<boolean> {
+  const rows = await tx
+    .delete(oauthConsents)
+    .where(
+      and(
+        eq(oauthConsents.id, consentId),
+        eq(oauthConsents.userId, scope.userId),
+      ),
+    )
+    .returning({ id: oauthConsents.id })
+  return rows.length > 0
+}
+
+/**
+ * The clientIds among the list that are linked to the given MCP resource
+ * (oauth_client_resources ↔ oauth_resources.identifier) — the "already
+ * filtered to MCP clients" contract of the integration status panel.
+ */
+export async function findMcpLinkedClientIds(
+  clientIds: string[],
+  resourceIdentifier: string,
+): Promise<Set<string>> {
+  const linked = new Set<string>()
+  if (clientIds.length === 0) return linked
+  const rows = await db
+    .select({ clientId: oauthClientResources.clientId })
+    .from(oauthClientResources)
+    .innerJoin(
+      oauthResources,
+      eq(oauthResources.identifier, oauthClientResources.resourceId),
+    )
+    .where(
+      and(
+        inArray(oauthClientResources.clientId, clientIds),
+        eq(oauthResources.identifier, resourceIdentifier),
+      ),
+    )
+  for (const row of rows) linked.add(row.clientId)
+  return linked
 }
 
 /** Display name per client id (unknown ids map to null — shown as claims). */
