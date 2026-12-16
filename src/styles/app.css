@@ -285,6 +285,18 @@
   }
 }
 
+.mobile-tab-bar {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Keep tab labels clear of rounded corners even when an installed app
+   reports a zero bottom inset. */
+@media (display-mode: standalone) {
+  .mobile-tab-bar {
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .font-display {
   font-family: Georgia, 'Times New Roman', serif;
   font-weight: 500;

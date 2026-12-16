@@ -35,9 +35,9 @@ function DashboardSkeleton() {
   return (
     <div role="status" className="space-y-6">
       <span className="sr-only">Loading the dashboard…</span>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {Array.from({ length: 4 }, (_, index) => (
-          <LoadingSkeleton key={index} className="h-24 rounded-box" />
+      <div className="grid gap-4 lg:grid-cols-[1fr_2fr]">
+        {Array.from({ length: 2 }, (_, index) => (
+          <LoadingSkeleton key={index} className="h-48 rounded-box" />
         ))}
       </div>
       <LoadingSkeleton className="h-72 rounded-box" />

@@ -173,7 +173,7 @@ function BottomTabBar() {
   return (
     <nav
       aria-label="Mobile"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100 pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="mobile-tab-bar fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100 md:hidden"
     >
       <ul className="grid grid-cols-5">
         {MOBILE_TABS.map((item) => (

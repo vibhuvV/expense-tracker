@@ -3,12 +3,11 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   PiggyBank,
-  Percent,
+  ChartNoAxesCombined,
   Minus,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { Money } from '../../../components/money'
 import { formatMoney } from '../../../lib/money'
@@ -62,70 +61,68 @@ function DeltaBadge({
   )
 }
 
-function KpiCard({
+function MetricTitle({
   icon: Icon,
-  featured,
   title,
-  delta,
-  upIsGood,
-  children,
 }: {
-  featured?: boolean
   icon: LucideIcon
   title: string
-  delta?: CurrencyDelta
-  upIsGood?: boolean
-  children: ReactNode
 }) {
   return (
-    <div
-      className={`surface min-w-0 p-3 sm:p-4 ${featured ? 'savings-panel' : ''}`}
-    >
-      <h3 className="flex items-center gap-2 text-xs font-medium text-base-content/80 sm:text-sm">
-        <span className="grid size-7 shrink-0 place-items-center rounded-field bg-primary/10 text-primary">
-          <Icon aria-hidden="true" className="size-4" />
-        </span>
-        {title}
-      </h3>
-      <div className="mt-3 space-y-0.5 tracking-tight tabular-nums [overflow-wrap:anywhere]">
-        {children}
-      </div>
-      {delta ? (
-        <div className="mt-2">
-          <DeltaBadge delta={delta} upIsGood={upIsGood ?? true} />
-        </div>
-      ) : null}
+    <h3 className="flex items-center gap-2 text-sm font-medium text-base-content/80">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+        <Icon aria-hidden="true" className="size-4" />
+      </span>
+      {title}
+    </h3>
+  )
+}
+
+// Size against the available column, including when the sidebar is visible.
+// Reserve space for each formatted character, including the sign and grouping.
+function AmountLines({
+  totals,
+  signed = false,
+}: {
+  totals: CurrencyTotal[]
+  signed?: boolean
+}) {
+  return (
+    <div className="@container space-y-1 whitespace-nowrap font-semibold leading-tight tracking-tight">
+      {totals.length === 0 && <p className="text-base-content/40">—</p>}
+      {totals.map(({ currency, amountMinor }) => {
+        const value = `${signed && amountMinor > 0 ? '+' : ''}${formatMoney(amountMinor, currency)}`
+        return (
+          <Money
+            key={currency}
+            value={value}
+            style={{ fontSize: `min(1em, ${155 / value.length}cqi)` }}
+            className={signed && amountMinor < 0 ? 'block text-error' : 'block'}
+          />
+        )
+      })}
     </div>
   )
 }
 
-/** One line per currency; signed savings keep formatMoney's leading minus. */
-function AmountLines({
+function CashFlow({
+  title,
   totals,
-  signed,
+  delta,
 }: {
-  totals: MonthKpis['income']
-  signed?: boolean
+  title: 'Income' | 'Expenses'
+  totals: CurrencyTotal[]
+  delta?: CurrencyDelta
 }) {
-  if (totals.length === 0) {
-    return (
-      <p className="block text-base font-semibold sm:text-xl xl:text-2xl text-base-content/40">
-        —
-      </p>
-    )
-  }
+  const income = title === 'Income'
   return (
-    <>
-      {totals.map((total) => (
-        <Money
-          key={total.currency}
-          value={`${signed && total.amountMinor > 0 ? '+' : ''}${formatMoney(total.amountMinor, total.currency)}`}
-          className={`block text-base font-semibold sm:text-xl xl:text-2xl ${
-            signed && total.amountMinor < 0 ? 'text-error' : ''
-          }`}
-        />
-      ))}
-    </>
+    <div className="min-w-0 space-y-2">
+      <MetricTitle icon={income ? ArrowDownLeft : ArrowUpRight} title={title} />
+      <div className="text-2xl">
+        <AmountLines totals={totals} />
+      </div>
+      {delta && <DeltaBadge delta={delta} upIsGood={income} />}
+    </div>
   )
 }
 
@@ -141,52 +138,53 @@ export function KpiCards({
   return (
     <section
       aria-label="This month's key numbers"
-      className="grid grid-cols-2 gap-3 xl:grid-cols-5"
+      className="@container/summary"
     >
-      <KpiCard
-        icon={ArrowDownLeft}
-        title="Income"
-        delta={deltas.income[0]}
-        upIsGood
-      >
-        <AmountLines totals={kpis.income} />
-      </KpiCard>
-      <KpiCard
-        icon={ArrowUpRight}
-        title="Expenses"
-        delta={deltas.expenses[0]}
-        upIsGood={false}
-      >
-        <AmountLines totals={kpis.expenses} />
-      </KpiCard>
-      <KpiCard icon={TrendingUp} title="Monthly investments">
-        <AmountLines totals={investments} />
-        <p className="text-xs text-base-content/70">Included in expenses</p>
-      </KpiCard>
-      <KpiCard featured icon={PiggyBank} title="Savings">
-        <AmountLines totals={kpis.savings} signed />
-      </KpiCard>
-      <KpiCard icon={Percent} title="Savings rate">
-        {kpis.savingsRate.length === 0 ? (
-          <p className="block text-base font-semibold sm:text-xl xl:text-2xl text-base-content/40">
-            —
-          </p>
-        ) : (
-          kpis.savingsRate.map((entry) => (
-            <p
-              key={entry.currency}
-              className="block text-base font-semibold sm:text-xl xl:text-2xl"
-            >
-              {entry.rate === null ? (
-                <span className="text-base-content/40">—</span>
-              ) : (
-                // Display rounding of the read-model ratio (0.25 → '25%').
-                `${Math.round(entry.rate * 100)}%`
-              )}
-            </p>
-          ))
-        )}
-      </KpiCard>
+      <div className="grid gap-4 @min-[48rem]/summary:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <div className="savings-panel flex flex-col justify-between gap-5 p-5">
+          <div className="space-y-3 text-3xl">
+            <MetricTitle icon={PiggyBank} title="Savings" />
+            <AmountLines totals={kpis.savings} signed />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/20 pt-4">
+            <h3 className="text-sm font-medium">Savings rate</h3>
+            <div className="text-lg font-semibold tabular-nums">
+              {kpis.savingsRate.length === 0 && '—'}
+              {kpis.savingsRate.map(({ currency, rate }) => (
+                <p key={currency}>{rate === null ? '—' : roundPercent(rate)}</p>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="surface grid min-w-0 gap-4 p-5">
+          <div className="grid gap-4 @min-[30rem]/summary:grid-cols-2">
+            <CashFlow
+              title="Income"
+              totals={kpis.income}
+              delta={deltas.income[0]}
+            />
+            <CashFlow
+              title="Expenses"
+              totals={kpis.expenses}
+              delta={deltas.expenses[0]}
+            />
+          </div>
+          <div className="grid items-center gap-2 border-t border-base-300/70 pt-4 @min-[30rem]/summary:grid-cols-[auto_1fr]">
+            <div>
+              <MetricTitle
+                icon={ChartNoAxesCombined}
+                title="Monthly investments"
+              />
+              <p className="pl-10 text-xs text-base-content/70">
+                Included in expenses
+              </p>
+            </div>
+            <div className="min-w-0 text-xl @min-[30rem]/summary:text-right">
+              <AmountLines totals={investments} />
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   )
 }

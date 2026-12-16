@@ -399,7 +399,7 @@ export function TransactionsPage({
       </div>
 
       {flashMessage && (
-        <div className="fixed bottom-20 left-1/2 z-40 flex w-max max-w-[calc(100dvw-2rem)] -translate-x-1/2 items-center gap-3 rounded-box bg-base-content px-4 py-3 text-sm text-base-100 shadow-lg md:bottom-10">
+        <div className="fixed bottom-24 left-1/2 z-40 flex w-max max-w-[calc(100dvw-2rem)] -translate-x-1/2 items-center gap-3 rounded-box bg-base-content px-4 py-3 text-sm text-base-100 shadow-lg md:bottom-10">
           <span role="status">{flashMessage}</span>
           {undoId && (
             <button

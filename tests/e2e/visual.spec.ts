@@ -67,6 +67,20 @@ async function checkDashboardLayout(page: Page) {
   await expect(
     page.getByRole('heading', { name: 'Savings rate' }),
   ).toBeVisible()
+  const summary = page.getByRole('region', { name: "This month's key numbers" })
+  const totals = summary.locator('span.tabular-nums.block')
+  await expect(totals.filter({ hasText: '₹12,34,56,789.12' })).toBeVisible()
+  for (const amount of await totals.all()) {
+    const fits = await amount.evaluate((element) => {
+      const text = document.createRange()
+      text.selectNodeContents(element)
+      return (
+        text.getClientRects().length === 1 &&
+        element.scrollWidth <= element.clientWidth
+      )
+    })
+    expect(fits).toBe(true)
+  }
   await checkWidth(page)
 }
 
@@ -120,7 +134,7 @@ test('visual: account screens at phone and desktop widths in both themes', async
   await expect(
     page.getByRole('button', { name: 'Add your first transaction' }),
   ).toBeVisible()
-  await quickAdd(page, 'income', '50000', 'Salary')
+  await quickAdd(page, 'income', '123456789.12', 'Salary')
   await quickAdd(page, 'expense', '250', 'Groceries')
   await quickAdd(page, 'expense', '4000', 'Groceries')
   await checkUndo(page, 'dark')
