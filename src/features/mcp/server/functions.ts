@@ -1,15 +1,14 @@
 /**
- * CONSENT-ONLY server functions for the MCP consent page (plan step 2, FE-1).
- * NOTE FOR THE ORCHESTRATOR: this file is deliberately suffixed
- * `-CONSENT-ONLY` — reconcile it with the backend slice's
- * src/features/mcp/server/functions.ts rather than duplicating.
+ * MCP server functions (Architecture §3/§7 — the feature's only
+ * createServerFn module). Two session-protected POST functions:
  *
- * `loadConsentContext` is the server-side trust boundary of /consent:
- * it verifies the signed OAuth query with the provider's secret (the
- * signature covers every authorize parameter and expires with the code),
- * then loads the requesting client. The page NEVER renders a consent form
- * when verification fails, and the result only carries metadata the page
- * actually displays — never client secrets or the redirect_uris list.
+ * `loadConsentContext` is the server-side trust boundary of /consent
+ * (plan step 2): it verifies the signed OAuth query with the provider's
+ * secret (the signature covers every authorize parameter and expires with
+ * the code), then loads the requesting client. The page NEVER renders a
+ * consent form when verification fails, and the result only carries
+ * metadata the page actually displays — never client secrets or the
+ * redirect_uris list.
  *
  * The function fails CLOSED: any unexpected error (unknown or disabled
  * client, network, …) resolves to `{ status: 'invalid' }` instead of
@@ -17,13 +16,11 @@
  * form. The session boundary is still `sessionMiddleware`; this handler
  * only adds the OAuth-specific checks on top.
  *
- * `getMcpIntegrationStatus` (BE-2, plan step 2) is appended here while the
- * canonical functions.ts fold is deferred: it is the Settings →
- * Integrations panel's server side — whether writes are enabled, the
- * endpoint URL to copy into the client, the user's time zone and the
- * user's ACTIVE consent grants (the rows the Disconnect action deletes;
- * deleting one immediately cuts off that client's outstanding access
- * tokens at the /mcp gate).
+ * `getMcpIntegrationStatus` is the Settings → Integrations panel's server
+ * side — whether writes are enabled, the endpoint URL to copy into the
+ * client, the user's time zone and the user's ACTIVE consent grants (the
+ * rows the Disconnect action deletes; deleting one immediately cuts off
+ * that client's outstanding access tokens at the /mcp gate).
  */
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
@@ -133,7 +130,9 @@ export const getMcpIntegrationStatus = createServerFn({ method: 'POST' })
         import('../../../server/auth'),
         import('@tanstack/react-start/server'),
         import('../../../lib/env'),
-        import('./repo'),
+        // Architecture §3: functions files never import a repo — the
+        // client-name lookup goes through the feature's service.
+        import('./service'),
       ])
 
       // The provider's session-protected consent list — the rows the

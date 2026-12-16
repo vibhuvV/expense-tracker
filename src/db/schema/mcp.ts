@@ -45,6 +45,10 @@ export const mcpRequests = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** Set when the receipt is stored on the claim (same transaction). */
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (t) => [
     unique('mcp_requests_id_user_id_unique').on(t.id, t.userId),
@@ -66,6 +70,13 @@ export const mcpRateLimits = pgTable(
     windowStartedAt: timestamp('window_started_at', {
       withTimezone: true,
     }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** Every upsert touches the row (even a same-window increment). */
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (t) => [
     unique('mcp_rate_limits_id_user_id_unique').on(t.id, t.userId),

@@ -71,6 +71,13 @@
       "when": 1797434314284,
       "tag": "0009_chief_chamber",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797440302104,
+      "tag": "0010_silly_wonder_man",
+      "breakpoints": true
     }
   ]
 }

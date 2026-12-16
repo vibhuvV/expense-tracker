@@ -6,7 +6,7 @@ import {
   ConsentDecision,
   ConsentErrorState,
 } from '../../src/features/mcp/components/consent-page'
-import type { ConsentRequest } from '../../src/features/mcp/server/functions-consent-only'
+import type { ConsentRequest } from '../../src/features/mcp/server/functions'
 import { CREATE_SCOPE } from '../../src/features/mcp/components/scope-copy'
 
 afterEach(cleanup)

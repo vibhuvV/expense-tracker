@@ -3,7 +3,7 @@ import { queryOptions } from '@tanstack/react-query'
 import {
   getMcpIntegrationStatus,
   loadConsentContext,
-} from '../server/functions-consent-only'
+} from '../server/functions'
 
 /**
  * MCP feature query keys (one place, per Architecture §7). The consent

@@ -231,9 +231,20 @@ export async function saveMcpTransaction(
       dateDisplay: formatDay(dto.date, prefs.dateFormat),
       duplicated: false,
     }
-    await repo.storeClaimResult(scope, args.requestId, receipt, tx)
+    await repo.storeClaimResult(scope, args.requestId, receipt, now, tx)
     return receipt
   })
+}
+
+/**
+ * Display name per OAuth client id (unknown ids map to null — shown as
+ * claims). The functions file reaches data only through this service
+ * (Architecture §3): the underlying read lives in the repo.
+ */
+export function findClientNames(
+  clientIds: string[],
+): Promise<Map<string, string | null>> {
+  return repo.findClientNames(clientIds)
 }
 
 /* --------------------------------------------------------------------- *

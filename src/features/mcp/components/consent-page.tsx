@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 
-import type { ConsentRequest } from '../server/functions-consent-only'
+import type { ConsentRequest } from '../server/functions'
 
 import { CATEGORY_MATCHING_NOTE, CREATE_SCOPE, scopeCopy } from './scope-copy'
 

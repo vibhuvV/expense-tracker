@@ -100,11 +100,12 @@ export async function storeClaimResult(
   scope: Scope,
   requestId: string,
   result: unknown,
+  now: Date,
   tx: McpTransactionWrite,
 ): Promise<void> {
   await tx
     .update(mcpRequests)
-    .set({ result })
+    .set({ result, updatedAt: now })
     .where(
       ownedFilter(mcpRequests, scope, eq(mcpRequests.requestId, requestId)),
     )
@@ -188,11 +189,13 @@ export async function bumpToolCallUsage(
         id: crypto.randomUUID(),
         count: 1,
         windowStartedAt: now,
+        updatedAt: now,
       }),
     )
     .onConflictDoUpdate({
       target: mcpRateLimits.userId,
       set: {
+        updatedAt: now,
         count: sql`case
           when ${mcpRateLimits.windowStartedAt} <= ${windowStart} then 1
           else ${mcpRateLimits.count} + 1 end`,

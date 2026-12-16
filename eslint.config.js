@@ -39,9 +39,8 @@ const BOUNDARIES = [
   {
     file: UI_FILE,
     forbidden: /^src\/features\/[^/]+\/server\//u,
-    allowed:
-      /^src\/features\/[^/]+\/server\/functions(?:-[a-z0-9-]+)?(\.[cm]?[jt]sx?)?$/u,
-    why: 'UI may import a feature server module only via its functions.ts (or a feature-scoped functions-*.ts split)',
+    allowed: /^src\/features\/[^/]+\/server\/functions(\.[cm]?[jt]sx?)?$/u,
+    why: 'UI may import a feature server module only via its functions.ts',
   },
   {
     // Repos import only src/db/schema, src/db/owned.ts and drizzle-orm;
@@ -142,11 +141,7 @@ export default [
     // shared sessionMiddleware) — Architecture §7 / ADR-0004. The Start
     // compiler transforms only literal chains, so no factory may wrap them.
     files: ['src/**/*.{ts,tsx}'],
-    ignores: [
-      'src/server/**',
-      'src/features/*/server/functions.ts',
-      'src/features/*/server/functions-*.ts',
-    ],
+    ignores: ['src/server/**', 'src/features/*/server/functions.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
