@@ -40,7 +40,16 @@ test('creates an expense with the entered name, color, icon and fixed flag', asy
     .getByRole('radio', { name: 'Teal' })
     .click()
   await dialog.getByRole('combobox', { name: 'Icon' }).selectOptions('gift')
+  const preview = dialog.getByRole('group', { name: 'Category preview' })
+  await expect.element(preview.getByText('Kids')).toBeInTheDocument()
+  await expect
+    .element(preview.getByText('Icon: Gift, color: #14b8a6'))
+    .toBeInTheDocument()
+  await expect
+    .element(preview.getByText('Variable expense'))
+    .toBeInTheDocument()
   await dialog.getByRole('checkbox', { name: 'Fixed expense' }).click()
+  await expect.element(preview.getByText('Fixed expense')).toBeInTheDocument()
   await dialog.getByRole('button', { name: 'Add category' }).click()
 
   await expect.element(dialog).not.toBeInTheDocument()

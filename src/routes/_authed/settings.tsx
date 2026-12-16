@@ -98,19 +98,9 @@ function SettingsRoute() {
         />
       }
       categoriesSlot={
-        <Link
-          to="/settings/categories"
-          className="card w-full border border-base-300 bg-base-200/40 hover:bg-base-200"
-        >
-          <div className="card-body gap-1 p-4">
-            <h2 className="card-title text-base">
-              <Tag aria-hidden="true" className="size-4" />
-              Categories
-            </h2>
-            <p className="text-sm text-base-content/70">
-              Manage expense and income categories.
-            </p>
-          </div>
+        <Link to="/settings/categories" className="btn btn-outline btn-sm">
+          <Tag aria-hidden="true" className="size-4" />
+          Categories
         </Link>
       }
     />

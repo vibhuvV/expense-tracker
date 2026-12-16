@@ -1,9 +1,11 @@
 import { useForm } from '@tanstack/react-form'
-import { Plus, Tag } from 'lucide-react'
+import { Pencil, Plus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import type { z } from 'zod'
 
 import { Modal } from '../../../components/modal'
+import { TooltipButton } from '../../../components/tooltip-button'
+import { CategorySymbol } from './category-symbol'
 import {
   getCategoryIcon,
   categoryColors,
@@ -159,18 +161,28 @@ export function CategoryDialog({
     <>
       <form.Subscribe selector={(state) => state.isSubmitting}>
         {(submitting) => (
-          <button
+          <TooltipButton
             ref={trigger}
             type="button"
-            className={`btn ${editing ? 'btn-sm btn-ghost' : 'btn-primary'}`}
+            className={
+              editing
+                ? 'btn btn-square btn-ghost size-10 @lg:size-9'
+                : 'btn btn-primary'
+            }
             aria-disabled={disabled || submitting || undefined}
             aria-haspopup="dialog"
             aria-label={category ? `Edit ${category.name}` : undefined}
             onClick={open}
           >
-            {!editing && <Plus aria-hidden="true" className="size-4" />}
-            {editing ? 'Edit' : title}
-          </button>
+            {editing ? (
+              <Pencil aria-hidden="true" className="size-4" />
+            ) : (
+              <>
+                <Plus aria-hidden="true" className="size-4" />
+                {title}
+              </>
+            )}
+          </TooltipButton>
         )}
       </form.Subscribe>
       <Modal
@@ -215,9 +227,29 @@ export function CategoryDialog({
         }
       >
         <div className="space-y-3">
-          <p className="text-sm capitalize text-base-content/70">
-            {kind} category
-          </p>
+          <form.Subscribe selector={(state) => state.values}>
+            {({ name, icon, color, isFixed }) => (
+              <div
+                role="group"
+                aria-label="Category preview"
+                className="flex items-center gap-3 rounded-field bg-base-200/60 p-3"
+              >
+                <CategorySymbol icon={icon} color={color} />
+                <div className="min-w-0">
+                  <p className="font-semibold wrap-anywhere">
+                    {name.trim() || 'New category'}
+                  </p>
+                  <p className="text-xs text-base-content/70">
+                    {kind === 'income'
+                      ? 'Income'
+                      : isFixed
+                        ? 'Fixed expense'
+                        : 'Variable expense'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </form.Subscribe>
           {message && (
             <div role="alert" className="alert alert-error text-sm">
               {message}
@@ -225,7 +257,7 @@ export function CategoryDialog({
           )}
           <form.Subscribe selector={(state) => state.isSubmitting}>
             {(submitting) => (
-              <fieldset disabled={submitting} className="min-w-0 space-y-4">
+              <fieldset disabled={submitting} className="min-w-0 space-y-1">
                 <form.Field name="name">
                   {(field) => {
                     const error =
@@ -271,16 +303,28 @@ export function CategoryDialog({
                       >
                         <legend className="mb-1 text-sm font-medium">
                           Color
+                          <span
+                            aria-hidden="true"
+                            className="ml-2 text-xs font-normal text-base-content/70"
+                          >
+                            {
+                              colors.find(
+                                ({ value }) => value === field.state.value,
+                              )?.label
+                            }
+                          </span>
                         </legend>
-                        <div className="grid grid-cols-3 gap-1 sm:grid-cols-4">
+                        <div className="grid grid-cols-6 gap-y-1">
                           {colors.map(({ value, label }) => (
                             <label
                               key={value}
-                              className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded-field p-1 text-xs hover:bg-base-200"
+                              title={label}
+                              className="grid min-h-10 cursor-pointer place-items-center"
                             >
                               <input
                                 type="radio"
-                                className="radio radio-xs"
+                                className="size-6 cursor-pointer appearance-none rounded-full ring-1 ring-base-content/20 ring-offset-base-100 checked:ring-2 checked:ring-primary checked:ring-offset-3 hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-6 focus-visible:outline-primary forced-colors:appearance-auto"
+                                style={{ backgroundColor: value }}
                                 name={`${id}-color`}
                                 value={value}
                                 checked={field.state.value === value}
@@ -290,12 +334,7 @@ export function CategoryDialog({
                                   field.handleChange(value)
                                 }}
                               />
-                              <span
-                                style={{ backgroundColor: value }}
-                                aria-hidden="true"
-                                className="size-3 shrink-0 rounded-full ring-1 ring-base-content/30"
-                              />
-                              {label}
+                              <span className="sr-only">{label}</span>
                             </label>
                           ))}
                         </div>
@@ -307,7 +346,6 @@ export function CategoryDialog({
 
                 <form.Field name="icon">
                   {(field) => {
-                    const Icon = getCategoryIcon(field.state.value)?.Icon ?? Tag
                     const error =
                       fields.icon || fieldError(field.state.meta.errors)
                     return (
@@ -318,36 +356,30 @@ export function CategoryDialog({
                         >
                           Icon
                         </label>
-                        <div className="flex items-center gap-2">
-                          <Icon
-                            aria-hidden="true"
-                            className="size-5 shrink-0"
-                          />
-                          <select
-                            id={`${id}-icon`}
-                            className="select w-full min-w-0"
-                            value={field.state.value}
-                            aria-invalid={!!error}
-                            aria-describedby={
-                              error ? `${id}-icon-error` : undefined
-                            }
-                            onChange={(event) => {
-                              clearField('icon')
-                              field.handleChange(event.target.value)
-                            }}
-                          >
-                            {showSavedIcon && (
-                              <option value={savedIcon}>
-                                Saved icon ({savedIcon})
-                              </option>
-                            )}
-                            {categoryIconOptions.map(({ name, label }) => (
-                              <option key={name} value={name}>
-                                {label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                        <select
+                          id={`${id}-icon`}
+                          className="select w-full min-w-0"
+                          value={field.state.value}
+                          aria-invalid={!!error}
+                          aria-describedby={
+                            error ? `${id}-icon-error` : undefined
+                          }
+                          onChange={(event) => {
+                            clearField('icon')
+                            field.handleChange(event.target.value)
+                          }}
+                        >
+                          {showSavedIcon && (
+                            <option value={savedIcon}>
+                              Saved icon ({savedIcon})
+                            </option>
+                          )}
+                          {categoryIconOptions.map(({ name, label }) => (
+                            <option key={name} value={name}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
                         <ErrorText id={`${id}-icon-error`} message={error} />
                       </div>
                     )
@@ -361,10 +393,10 @@ export function CategoryDialog({
                         fields.isFixed || fieldError(field.state.meta.errors)
                       return (
                         <div className="space-y-1">
-                          <label className="flex min-h-9 w-fit cursor-pointer items-center gap-2 text-sm">
+                          <label className="flex min-h-10 cursor-pointer items-center justify-between gap-2 text-sm font-medium">
                             <input
                               type="checkbox"
-                              className="toggle toggle-sm"
+                              className="toggle toggle-primary toggle-sm order-last"
                               checked={field.state.value}
                               aria-invalid={!!error}
                               aria-describedby={

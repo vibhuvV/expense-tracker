@@ -1,4 +1,15 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import {
+  IndianRupee,
+  LockKeyhole,
+  Monitor,
+  Moon,
+  Plug,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sun,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { z } from 'zod'
 import type { ReactNode } from 'react'
@@ -21,23 +32,90 @@ import type {
  * both sides, and never a browser-derived "today" (ADR-0006). */
 const PREVIEW_DATE = '2026-12-11'
 
-/** Labels the Settings select shows for each DATE_FORMATS member. */
-const DATE_FORMAT_LABELS: Record<DateFormat, string> = {
-  DD_MMM_YYYY: '11 Dec 2026',
-  'DD/MM/YYYY': '11/12/2026',
-  'MM/DD/YYYY': '12/11/2026',
-  'YYYY-MM-DD': '2026-12-11',
-}
-
 const THEME_OPTIONS: ReadonlyArray<{
   value: ThemePreference
   label: string
-  hint: string
+  icon: LucideIcon
 }> = [
-  { value: 'light', label: 'Light', hint: 'Always the light theme.' },
-  { value: 'dark', label: 'Dark', hint: 'Always the dark theme.' },
-  { value: 'system', label: 'System', hint: 'Follows your device setting.' },
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'system', label: 'System', icon: Monitor },
 ]
+
+const SECTIONS = [
+  { label: 'General', icon: SlidersHorizontal },
+  { label: 'Security', icon: ShieldCheck },
+  { label: 'Integrations', icon: Plug },
+] as const
+
+type Section = (typeof SECTIONS)[number]['label']
+
+function SettingsTabs({ panels }: { panels: Record<Section, ReactNode> }) {
+  const id = useId()
+  const [selected, setSelected] = useState<Section>('General')
+  const tabs = useRef<Partial<Record<Section, HTMLButtonElement | null>>>({})
+  const sections = SECTIONS.filter(({ label }) => panels[label])
+  const active = panels[selected] ? selected : 'General'
+
+  return (
+    <>
+      <div
+        role="tablist"
+        aria-label="Settings"
+        className="tabs tabs-box mb-5 w-full flex-nowrap sm:w-fit"
+      >
+        {sections.map(({ label, icon: Icon }, index) => (
+          <button
+            key={label}
+            type="button"
+            role="tab"
+            ref={(element) => {
+              tabs.current[label] = element
+            }}
+            id={`${id}-tab-${label}`}
+            aria-controls={`${id}-panel-${label}`}
+            aria-selected={active === label}
+            tabIndex={active === label ? 0 : -1}
+            className={`tab flex-auto gap-2 px-1.5 font-medium sm:px-4 ${active === label ? 'tab-active text-primary' : 'text-base-content/70'}`}
+            onClick={() => setSelected(label)}
+            onKeyDown={(event) => {
+              const count = sections.length
+              const targets: Record<string, number> = {
+                ArrowLeft: (index + count - 1) % count,
+                ArrowRight: (index + 1) % count,
+                Home: 0,
+                End: count - 1,
+              }
+              const target = targets[event.key]
+              if (target === undefined) return
+              const next = sections[target]
+              if (!next) return
+              event.preventDefault()
+              tabs.current[next.label]?.focus()
+              setSelected(next.label)
+            }}
+          >
+            <Icon aria-hidden="true" className="hidden size-4 sm:block" />
+            {label}
+          </button>
+        ))}
+      </div>
+      {/* Keep both forms mounted so switching tabs preserves drafts and validation. */}
+      {sections.map(({ label }) => (
+        <div
+          key={label}
+          role="tabpanel"
+          id={`${id}-panel-${label}`}
+          aria-labelledby={`${id}-tab-${label}`}
+          hidden={label !== active}
+          className="space-y-5"
+        >
+          {panels[label]}
+        </div>
+      ))}
+    </>
+  )
+}
 
 /**
  * The profile form's draft validation. The auth feature keeps its Zod
@@ -168,7 +246,7 @@ interface SettingsPageProps {
   onSignOutEverywhere?: () => Promise<void | string>
   /** Extra settings entries (e.g. the Categories management link). */
   categoriesSlot?: ReactNode
-  /** Extra sections (e.g. the Integrations panel), rendered near the end. */
+  /** Content of the optional Integrations tab. */
   integrationsSlot?: ReactNode
 }
 
@@ -278,11 +356,483 @@ export function SettingsPage({
     },
   })
 
+  const general = (
+    <>
+      <SectionCard title="Profile & preferences" titleId={`${id}-profile`}>
+        <form
+          className="@container mt-4 space-y-4"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit()
+          }}
+        >
+          {message && (
+            <div role="alert" className="alert alert-error text-sm">
+              {message}
+            </div>
+          )}
+          <form.Subscribe selector={(state) => state.isSubmitting}>
+            {(submitting) => (
+              <fieldset
+                disabled={submitting}
+                className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-1 @xl:grid-cols-2"
+              >
+                <form.Field
+                  name="name"
+                  validators={{ onBlur: profileSchema.shape.name }}
+                >
+                  {(field) => {
+                    const error =
+                      fields.name || fieldErrorText(field.state.meta.errors)
+                    return (
+                      <div className="min-w-0 space-y-1">
+                        <label
+                          htmlFor={`${id}-name`}
+                          className="block text-sm font-medium"
+                        >
+                          Name
+                        </label>
+                        <input
+                          id={`${id}-name`}
+                          className="input w-full"
+                          autoComplete="name"
+                          maxLength={80}
+                          value={field.state.value}
+                          aria-invalid={!!error}
+                          aria-describedby={
+                            error ? `${id}-name-error` : undefined
+                          }
+                          onBlur={field.handleBlur}
+                          onChange={(event) => {
+                            if (fields.name)
+                              setFields((previous) => ({
+                                ...previous,
+                                name: '',
+                              }))
+                            if (message) setMessage(undefined)
+                            field.handleChange(event.target.value)
+                          }}
+                        />
+                        <FieldError id={`${id}-name-error`} message={error} />
+                      </div>
+                    )
+                  }}
+                </form.Field>
+
+                <div className="min-w-0 space-y-1 pb-6">
+                  <p className="text-sm font-medium">Email</p>
+                  <p className="flex min-h-10 items-center gap-2 rounded-field bg-base-200/60 px-3 py-2 text-sm text-base-content/75">
+                    <LockKeyhole
+                      aria-hidden="true"
+                      className="size-4 shrink-0"
+                    />
+                    <span className="wrap-anywhere">{profile.email}</span>
+                  </p>
+                </div>
+
+                <form.Field
+                  name="timeZone"
+                  validators={{ onBlur: profileSchema.shape.timeZone }}
+                >
+                  {(field) => {
+                    const error =
+                      fields.timeZone || fieldErrorText(field.state.meta.errors)
+                    return (
+                      <div className="min-w-0 space-y-1">
+                        <label
+                          htmlFor={`${id}-time-zone`}
+                          className="block text-sm font-medium"
+                        >
+                          Time zone
+                        </label>
+                        <select
+                          id={`${id}-time-zone`}
+                          className="select w-full min-w-0"
+                          value={field.state.value}
+                          aria-invalid={!!error}
+                          aria-describedby={
+                            error
+                              ? `${id}-time-zone-error ${id}-time-zone-hint`
+                              : `${id}-time-zone-hint`
+                          }
+                          onBlur={field.handleBlur}
+                          onChange={(event) => {
+                            if (fields.timeZone)
+                              setFields((previous) => ({
+                                ...previous,
+                                timeZone: '',
+                              }))
+                            if (message) setMessage(undefined)
+                            field.handleChange(event.target.value)
+                          }}
+                        >
+                          {!currentListed && (
+                            <option value={profile.timeZone}>
+                              {profile.timeZone} (current)
+                            </option>
+                          )}
+                          {groups.map((group) => (
+                            <optgroup key={group.area} label={group.area}>
+                              {group.zones.map((zone) => (
+                                <option key={zone} value={zone}>
+                                  {zone}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                        <p
+                          id={`${id}-time-zone-hint`}
+                          className="text-xs text-base-content/70"
+                        >
+                          Used for today’s date and recurring entries.
+                        </p>
+                        <FieldError
+                          id={`${id}-time-zone-error`}
+                          message={error}
+                        />
+                      </div>
+                    )
+                  }}
+                </form.Field>
+
+                <form.Field
+                  name="dateFormat"
+                  validators={{ onBlur: profileSchema.shape.dateFormat }}
+                >
+                  {(field) => {
+                    const error =
+                      fields.dateFormat ||
+                      fieldErrorText(field.state.meta.errors)
+                    return (
+                      <div className="min-w-0 space-y-1">
+                        <label
+                          htmlFor={`${id}-date-format`}
+                          className="block text-sm font-medium"
+                        >
+                          Date format
+                        </label>
+                        <select
+                          id={`${id}-date-format`}
+                          className="select w-full min-w-0"
+                          value={field.state.value}
+                          aria-invalid={!!error}
+                          aria-describedby={
+                            error
+                              ? `${id}-date-format-error ${id}-date-format-hint`
+                              : `${id}-date-format-hint`
+                          }
+                          onBlur={field.handleBlur}
+                          onChange={(event) => {
+                            if (fields.dateFormat)
+                              setFields((previous) => ({
+                                ...previous,
+                                dateFormat: '',
+                              }))
+                            if (message) setMessage(undefined)
+                            field.handleChange(event.target.value as DateFormat)
+                          }}
+                        >
+                          {DATE_FORMATS.map((format) => (
+                            <option key={format} value={format}>
+                              {format.replaceAll('_', ' ')}
+                            </option>
+                          ))}
+                        </select>
+                        <p
+                          id={`${id}-date-format-hint`}
+                          className="text-xs text-base-content/70"
+                        >
+                          Preview: {formatDay(PREVIEW_DATE, field.state.value)}
+                        </p>
+                        <FieldError
+                          id={`${id}-date-format-error`}
+                          message={error}
+                        />
+                      </div>
+                    )
+                  }}
+                </form.Field>
+
+                <div className="col-span-full flex flex-wrap items-center justify-between gap-4 border-t border-base-300 pt-4">
+                  <div className="flex items-center gap-3">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-base-200 text-primary">
+                      <IndianRupee aria-hidden="true" className="size-4" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-medium">INR · Indian rupee</p>
+                      <p className="text-xs text-base-content/70">
+                        Default currency. More options coming later.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    className="btn btn-primary w-full @xl:w-auto"
+                    disabled={submitting}
+                  >
+                    {submitting && (
+                      <span
+                        className="loading loading-spinner size-4"
+                        aria-hidden="true"
+                      />
+                    )}
+                    Save profile
+                  </button>
+                </div>
+              </fieldset>
+            )}
+          </form.Subscribe>
+        </form>
+      </SectionCard>
+
+      <SectionCard title="Appearance" titleId={`${id}-appearance`}>
+        <fieldset className="@container mt-3 grid min-w-0 grid-cols-3 gap-2 sm:gap-3">
+          <legend className="sr-only">Theme</legend>
+          {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+            <label
+              key={value}
+              className="flex cursor-pointer flex-col items-center gap-2 rounded-field border border-base-300 px-2 py-3 hover:bg-base-200/60 has-checked:border-primary has-checked:bg-primary/5 has-checked:text-primary @lg:flex-row @lg:gap-3 @lg:p-4"
+            >
+              <Icon className="size-5" aria-hidden="true" />
+              <span className="text-sm font-medium">{label}</span>
+              <input
+                type="radio"
+                name={`${id}-theme`}
+                value={value}
+                className="radio radio-primary radio-sm @lg:ml-auto"
+                checked={preference === value}
+                onChange={() => setTheme(value)}
+              />
+            </label>
+          ))}
+        </fieldset>
+        <p className="mt-3 text-xs text-base-content/70">
+          Saved on this device. System follows your device’s theme.
+        </p>
+      </SectionCard>
+    </>
+  )
+
+  const security = (onChangePassword || onSignOutEverywhere) && (
+    <>
+      {onChangePassword && (
+        <SectionCard title="Change password" titleId={`${id}-password`}>
+          <form
+            className="@container mt-4 space-y-4"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault()
+              void passwordForm.handleSubmit()
+            }}
+          >
+            {passwordMessage && (
+              <div role="alert" className="alert alert-error text-sm">
+                {passwordMessage}
+              </div>
+            )}
+            <passwordForm.Subscribe selector={(state) => state.isSubmitting}>
+              {(submitting) => (
+                <fieldset
+                  disabled={submitting}
+                  className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-1 @xl:grid-cols-2"
+                >
+                  <passwordForm.Field
+                    name="currentPassword"
+                    validators={{
+                      onBlur: changePasswordSchema.shape.currentPassword,
+                    }}
+                  >
+                    {(field) => (
+                      <div className="col-span-full min-w-0 space-y-1">
+                        <label
+                          htmlFor={`${id}-current-password`}
+                          className="block text-sm font-medium"
+                        >
+                          Current password
+                        </label>
+                        <input
+                          id={`${id}-current-password`}
+                          type="password"
+                          className="input w-full"
+                          autoComplete="current-password"
+                          value={field.state.value}
+                          aria-invalid={
+                            fieldErrorText(field.state.meta.errors)
+                              ? true
+                              : undefined
+                          }
+                          aria-describedby={
+                            fieldErrorText(field.state.meta.errors)
+                              ? `${id}-current-password-error`
+                              : undefined
+                          }
+                          onBlur={field.handleBlur}
+                          onChange={(event) => {
+                            if (passwordMessage) setPasswordMessage(undefined)
+                            field.handleChange(event.target.value)
+                          }}
+                        />
+                        <FieldError
+                          id={`${id}-current-password-error`}
+                          message={fieldErrorText(field.state.meta.errors)}
+                        />
+                      </div>
+                    )}
+                  </passwordForm.Field>
+
+                  <passwordForm.Field
+                    name="newPassword"
+                    validators={{
+                      onBlur: changePasswordSchema.shape.newPassword,
+                    }}
+                  >
+                    {(field) => (
+                      <div className="min-w-0 space-y-1">
+                        <label
+                          htmlFor={`${id}-new-password`}
+                          className="block text-sm font-medium"
+                        >
+                          New password
+                        </label>
+                        <input
+                          id={`${id}-new-password`}
+                          type="password"
+                          className="input w-full"
+                          autoComplete="new-password"
+                          value={field.state.value}
+                          aria-invalid={
+                            fieldErrorText(field.state.meta.errors)
+                              ? true
+                              : undefined
+                          }
+                          aria-describedby={
+                            fieldErrorText(field.state.meta.errors)
+                              ? `${id}-new-password-error ${id}-new-password-hint`
+                              : `${id}-new-password-hint`
+                          }
+                          onBlur={field.handleBlur}
+                          onChange={(event) => {
+                            if (passwordMessage) setPasswordMessage(undefined)
+                            field.handleChange(event.target.value)
+                          }}
+                        />
+                        <p
+                          id={`${id}-new-password-hint`}
+                          className="text-xs text-base-content/70"
+                        >
+                          At least 8 characters.
+                        </p>
+                        <FieldError
+                          id={`${id}-new-password-error`}
+                          message={fieldErrorText(field.state.meta.errors)}
+                        />
+                      </div>
+                    )}
+                  </passwordForm.Field>
+
+                  <passwordForm.Field
+                    name="confirmPassword"
+                    validators={{
+                      onBlur: changePasswordSchema.shape.confirmPassword,
+                    }}
+                  >
+                    {(field) => (
+                      <div className="min-w-0 space-y-1">
+                        <label
+                          htmlFor={`${id}-confirm-password`}
+                          className="block text-sm font-medium"
+                        >
+                          Confirm new password
+                        </label>
+                        <input
+                          id={`${id}-confirm-password`}
+                          type="password"
+                          className="input w-full"
+                          autoComplete="new-password"
+                          value={field.state.value}
+                          aria-invalid={
+                            fieldErrorText(field.state.meta.errors)
+                              ? true
+                              : undefined
+                          }
+                          aria-describedby={
+                            fieldErrorText(field.state.meta.errors)
+                              ? `${id}-confirm-password-error`
+                              : undefined
+                          }
+                          onBlur={field.handleBlur}
+                          onChange={(event) => {
+                            if (passwordMessage) setPasswordMessage(undefined)
+                            field.handleChange(event.target.value)
+                          }}
+                        />
+                        <FieldError
+                          id={`${id}-confirm-password-error`}
+                          message={fieldErrorText(field.state.meta.errors)}
+                        />
+                      </div>
+                    )}
+                  </passwordForm.Field>
+
+                  <div className="col-span-full flex justify-end">
+                    <button
+                      type="submit"
+                      className="btn btn-primary w-full @xl:w-auto"
+                      disabled={submitting}
+                    >
+                      {submitting && (
+                        <span
+                          className="loading loading-spinner size-4"
+                          aria-hidden="true"
+                        />
+                      )}
+                      Update password
+                    </button>
+                  </div>
+                </fieldset>
+              )}
+            </passwordForm.Subscribe>
+          </form>
+        </SectionCard>
+      )}
+
+      {onSignOutEverywhere && (
+        <SectionCard title="Sessions" titleId={`${id}-sessions`}>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-base-content/70">
+              You’ll need to sign in again on every device, including this one.
+            </p>
+            <ConfirmDialog
+              trigger={
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  className="btn btn-outline btn-error btn-sm"
+                >
+                  Sign out everywhere
+                </button>
+              }
+              title="Sign out everywhere"
+              body="Sign out on all devices, including this one? Your saved data will stay in your account."
+              confirmLabel="Sign out everywhere"
+              destructive
+              onConfirm={onSignOutEverywhere}
+              onConfirmed={() => flash('Signed out everywhere.')}
+            />
+          </div>
+        </SectionCard>
+      )}
+    </>
+  )
+
   return (
     <>
       <PageHeader
         title="Settings"
-        description="Your profile, preferences and appearance."
+        description="Your account and app preferences."
+        actions={categoriesSlot}
       />
 
       <p role="status" className="sr-only" aria-live="polite">
@@ -297,482 +847,13 @@ export function SettingsPage({
         </div>
       )}
 
-      <div className="space-y-5">
-        <SectionCard title="Profile & preferences" titleId={`${id}-profile`}>
-          <form
-            className="mt-3 space-y-4"
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault()
-              void form.handleSubmit()
-            }}
-          >
-            {message && (
-              <div role="alert" className="alert alert-error text-sm">
-                {message}
-              </div>
-            )}
-            <form.Subscribe selector={(state) => state.isSubmitting}>
-              {(submitting) => (
-                <fieldset disabled={submitting} className="min-w-0 space-y-4">
-                  <form.Field
-                    name="name"
-                    validators={{ onBlur: profileSchema.shape.name }}
-                  >
-                    {(field) => {
-                      const error =
-                        fields.name || fieldErrorText(field.state.meta.errors)
-                      return (
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`${id}-name`}
-                            className="block text-sm font-medium"
-                          >
-                            Name
-                          </label>
-                          <input
-                            id={`${id}-name`}
-                            className="input w-full"
-                            autoComplete="name"
-                            maxLength={80}
-                            value={field.state.value}
-                            aria-invalid={!!error}
-                            aria-describedby={
-                              error ? `${id}-name-error` : undefined
-                            }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              if (fields.name)
-                                setFields((previous) => ({
-                                  ...previous,
-                                  name: '',
-                                }))
-                              if (message) setMessage(undefined)
-                              field.handleChange(event.target.value)
-                            }}
-                          />
-                          <FieldError id={`${id}-name-error`} message={error} />
-                        </div>
-                      )
-                    }}
-                  </form.Field>
-
-                  <div className="space-y-1">
-                    <p className="text-sm">
-                      Email:{' '}
-                      <span className="text-base-content/70">
-                        {profile.email}
-                      </span>
-                    </p>
-                  </div>
-
-                  <form.Field
-                    name="timeZone"
-                    validators={{ onBlur: profileSchema.shape.timeZone }}
-                  >
-                    {(field) => {
-                      const error =
-                        fields.timeZone ||
-                        fieldErrorText(field.state.meta.errors)
-                      return (
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`${id}-time-zone`}
-                            className="block text-sm font-medium"
-                          >
-                            Time zone
-                          </label>
-                          <select
-                            id={`${id}-time-zone`}
-                            className="select w-full min-w-0"
-                            value={field.state.value}
-                            aria-invalid={!!error}
-                            aria-describedby={
-                              error
-                                ? `${id}-time-zone-error ${id}-time-zone-hint`
-                                : `${id}-time-zone-hint`
-                            }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              if (fields.timeZone)
-                                setFields((previous) => ({
-                                  ...previous,
-                                  timeZone: '',
-                                }))
-                              if (message) setMessage(undefined)
-                              field.handleChange(event.target.value)
-                            }}
-                          >
-                            {!currentListed && (
-                              <option value={profile.timeZone}>
-                                {profile.timeZone} (current)
-                              </option>
-                            )}
-                            {groups.map((group) => (
-                              <optgroup key={group.area} label={group.area}>
-                                {group.zones.map((zone) => (
-                                  <option key={zone} value={zone}>
-                                    {zone}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                          </select>
-                          <p
-                            id={`${id}-time-zone-hint`}
-                            className="text-sm text-base-content/60"
-                          >
-                            Used to compute your local day for recurring rules
-                            and "today" everywhere.
-                          </p>
-                          <FieldError
-                            id={`${id}-time-zone-error`}
-                            message={error}
-                          />
-                        </div>
-                      )
-                    }}
-                  </form.Field>
-
-                  <form.Field
-                    name="dateFormat"
-                    validators={{ onBlur: profileSchema.shape.dateFormat }}
-                  >
-                    {(field) => {
-                      const error =
-                        fields.dateFormat ||
-                        fieldErrorText(field.state.meta.errors)
-                      return (
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`${id}-date-format`}
-                            className="block text-sm font-medium"
-                          >
-                            Date format
-                          </label>
-                          <select
-                            id={`${id}-date-format`}
-                            className="select w-full min-w-0"
-                            value={field.state.value}
-                            aria-invalid={!!error}
-                            aria-describedby={
-                              error
-                                ? `${id}-date-format-error ${id}-date-format-hint`
-                                : `${id}-date-format-hint`
-                            }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              if (fields.dateFormat)
-                                setFields((previous) => ({
-                                  ...previous,
-                                  dateFormat: '',
-                                }))
-                              if (message) setMessage(undefined)
-                              field.handleChange(
-                                event.target.value as DateFormat,
-                              )
-                            }}
-                          >
-                            {DATE_FORMATS.map((format) => (
-                              <option key={format} value={format}>
-                                {format} — {DATE_FORMAT_LABELS[format]}
-                              </option>
-                            ))}
-                          </select>
-                          <p
-                            id={`${id}-date-format-hint`}
-                            className="text-sm text-base-content/60"
-                          >
-                            How calendar days read everywhere — lists, the
-                            transactions history, the recurring rules.
-                          </p>
-                          <p className="text-sm text-base-content/60 tabular-nums">
-                            Preview:{' '}
-                            {formatDay(PREVIEW_DATE, field.state.value)}
-                          </p>
-                          <FieldError
-                            id={`${id}-date-format-error`}
-                            message={error}
-                          />
-                        </div>
-                      )
-                    }}
-                  </form.Field>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={submitting}
-                    >
-                      {submitting && (
-                        <span
-                          className="loading loading-spinner size-4"
-                          aria-hidden="true"
-                        />
-                      )}
-                      Save profile
-                    </button>
-                  </div>
-                </fieldset>
-              )}
-            </form.Subscribe>
-          </form>
-        </SectionCard>
-
-        <SectionCard title="Appearance" titleId={`${id}-appearance`}>
-          <fieldset className="mt-3 space-y-2">
-            <legend className="sr-only">Theme</legend>
-            {THEME_OPTIONS.map((option) => (
-              <label
-                key={option.value}
-                className="flex cursor-pointer items-center gap-3 rounded-field px-2 py-1.5 hover:bg-base-200"
-              >
-                <input
-                  type="radio"
-                  name={`${id}-theme`}
-                  value={option.value}
-                  className="radio radio-primary radio-sm"
-                  checked={preference === option.value}
-                  onChange={() => setTheme(option.value)}
-                />
-                <span>
-                  <span className="block text-sm font-medium">
-                    {option.label}
-                  </span>
-                  <span className="block text-xs text-base-content/60">
-                    {option.hint}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          <p className="mt-2 text-xs text-base-content/60">
-            Applies immediately and persists on this device.
-          </p>
-        </SectionCard>
-
-        {onChangePassword && (
-          <SectionCard title="Change password" titleId={`${id}-password`}>
-            <form
-              className="mt-3 space-y-4"
-              noValidate
-              onSubmit={(event) => {
-                event.preventDefault()
-                void passwordForm.handleSubmit()
-              }}
-            >
-              {passwordMessage && (
-                <div role="alert" className="alert alert-error text-sm">
-                  {passwordMessage}
-                </div>
-              )}
-              <passwordForm.Subscribe selector={(state) => state.isSubmitting}>
-                {(submitting) => (
-                  <fieldset disabled={submitting} className="min-w-0 space-y-4">
-                    <passwordForm.Field
-                      name="currentPassword"
-                      validators={{
-                        onBlur: changePasswordSchema.shape.currentPassword,
-                      }}
-                    >
-                      {(field) => (
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`${id}-current-password`}
-                            className="block text-sm font-medium"
-                          >
-                            Current password
-                          </label>
-                          <input
-                            id={`${id}-current-password`}
-                            type="password"
-                            className="input w-full"
-                            autoComplete="current-password"
-                            value={field.state.value}
-                            aria-invalid={
-                              fieldErrorText(field.state.meta.errors)
-                                ? true
-                                : undefined
-                            }
-                            aria-describedby={
-                              fieldErrorText(field.state.meta.errors)
-                                ? `${id}-current-password-error`
-                                : undefined
-                            }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              if (passwordMessage) setPasswordMessage(undefined)
-                              field.handleChange(event.target.value)
-                            }}
-                          />
-                          <FieldError
-                            id={`${id}-current-password-error`}
-                            message={fieldErrorText(field.state.meta.errors)}
-                          />
-                        </div>
-                      )}
-                    </passwordForm.Field>
-
-                    <passwordForm.Field
-                      name="newPassword"
-                      validators={{
-                        onBlur: changePasswordSchema.shape.newPassword,
-                      }}
-                    >
-                      {(field) => (
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`${id}-new-password`}
-                            className="block text-sm font-medium"
-                          >
-                            New password
-                          </label>
-                          <input
-                            id={`${id}-new-password`}
-                            type="password"
-                            className="input w-full"
-                            autoComplete="new-password"
-                            value={field.state.value}
-                            aria-invalid={
-                              fieldErrorText(field.state.meta.errors)
-                                ? true
-                                : undefined
-                            }
-                            aria-describedby={
-                              fieldErrorText(field.state.meta.errors)
-                                ? `${id}-new-password-error ${id}-new-password-hint`
-                                : `${id}-new-password-hint`
-                            }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              if (passwordMessage) setPasswordMessage(undefined)
-                              field.handleChange(event.target.value)
-                            }}
-                          />
-                          <p
-                            id={`${id}-new-password-hint`}
-                            className="text-sm text-base-content/60"
-                          >
-                            At least 8 characters.
-                          </p>
-                          <FieldError
-                            id={`${id}-new-password-error`}
-                            message={fieldErrorText(field.state.meta.errors)}
-                          />
-                        </div>
-                      )}
-                    </passwordForm.Field>
-
-                    <passwordForm.Field
-                      name="confirmPassword"
-                      validators={{
-                        onBlur: changePasswordSchema.shape.confirmPassword,
-                      }}
-                    >
-                      {(field) => (
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`${id}-confirm-password`}
-                            className="block text-sm font-medium"
-                          >
-                            Confirm new password
-                          </label>
-                          <input
-                            id={`${id}-confirm-password`}
-                            type="password"
-                            className="input w-full"
-                            autoComplete="new-password"
-                            value={field.state.value}
-                            aria-invalid={
-                              fieldErrorText(field.state.meta.errors)
-                                ? true
-                                : undefined
-                            }
-                            aria-describedby={
-                              fieldErrorText(field.state.meta.errors)
-                                ? `${id}-confirm-password-error`
-                                : undefined
-                            }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              if (passwordMessage) setPasswordMessage(undefined)
-                              field.handleChange(event.target.value)
-                            }}
-                          />
-                          <FieldError
-                            id={`${id}-confirm-password-error`}
-                            message={fieldErrorText(field.state.meta.errors)}
-                          />
-                        </div>
-                      )}
-                    </passwordForm.Field>
-
-                    <div className="flex justify-end">
-                      <button
-                        type="submit"
-                        className="btn btn-primary"
-                        disabled={submitting}
-                      >
-                        {submitting && (
-                          <span
-                            className="loading loading-spinner size-4"
-                            aria-hidden="true"
-                          />
-                        )}
-                        Update password
-                      </button>
-                    </div>
-                  </fieldset>
-                )}
-              </passwordForm.Subscribe>
-            </form>
-          </SectionCard>
-        )}
-
-        {onSignOutEverywhere && (
-          <SectionCard title="Sessions" titleId={`${id}-sessions`}>
-            <p className="mt-3 text-sm text-base-content/70">
-              Signed in elsewhere? Sign out on every device at once — this
-              device signs out too, so you will need to sign in again.
-            </p>
-            <div className="mt-3">
-              <ConfirmDialog
-                trigger={
-                  <button
-                    type="button"
-                    aria-haspopup="dialog"
-                    className="btn btn-outline btn-error btn-sm"
-                  >
-                    Sign out everywhere
-                  </button>
-                }
-                title="Sign out everywhere"
-                body="Sign out on every device you are signed in on — including this one? Everything you saved stays saved; you will just need to sign in again."
-                confirmLabel="Sign out everywhere"
-                destructive
-                onConfirm={onSignOutEverywhere}
-                onConfirmed={() => flash('Signed out everywhere.')}
-              />
-            </div>
-          </SectionCard>
-        )}
-
-        <SectionCard title="Currency" titleId={`${id}-currency`}>
-          <p className="mt-3 text-sm">
-            INR — Indian rupee
-            <span className="ml-2 badge badge-outline badge-sm">Default</span>
-          </p>
-          <p className="mt-1 text-sm text-base-content/60">
-            More currencies come later; for now every amount is recorded in
-            rupees.
-          </p>
-        </SectionCard>
-
-        {integrationsSlot}
-
-        {categoriesSlot}
-      </div>
+      <SettingsTabs
+        panels={{
+          General: general,
+          Security: security,
+          Integrations: integrationsSlot,
+        }}
+      />
     </>
   )
 }

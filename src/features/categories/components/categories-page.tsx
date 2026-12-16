@@ -1,6 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowDown, ArrowLeft, ArrowUp, Tag } from 'lucide-react'
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Tag,
+  Trash2,
+} from 'lucide-react'
 import { useId, useRef } from 'react'
 
 import { TooltipButton } from '../../../components/tooltip-button'
@@ -8,7 +18,7 @@ import { ConfirmDialog } from '../../../components/confirm-dialog'
 import { EmptyState } from '../../../components/empty-state'
 import { PageHeader } from '../../../components/page-header'
 import { SkeletonList } from '../../../components/loading-skeleton'
-import { getCategoryIcon } from '../client/appearance'
+import { CategorySymbol } from './category-symbol'
 import { categoriesQuery, invalidateCategories } from '../client/queries'
 import { readCategoryError } from '../client/request-error'
 import type { CategoryDto, CategoryKind, CreateCategoryInput } from '../schema'
@@ -23,6 +33,7 @@ import {
 import { CategoryDialog } from './category-dialog'
 
 const kinds = ['expense', 'income'] as const
+const kindIcon = { expense: ArrowUpRight, income: ArrowDownLeft }
 const kindLabel = { expense: 'Expenses', income: 'Income' }
 
 interface CategoriesPageProps {
@@ -60,42 +71,46 @@ export function CategoriesPage({
       <div
         role="tablist"
         aria-label="Category kind"
-        className="tabs tabs-box mb-4 w-fit"
+        className="tabs tabs-box mb-5 w-full sm:w-fit"
       >
-        {kinds.map((item) => (
-          <button
-            key={item}
-            ref={(element) => {
-              tabs.current[item] = element
-            }}
-            id={`${id}-${item}-tab`}
-            type="button"
-            role="tab"
-            aria-selected={kind === item}
-            aria-controls={`${id}-${item}-panel`}
-            tabIndex={kind === item ? 0 : -1}
-            className={`tab ${kind === item ? 'tab-active' : ''}`}
-            onClick={() => onKindChange(item)}
-            onKeyDown={(event) => {
-              const next =
-                event.key === 'Home'
-                  ? 'expense'
-                  : event.key === 'End'
-                    ? 'income'
-                    : event.key === 'ArrowLeft' || event.key === 'ArrowRight'
-                      ? item === 'expense'
-                        ? 'income'
-                        : 'expense'
-                      : null
-              if (!next) return
-              event.preventDefault()
-              tabs.current[next]?.focus()
-              onKindChange(next)
-            }}
-          >
-            {kindLabel[item]}
-          </button>
-        ))}
+        {kinds.map((item) => {
+          const Icon = kindIcon[item]
+          return (
+            <button
+              key={item}
+              ref={(element) => {
+                tabs.current[item] = element
+              }}
+              id={`${id}-${item}-tab`}
+              type="button"
+              role="tab"
+              aria-selected={kind === item}
+              aria-controls={`${id}-${item}-panel`}
+              tabIndex={kind === item ? 0 : -1}
+              className={`tab flex-auto gap-2 font-medium ${kind === item ? 'tab-active text-primary' : 'text-base-content/70'}`}
+              onClick={() => onKindChange(item)}
+              onKeyDown={(event) => {
+                const next =
+                  event.key === 'Home'
+                    ? 'expense'
+                    : event.key === 'End'
+                      ? 'income'
+                      : event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+                        ? item === 'expense'
+                          ? 'income'
+                          : 'expense'
+                        : null
+                if (!next) return
+                event.preventDefault()
+                tabs.current[next]?.focus()
+                onKindChange(next)
+              }}
+            >
+              <Icon aria-hidden="true" className="size-4" />
+              {kindLabel[item]}
+            </button>
+          )
+        })}
       </div>
       {kinds.map((item) => (
         <section
@@ -233,13 +248,6 @@ function CategoryLists({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <CategoryDialog
-          kind={kind}
-          disabled={busy}
-          onSave={(value) => save.mutateAsync({ value })}
-        />
-      </div>
       {query.isPending && (
         <div role="status">
           <span className="sr-only">Loading categories…</span>
@@ -276,26 +284,52 @@ function CategoryLists({
           return (
             <section
               key={sectionId}
-              className="space-y-2"
+              className="@container rounded-box border border-base-300 bg-base-100"
               aria-labelledby={sectionId}
             >
-              <h2 id={sectionId} className="text-lg font-semibold">
-                {archived ? 'Archived' : 'Active'}
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-4 @lg:px-5">
+                <div className="flex items-center gap-2">
+                  <h2 id={sectionId} className="text-lg font-semibold">
+                    {archived ? 'Archived' : 'Active'}
+                  </h2>
+                  <span className="badge badge-sm border-0 bg-base-200 font-medium text-primary tabular-nums">
+                    {group.length}
+                  </span>
+                </div>
+                {!archived && (
+                  <CategoryDialog
+                    kind={kind}
+                    disabled={busy}
+                    onSave={(value) => save.mutateAsync({ value })}
+                  />
+                )}
+                {(archived ? group.length > 0 : group.length > 1) && (
+                  <p className="w-full text-sm text-base-content/70">
+                    {archived
+                      ? 'Hidden from pickers. Your transaction history stays intact.'
+                      : 'Use the arrows to reorder categories.'}
+                  </p>
+                )}
+              </div>
               {group.length === 0 ? (
-                <EmptyState
-                  icon={Tag}
-                  title={`No ${archived ? 'archived' : 'active'} ${kind} categories`}
-                  body={
-                    archived
-                      ? 'Categories you archive appear here and can be restored.'
-                      : 'Add a category to organize your activity, or restore one from the archive.'
-                  }
-                />
+                archived ? (
+                  <p className="px-4 pb-4 text-sm text-base-content/70 @lg:px-5">
+                    No archived {kind} categories. You can restore archived
+                    categories here.
+                  </p>
+                ) : (
+                  <div className="px-4 pb-4">
+                    <EmptyState
+                      icon={Tag}
+                      title={`No active ${kind} categories`}
+                      body="Add a category or restore one from the archive."
+                    />
+                  </div>
+                )
               ) : (
-                <ul className="space-y-2">
+                <ul className="divide-y divide-base-300/70 border-t border-base-300">
                   {group.map((category, index) => (
-                    <CategoryCard
+                    <CategoryRow
                       key={category.id}
                       category={category}
                       busy={busy}
@@ -346,7 +380,7 @@ function CategoryLists({
   )
 }
 
-interface CategoryCardProps {
+interface CategoryRowProps {
   category: CategoryDto
   busy: boolean
   onSave: (
@@ -359,7 +393,7 @@ interface CategoryCardProps {
   onMoveDown?: () => void
 }
 
-function CategoryCard({
+function CategoryRow({
   category,
   busy,
   onSave,
@@ -368,9 +402,8 @@ function CategoryCard({
   onDeleted,
   onMoveUp,
   onMoveDown,
-}: CategoryCardProps) {
-  const appearance = getCategoryIcon(category.icon)
-  const Icon = appearance?.Icon ?? Tag
+}: CategoryRowProps) {
+  const ArchiveIcon = category.isArchived ? ArchiveRestore : Archive
   const archiveLabel = category.isArchived ? 'Restore' : 'Archive'
   const nameId = useId()
 
@@ -378,93 +411,84 @@ function CategoryCard({
     <li>
       <article
         aria-labelledby={nameId}
-        className="card gap-2 border border-base-300 bg-base-100 p-3 sm:flex-row sm:items-center sm:justify-between"
+        className="flex flex-col gap-2 rounded-box px-4 py-3 hover:bg-base-200/40 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-4 @lg:px-5"
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="relative grid size-10 shrink-0 place-items-center rounded-full bg-base-200 text-base-content">
-            <Icon aria-hidden="true" className="size-5" />
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <CategorySymbol icon={category.icon} color={category.color} />
+          <h3 id={nameId} className="min-w-0 flex-1 font-medium wrap-anywhere">
+            {category.name}
+          </h3>
+          {category.kind === 'expense' && (
             <span
-              aria-hidden="true"
-              style={{ backgroundColor: category.color }}
-              className="absolute right-0 bottom-0 size-3 rounded-full ring-2 ring-base-100"
-            />
-            <span className="sr-only">
-              Icon: {appearance?.label ?? category.icon}; color:{' '}
-              {category.color}
+              className={`badge badge-sm shrink-0 border-0 ${category.isFixed ? 'bg-primary/10 text-primary' : 'bg-base-200 text-base-content/75'}`}
+            >
+              {category.isFixed ? 'Fixed' : 'Variable'}
             </span>
-          </div>
-          <div className="min-w-0">
-            <h3 id={nameId} className="font-medium wrap-anywhere">
-              {category.name}
-            </h3>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/70">
-              {category.kind === 'expense' && (
-                <span className="badge badge-xs badge-outline">
-                  {category.isFixed ? 'Fixed' : 'Variable'}
-                </span>
-              )}
-            </div>
-          </div>
+          )}
         </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <TooltipButton
-            type="button"
-            className="btn btn-square btn-ghost btn-sm aria-disabled:opacity-40"
-            aria-label={`Move ${category.name} up`}
-            aria-disabled={busy || !onMoveUp}
-            onClick={() => {
-              if (!busy) onMoveUp?.()
-            }}
-          >
-            <ArrowUp aria-hidden="true" className="size-4" />
-          </TooltipButton>
-          <TooltipButton
-            type="button"
-            className="btn btn-square btn-ghost btn-sm aria-disabled:opacity-40"
-            aria-label={`Move ${category.name} down`}
-            aria-disabled={busy || !onMoveDown}
-            onClick={() => {
-              if (!busy) onMoveDown?.()
-            }}
-          >
-            <ArrowDown aria-hidden="true" className="size-4" />
-          </TooltipButton>
-          <CategoryDialog
-            kind={category.kind}
-            category={category}
-            onSave={onSave}
-            disabled={busy}
-          />
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label={`${archiveLabel} ${category.name}`}
-            aria-disabled={busy}
-            onClick={(event) => {
-              if (!busy) onToggleArchive(event.currentTarget)
-            }}
-          >
-            {archiveLabel}
-          </button>
-          <ConfirmDialog
-            trigger={
-              <button
-                type="button"
-                aria-haspopup="dialog"
-                aria-label={`Delete ${category.name}`}
-                aria-disabled={busy}
-                className="btn btn-ghost btn-sm text-error"
-              >
-                Delete
-              </button>
-            }
-            title="Delete category"
-            body={`Permanently delete “${category.name}”? To hide it from pickers without deleting it, archive it instead.`}
-            confirmLabel="Delete category"
-            destructive
-            onConfirm={onDelete}
-            onConfirmed={onDeleted}
-          />
+        <div className="flex items-center justify-between gap-1 @lg:gap-3">
+          <div className="flex items-center gap-1">
+            <TooltipButton
+              type="button"
+              className="btn btn-square btn-ghost size-10 text-base-content/70 aria-disabled:opacity-30 @lg:size-9"
+              aria-label={`Move ${category.name} up`}
+              aria-disabled={busy || !onMoveUp}
+              onClick={() => {
+                if (!busy) onMoveUp?.()
+              }}
+            >
+              <ArrowUp aria-hidden="true" className="size-4" />
+            </TooltipButton>
+            <TooltipButton
+              type="button"
+              className="btn btn-square btn-ghost size-10 text-base-content/70 aria-disabled:opacity-30 @lg:size-9"
+              aria-label={`Move ${category.name} down`}
+              aria-disabled={busy || !onMoveDown}
+              onClick={() => {
+                if (!busy) onMoveDown?.()
+              }}
+            >
+              <ArrowDown aria-hidden="true" className="size-4" />
+            </TooltipButton>
+          </div>
+          <div className="flex items-center gap-1 @lg:border-l @lg:border-base-300 @lg:pl-3">
+            <CategoryDialog
+              kind={category.kind}
+              category={category}
+              onSave={onSave}
+              disabled={busy}
+            />
+            <TooltipButton
+              type="button"
+              className="btn btn-ghost btn-square size-10 @lg:size-9"
+              aria-label={`${archiveLabel} ${category.name}`}
+              aria-disabled={busy}
+              onClick={(event) => {
+                if (!busy) onToggleArchive(event.currentTarget)
+              }}
+            >
+              <ArchiveIcon aria-hidden="true" className="size-4" />
+            </TooltipButton>
+            <ConfirmDialog
+              trigger={
+                <TooltipButton
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-label={`Delete ${category.name}`}
+                  aria-disabled={busy}
+                  className="btn btn-ghost btn-square size-10 text-base-content/70 hover:bg-error/10 hover:text-error focus-visible:text-error @lg:size-9"
+                >
+                  <Trash2 aria-hidden="true" className="size-4" />
+                </TooltipButton>
+              }
+              title="Delete category"
+              body={`Permanently delete “${category.name}”? To hide it from pickers without deleting it, archive it instead.`}
+              confirmLabel="Delete category"
+              destructive
+              onConfirm={onDelete}
+              onConfirmed={onDeleted}
+            />
+          </div>
         </div>
       </article>
     </li>

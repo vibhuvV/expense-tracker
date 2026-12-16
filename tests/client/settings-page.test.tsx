@@ -1,6 +1,6 @@
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 
 import { SettingsPage } from '../../src/components/settings-page'
 import type {
@@ -129,11 +129,36 @@ function renderSettingsWithSecurity(handlers: {
     <SettingsPage
       profile={profile}
       onSave={onSave}
+      integrationsSlot={<p>Connected apps</p>}
       onChangePassword={handlers.onChangePassword}
       onSignOutEverywhere={handlers.onSignOutEverywhere}
     />,
   )
 }
+
+test('tabs show one section at a time and preserve the profile draft', async () => {
+  renderSettingsWithSecurity({
+    onChangePassword: () => Promise.resolve(),
+    onSignOutEverywhere: () => Promise.resolve(),
+  })
+
+  const name = page.getByRole('textbox', { name: 'Name' })
+  await name.fill('Ada King')
+  const general = page.getByRole('tab', { name: 'General' })
+  await general.click()
+  await userEvent.keyboard('{ArrowLeft}')
+  await expect
+    .element(page.getByRole('tab', { name: 'Integrations' }))
+    .toHaveFocus()
+  await expect.element(page.getByText('Connected apps')).toBeVisible()
+  await expect
+    .element(page.getByText('Profile & preferences'))
+    .not.toBeVisible()
+  await expect.element(page.getByText('Change password')).not.toBeVisible()
+  await userEvent.keyboard('{Home}')
+  await expect.element(general).toHaveAttribute('aria-selected', 'true')
+  await expect.element(name).toHaveValue('Ada King')
+})
 
 test('a successful password change sends current + new and confirms', async () => {
   const onChangePassword = vi.fn<() => Promise<void>>(() => Promise.resolve())
@@ -142,6 +167,7 @@ test('a successful password change sends current + new and confirms', async () =
     onSignOutEverywhere: () => Promise.resolve(),
   })
 
+  await page.getByRole('tab', { name: 'Security' }).click()
   await page.getByLabelText('Current password').fill('old-pass-123')
   await page.getByLabelText('New password').fill('new-pass-456')
   await page.getByLabelText('Confirm new password').fill('new-pass-456')
@@ -172,6 +198,7 @@ test('a rejected change (wrong current password) shows the friendly error and ke
     onSignOutEverywhere: () => Promise.resolve(),
   })
 
+  await page.getByRole('tab', { name: 'Security' }).click()
   await page.getByLabelText('Current password').fill('wrong-pass')
   await page.getByLabelText('New password').fill('new-pass-456')
   await page.getByLabelText('Confirm new password').fill('new-pass-456')
@@ -194,6 +221,7 @@ test('the change-password form validates shape before sending anything', async (
     onSignOutEverywhere: () => Promise.resolve(),
   })
 
+  await page.getByRole('tab', { name: 'Security' }).click()
   await page.getByLabelText('Current password').fill('old-pass-123')
   await page.getByLabelText('New password').fill('short')
   await page.getByLabelText('Confirm new password').fill('short')
@@ -223,6 +251,7 @@ test('sign out everywhere asks for confirmation, then calls the handler', async 
     onSignOutEverywhere,
   })
 
+  await page.getByRole('tab', { name: 'Security' }).click()
   // Cancel first: nothing is sent.
   await page
     .getByRole('button', { name: 'Sign out everywhere' })

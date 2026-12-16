@@ -49,9 +49,7 @@ test('not connected: shows the endpoint URL and the connect recipe', async () =>
   await expect.element(page.getByText('Not connected').first()).toBeVisible()
   await expect.element(page.getByText(/\/mcp$/).first()).toBeVisible()
   await expect
-    .element(
-      page.getByText(/In ChatGPT: Plugins → Add custom MCP server/).first(),
-    )
+    .element(page.getByText(/Plugins → Add custom MCP server/).first())
     .toBeVisible()
   await page.getByRole('button', { name: 'Copy endpoint URL' }).click()
   // Clipboard permissions vary in the test browser; both outcomes are fine,
@@ -61,15 +59,13 @@ test('not connected: shows the endpoint URL and the connect recipe', async () =>
     .toBeVisible()
 })
 
-test('connected: shows scope names, the connected day and Disconnect', async () => {
+test('connected: shows permission labels, the connected day and Disconnect', async () => {
   renderPanel(CONNECTED)
 
   await expect.element(page.getByText('Connected').first()).toBeVisible()
+  await expect.element(page.getByText('Add transactions').first()).toBeVisible()
   await expect
-    .element(page.getByText('transactions:create').first())
-    .toBeVisible()
-  await expect
-    .element(page.getByText('transactions:read').first())
+    .element(page.getByText('Read transactions and summaries').first())
     .toBeVisible()
   await expect.element(page.getByText('Connected 10 Dec 2026')).toBeVisible()
   await expect
@@ -113,6 +109,10 @@ test('disconnect asks for confirmation, then revokes that consent', async () => 
 test('the FAQ covers the key entries, including reading data in chat', async () => {
   renderPanel({ writesEnabled: false, consents: [] })
 
+  await expect
+    .element(page.getByText('Who can connect ChatGPT?'))
+    .not.toBeVisible()
+  await page.getByText('Frequently asked questions').click()
   for (const question of [
     'Who can connect ChatGPT?',
     'How do I add this to ChatGPT?',
@@ -130,9 +130,7 @@ test('the FAQ covers the key entries, including reading data in chat', async () 
     .first()
     .click()
   await expect
-    .element(
-      page.getByText(/get_dashboard_summary returns the same summary/).first(),
-    )
+    .element(page.getByText(/including notes and tags/).first())
     .toBeVisible()
   await expect
     .element(page.getByText(/How much did I spend last week\?/).first())
@@ -145,4 +143,15 @@ test('the FAQ covers the key entries, including reading data in chat', async () 
   await expect
     .element(page.getByText(/Add ₹450 for groceries yesterday/).first())
     .toBeVisible()
+})
+
+test('keeps unfamiliar permissions visible', async () => {
+  renderPanel({
+    ...CONNECTED,
+    consents: CONNECTED.consents.map((consent) => ({
+      ...consent,
+      scopes: ['other:read'],
+    })),
+  })
+  await expect.element(page.getByText('other:read')).toBeVisible()
 })

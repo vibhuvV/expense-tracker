@@ -4,6 +4,8 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import type { ReactNode } from 'react'
 
+import { listCategories } from '../../src/features/categories/server/functions'
+import { defaultCategories } from '../../src/features/categories/defaults'
 import { CategoriesPage } from '../../src/features/categories/components/categories-page'
 
 // Server-function chains are mocked out so the Start server graph never
@@ -29,6 +31,19 @@ vi.mock('@tanstack/react-router', () => ({
 afterEach(cleanup)
 
 function renderPage() {
+  vi.mocked(listCategories).mockResolvedValue(
+    defaultCategories
+      .filter(({ kind }) => kind === 'expense')
+      .slice(0, 3)
+      .map((row) => ({
+        ...row,
+        id: String(row.sortOrder),
+        isSeed: true,
+        isArchived: row.name === 'Rent',
+        createdAt: '2026-06-15T10:30:00.000Z',
+        updatedAt: '2026-06-15T10:30:00.000Z',
+      })),
+  )
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
@@ -45,4 +60,31 @@ test('the page offers a labelled back-to-settings link (owner fix #3)', async ()
   const back = page.getByRole('link', { name: 'Back to settings' })
   await expect.element(back).toBeVisible()
   expect(back.element().getAttribute('href')).toBe('/settings')
+})
+
+test('groups categories by status and keeps row actions accessible', async () => {
+  renderPage()
+  const active = page.getByRole('region', { name: 'Active' })
+  const archived = page.getByRole('region', { name: 'Archived' })
+  await expect.element(active.getByText('2', { exact: true })).toBeVisible()
+  await expect.element(archived.getByText('1', { exact: true })).toBeVisible()
+
+  const first = active.getByRole('article', { name: 'Food & Dining' })
+  await expect
+    .element(first.getByRole('button', { name: 'Move Food & Dining up' }))
+    .toHaveAttribute('aria-disabled', 'true')
+  await expect
+    .element(first.getByRole('button', { name: 'Archive Food & Dining' }))
+    .toBeVisible()
+  await expect
+    .element(archived.getByRole('button', { name: 'Restore Rent' }))
+    .toBeVisible()
+
+  await first.getByRole('button', { name: 'Delete Food & Dining' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Delete category' })
+  await expect.element(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect
+    .element(first.getByRole('button', { name: 'Delete Food & Dining' }))
+    .toHaveFocus()
 })

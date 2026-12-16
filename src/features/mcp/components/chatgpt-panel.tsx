@@ -1,7 +1,16 @@
-import { useEffect, useId, useState } from 'react'
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  MessageCircle,
+  CircleHelp,
+} from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { ConfirmDialog } from '../../../components/confirm-dialog'
 import { formatDay } from '../../../components/format'
+import { scopeLabel } from './scope-copy'
+import { useFlash } from '../../../hooks/use-flash'
 import type { DateFormat } from '../../auth/contracts'
 
 export interface ChatGptConsentSummary {
@@ -54,7 +63,7 @@ const FAQ: ReadonlyArray<{ question: string; answer: string }> = [
   {
     question: 'What data is shared in chat?',
     answer:
-      'Only what you ask for — nothing is read unless you ask in chat. add_transaction returns a small receipt: amount, category, date and the saved id (scope transactions:create). get_transactions returns matching saved transactions, including any notes and tags you saved (scope transactions:read). get_dashboard_summary returns the same summary numbers the dashboard page shows — today and last-7-days spend, month totals, budget status, goal progress and health score. Example reads: "How much did I spend last week?" or "Show last month\'s grocery spend". ChatGPT can never edit or delete anything.',
+      'When you ask for transactions, ChatGPT can see matching entries, including notes and tags. Summaries include spending, monthly totals, budgets, savings goals and your health score. Try “How much did I spend last week?” When you add an entry, ChatGPT receives its amount, category, date and ID. It cannot edit or delete entries.',
   },
   {
     question: 'What dates does it use?',
@@ -101,8 +110,10 @@ export function ChatGptPanel({
   onDisconnect,
 }: ChatGptPanelProps) {
   const id = useId()
-  const [note, setNote] = useState<string>()
-  const [copyState, setCopyState] = useState<'copied' | 'error'>()
+  const [note, setNote] = useFlash()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [copied, flashCopied] = useFlash()
+  const [copyFailed, setCopyFailed] = useState(false)
   // The origin is browser-only; keep the server render stable (no hydration
   // drift) by filling it in after mount. Until then the row shows a placeholder.
   const [endpointUrl, setEndpointUrl] = useState('')
@@ -116,11 +127,13 @@ export function ChatGptPanel({
   const copyEndpoint = async () => {
     try {
       await navigator.clipboard.writeText(endpointUrl)
-      setCopyState('copied')
+      setCopyFailed(false)
+      flashCopied('Copied.')
     } catch {
       // Clipboard permission denied (or unsupported): the URL stays
       // selectable text right above, so copying by hand still works.
-      setCopyState('error')
+      flashCopied('')
+      setCopyFailed(true)
     }
   }
 
@@ -133,160 +146,165 @@ export function ChatGptPanel({
         Integrations
       </h2>
 
-      <div
-        aria-labelledby={`${id}-card`}
-        className="mt-3 space-y-3 rounded-field border border-base-300 p-3 sm:p-4"
-        role="group"
-      >
-        <h3 id={`${id}-card`} className="text-sm font-semibold">
-          ChatGPT
-        </h3>
-        <p className="text-sm text-base-content/70">
-          Save expenses and income from a chat, and ask for your numbers.
-        </p>
-
-        <div className="flex items-center gap-2">
-          {connected ? (
-            status.writesEnabled ? (
-              <span className="badge badge-success badge-sm">Connected</span>
-            ) : (
-              <span className="badge badge-warning badge-sm">
-                Connected — saving off
-              </span>
-            )
-          ) : (
-            <span className="badge badge-ghost badge-sm">Not connected</span>
-          )}
+      <div className="mt-4 flex items-start gap-3">
+        <div className="grid size-10 shrink-0 place-items-center rounded-field bg-base-200 text-primary">
+          <MessageCircle aria-hidden="true" className="size-5" />
         </div>
-
-        {connected && !status.writesEnabled && (
-          <div role="status" className="alert alert-warning text-sm">
-            <span>
-              Saving from ChatGPT is temporarily off. You can still ask ChatGPT
-              to read your transactions and summaries; new saves are paused.
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 ref={heading} tabIndex={-1} className="font-semibold">
+              ChatGPT
+            </h3>
+            <span
+              className={`badge badge-sm ${!connected ? 'badge-ghost' : status.writesEnabled ? 'badge-soft badge-success' : 'badge-soft badge-warning'}`}
+            >
+              {!connected
+                ? 'Not connected'
+                : status.writesEnabled
+                  ? 'Connected'
+                  : 'Connected — saving off'}
             </span>
           </div>
-        )}
-
-        <p aria-live="polite" role="status" className="sr-only">
-          {note}
-        </p>
-
-        <div>
-          <p
-            className="text-xs font-medium text-base-content/60"
-            id={`${id}-endpoint-label`}
-          >
-            Endpoint URL — paste this into ChatGPT
+          <p className="mt-1 text-sm text-base-content/75">
+            Ask about your spending or record income and expenses in chat.
           </p>
-          <div className="mt-1 flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-xs">
-              {endpointUrl || '…'}
-            </code>
-            <button
-              type="button"
-              aria-label="Copy endpoint URL"
-              className="btn btn-outline btn-xs"
-              disabled={!endpointUrl}
-              onClick={() => void copyEndpoint()}
-            >
-              Copy
-            </button>
-          </div>
-          {copyState === 'copied' && (
-            <p role="status" className="mt-1 text-xs text-success">
-              Copied.
-            </p>
-          )}
-          {copyState === 'error' && (
-            <p role="alert" className="mt-1 text-xs text-error">
-              Copy failed — select the URL above and copy it by hand.
-            </p>
-          )}
         </div>
-
-        {connected ? (
-          <ul className="space-y-3">
-            {status.consents.map((consent) => (
-              <li
-                key={consent.id}
-                className="space-y-2 rounded-field border border-base-300 p-3"
-              >
-                <div className="flex flex-wrap gap-1">
-                  {consent.scopes.map((scope) => (
-                    <span
-                      key={scope}
-                      className="badge badge-outline badge-sm tabular-nums"
-                    >
-                      {scope}
-                    </span>
-                  ))}
-                </div>
-                <p className="text-xs break-all text-base-content/60">
+      </div>
+      <p role="status" className="text-sm text-success empty:hidden mt-3">
+        {note}
+      </p>
+      {connected && !status.writesEnabled && (
+        <p
+          role="status"
+          className="alert alert-warning alert-soft mt-4 text-sm"
+        >
+          Saving from ChatGPT is temporarily off. You can still read
+          transactions and summaries with read access.
+        </p>
+      )}
+      {connected && (
+        <ul className="mt-4 divide-y divide-base-300">
+          {status.consents.map((consent) => (
+            <li
+              key={consent.id}
+              className="flex flex-col items-start gap-3 py-3 sm:flex-row sm:items-center"
+            >
+              <div className="min-w-0 space-y-1.5 sm:flex-1">
+                <p className="text-sm font-medium">
+                  Connected{' '}
+                  {consent.createdAt.slice(0, 10).length === 10 &&
+                    formatDay(consent.createdAt.slice(0, 10), dateFormat)}
+                </p>
+                <p className="text-xs break-all text-base-content/70">
                   {consent.clientId}
                 </p>
-                {consent.createdAt.slice(0, 10).length === 10 && (
-                  <p className="text-sm text-base-content/70">
-                    Connected{' '}
-                    {formatDay(consent.createdAt.slice(0, 10), dateFormat)}
-                  </p>
-                )}
-                <ConfirmDialog
-                  trigger={
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      className="btn btn-outline btn-error btn-sm"
+                <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  {consent.scopes.map((scope) => (
+                    <li
+                      key={scope}
+                      className="flex items-start gap-1.5 wrap-anywhere"
                     >
-                      Disconnect
-                    </button>
-                  }
-                  title="Disconnect ChatGPT"
-                  body="ChatGPT immediately loses access — it can no longer add or read anything on your account. Disconnect stops new saves immediately; connect again from ChatGPT to re-authorize."
-                  confirmLabel="Disconnect"
-                  destructive
-                  onConfirm={() => onDisconnect(consent.id)}
-                  onConfirmed={() => {
-                    setCopyState(undefined)
-                    setNote(
-                      'ChatGPT disconnected. Connect again from ChatGPT to re-authorize.',
-                    )
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-base-content/70">
-            ChatGPT is not connected yet. In ChatGPT: Plugins → Add custom MCP
-            server — paste the endpoint URL above, choose OAuth, sign in and
-            review the permissions before allowing.
+                      <Check
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-primary"
+                      />
+                      {scopeLabel(scope)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <ConfirmDialog
+                trigger={
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    className="btn btn-outline btn-error btn-sm"
+                  >
+                    Disconnect
+                  </button>
+                }
+                title="Disconnect ChatGPT"
+                body="This connection will lose access immediately. Your saved transactions will stay in Expense Tracker. You can reconnect from ChatGPT at any time."
+                confirmLabel="Disconnect"
+                destructive
+                onConfirm={() => onDisconnect(consent.id)}
+                onConfirmed={(wasOpen) => {
+                  if (wasOpen) heading.current?.focus()
+                  setNote('ChatGPT connection removed.')
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-4 rounded-field bg-base-200/60 p-3 sm:p-4">
+        <h4 className="text-sm font-semibold">MCP server URL</h4>
+        <div className="mt-2 flex items-center gap-2">
+          <code className="min-w-0 flex-1 select-all rounded-field border border-base-300 bg-base-100 px-3 py-2.5 text-xs wrap-anywhere">
+            {endpointUrl || '…'}
+          </code>
+          <button
+            type="button"
+            aria-label="Copy endpoint URL"
+            className="btn btn-primary btn-sm h-10"
+            disabled={!endpointUrl}
+            onClick={() => void copyEndpoint()}
+          >
+            {copied ? (
+              <Check aria-hidden="true" className="size-4" />
+            ) : (
+              <Copy aria-hidden="true" className="size-4" />
+            )}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+        <span role="status" className="sr-only">
+          {copied}
+        </span>
+        {copyFailed && (
+          <p role="alert" className="mt-2 text-sm text-error">
+            Copy failed. Select the URL and copy it manually.
           </p>
         )}
+        {!connected && (
+          <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-base-content/80 marker:font-semibold marker:text-primary">
+            <li>
+              In ChatGPT, open <strong>Plugins → Add custom MCP server</strong>.
+            </li>
+            <li>
+              Paste the URL above, select <strong>OAuth</strong> and sign in to
+              Expense Tracker.
+            </li>
+            <li>Review the permissions and approve the connection.</li>
+          </ol>
+        )}
       </div>
-
-      <div
-        aria-labelledby={`${id}-faq`}
-        className="mt-4 space-y-1"
-        role="group"
-      >
-        <h3 id={`${id}-faq`} className="text-sm font-semibold">
+      <details className="group/help mt-4 border-t border-base-300">
+        <summary className="flex cursor-pointer list-none items-center gap-2 pt-4 text-sm font-medium text-primary [&::-webkit-details-marker]:hidden">
+          <CircleHelp aria-hidden="true" className="size-4" />
           Frequently asked questions
-        </h3>
-        {FAQ.map((entry) => (
-          <details
-            key={entry.question}
-            className="collapse collapse-arrow rounded-field border border-base-300"
-          >
-            <summary className="collapse-title text-sm font-medium">
-              {entry.question}
-            </summary>
-            <div className="collapse-content text-sm text-base-content/70">
-              <p>{entry.answer}</p>
-            </div>
-          </details>
-        ))}
-      </div>
+          <ChevronDown
+            aria-hidden="true"
+            className="ml-auto size-4 group-open/help:rotate-180"
+          />
+        </summary>
+        <div className="mt-3 divide-y divide-base-300">
+          {FAQ.map((entry) => (
+            <details key={entry.question} className="group/question">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-medium hover:text-primary [&::-webkit-details-marker]:hidden">
+                {entry.question}
+                <ChevronDown
+                  aria-hidden="true"
+                  className="size-4 shrink-0 group-open/question:rotate-180"
+                />
+              </summary>
+              <p className="max-w-prose pb-3 text-sm leading-relaxed text-base-content/75">
+                {entry.answer}
+              </p>
+            </details>
+          ))}
+        </div>
+      </details>
     </section>
   )
 }
