@@ -232,6 +232,7 @@ test('AC10.2: the form submits RAW balance strings with the chosen date', async 
     unchanged: 0,
   })
 
+  await page.getByRole('button', { name: 'Update balances' }).click()
   // The date defaults to the SERVER's today and stays an ISO string.
   const dateField = page.getByRole('textbox', { name: 'As of date' })
   await expect.element(dateField).toHaveValue(TODAY)
@@ -262,6 +263,7 @@ test('AC10.2: the form submits RAW balance strings with the chosen date', async 
 
 test('AC10.2: an invalid balance shows the contract message and never submits', async () => {
   renderNetWorth()
+  await page.getByRole('button', { name: 'Update balances' }).click()
 
   await page
     .getByRole('textbox', { name: 'Balance — HDFC Savings' })
@@ -309,6 +311,7 @@ test('AC10.4: the chart has text tables and the history table mirrors it, newest
   expect(chartTable.getByText('₹50,000.00').elements()).toHaveLength(2)
   await expect.element(chartTable.getByText('-₹40,000.00')).toBeInTheDocument()
 
+  await page.getByText('Monthly history').click()
   const historyTable = page.getByRole('table', {
     name: /Net worth history in INR/,
   })
@@ -321,6 +324,7 @@ test('AC10.4: the chart has text tables and the history table mirrors it, newest
   expect(aprIndex).toBeGreaterThan(junIndex)
 
   // The per-account snapshot list renders too.
+  await page.getByText('Recent snapshots').click()
   const snapshotsTable = page.getByRole('table', {
     name: /Recent balance snapshots/,
   })
@@ -402,4 +406,38 @@ test('AC10.1: the edit dialog sends only the changed fields', async () => {
   expect(updateNetWorthAccount).toHaveBeenCalledWith({
     data: { id: bank.id, name: 'HDFC Salary' },
   })
+})
+
+test('cancelling a balance edit restores focus and discards drafts', async () => {
+  renderNetWorth()
+  const trigger = page.getByRole('button', { name: 'Update balances' })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: 'Update balances' })
+  const input = dialog.getByRole('textbox', { name: 'Balance — Car loan' })
+  await input.fill('42')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect.element(trigger).toHaveFocus()
+  expect(saveNetWorthSnapshots).not.toHaveBeenCalled()
+  await trigger.click()
+  await expect.element(input).toHaveValue('₹50,000.00')
+})
+
+test('the summary keeps negative balances and separate currency totals', async () => {
+  renderNetWorth({
+    ...currentFixture,
+    totals: [
+      {
+        currency: 'INR',
+        assetsMinor: 100,
+        liabilitiesMinor: 150,
+        netMinor: -50,
+      },
+      { currency: 'USD', assetsMinor: 500, liabilitiesMinor: 0, netMinor: 500 },
+    ],
+  })
+  const inr = page.getByRole('region', { name: 'Current net worth (INR)' })
+  const usd = page.getByRole('region', { name: 'Current net worth (USD)' })
+  await expect.element(inr.getByText('-₹0.50')).toBeVisible()
+  await expect.element(usd.getByText('$5.00').first()).toBeVisible()
+  await expect.element(usd.getByText('-₹0.50')).not.toBeInTheDocument()
 })

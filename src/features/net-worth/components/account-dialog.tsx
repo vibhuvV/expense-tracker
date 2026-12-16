@@ -1,9 +1,10 @@
 import { useForm } from '@tanstack/react-form'
-import { Plus } from 'lucide-react'
+import { Pencil, Plus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { z } from 'zod'
 
 import { Modal } from '../../../components/modal'
+import { TooltipButton } from '../../../components/tooltip-button'
 import { readNetWorthError } from '../client/request-error'
 import {
   accountKindSchema,
@@ -62,6 +63,7 @@ interface AccountDialogProps {
   /** Present → edit that account; absent → create a new one. */
   account?: AccountDto
   disabled?: boolean
+  secondary?: boolean
   onSave: (payload: AccountDialogPayload) => Promise<unknown>
 }
 
@@ -104,6 +106,7 @@ function ErrorText({ id, message }: { id: string; message?: string }) {
 export function AccountDialog({
   account,
   disabled,
+  secondary,
   onSave,
 }: AccountDialogProps) {
   const id = useId()
@@ -198,18 +201,27 @@ export function AccountDialog({
     <>
       <form.Subscribe selector={(state) => state.isSubmitting}>
         {(submitting) => (
-          <button
+          <TooltipButton
             ref={trigger}
             type="button"
-            className={`btn ${editing ? 'btn-ghost btn-sm' : 'btn-primary'}`}
+            className={`btn ${editing ? 'btn-square btn-ghost btn-sm' : secondary ? 'btn-outline max-sm:px-2' : 'btn-primary'}`}
             aria-disabled={disabled || submitting || undefined}
             aria-haspopup="dialog"
             aria-label={account ? `Edit ${account.name}` : undefined}
             onClick={open}
           >
-            {!editing && <Plus aria-hidden="true" className="size-4" />}
-            {editing ? 'Edit' : 'New account'}
-          </button>
+            {editing ? (
+              <Pencil aria-hidden="true" className="size-4" />
+            ) : (
+              <>
+                <Plus
+                  aria-hidden="true"
+                  className="size-4 max-[360px]:hidden"
+                />
+                New account
+              </>
+            )}
+          </TooltipButton>
         )}
       </form.Subscribe>
       <Modal
@@ -262,7 +274,7 @@ export function AccountDialog({
           )}
           <form.Subscribe selector={(state) => state.isSubmitting}>
             {(submitting) => (
-              <fieldset disabled={submitting} className="min-w-0 space-y-4">
+              <fieldset disabled={submitting} className="min-w-0 space-y-1">
                 <form.Field
                   name="name"
                   validators={{ onBlur: createAccountInput.shape.name }}
@@ -311,11 +323,11 @@ export function AccountDialog({
                     return (
                       <fieldset className="space-y-1">
                         <legend className="text-sm font-medium">Type</legend>
-                        <div className="flex flex-wrap gap-4">
+                        <div className="grid grid-cols-2 gap-2">
                           {accountTypeSchema.options.map((option) => (
                             <label
                               key={option}
-                              className="flex cursor-pointer items-center gap-2 text-sm"
+                              className="flex cursor-pointer items-start gap-2 rounded-field border border-base-300 p-2 text-sm has-checked:border-primary has-checked:bg-primary/5 sm:p-3"
                             >
                               <input
                                 type="radio"
@@ -329,9 +341,14 @@ export function AccountDialog({
                                 onBlur={field.handleBlur}
                                 className="radio radio-primary radio-sm"
                               />
-                              {option === 'asset'
-                                ? 'Asset — money or things you own'
-                                : 'Liability — money you owe'}
+                              <span className="font-medium">
+                                {option === 'asset' ? 'Asset' : 'Liability'}
+                                <span className="block text-xs font-normal text-base-content/70">
+                                  {option === 'asset'
+                                    ? 'What you own'
+                                    : 'What you owe'}
+                                </span>
+                              </span>
                             </label>
                           ))}
                         </div>

@@ -25,7 +25,7 @@ import type { CurrencyTotals, SeriesPoint } from '../schema'
  * --------------------------------------------------------------------- */
 
 /** The currencies a series covers, in first-seen order. */
-function currenciesOf(points: SeriesPoint[]): string[] {
+export function currenciesOf(points: SeriesPoint[]): string[] {
   const currencies: string[] = []
   for (const point of points) {
     for (const total of point.totals) {
@@ -182,12 +182,10 @@ export function NetWorthChartCard({ points }: { points: SeriesPoint[] }) {
         const suffix = currencies.length > 1 ? ` (${currency})` : ''
         const title = `Net worth over time${suffix}`
         return (
-          <section
-            key={currency}
-            aria-label={title}
-            className="rounded-box border border-base-300 p-4"
-          >
-            <h3 className="text-sm font-semibold">{title}</h3>
+          <div key={currency} className="mt-4">
+            {currencies.length > 1 && (
+              <h3 className="text-sm font-semibold">{currency}</h3>
+            )}
             <HiddenTable
               caption={`${title}. Exact monthly amounts as of each month's end.`}
               head={['Month', 'Assets', 'Liabilities', 'Net']}
@@ -202,12 +200,16 @@ export function NetWorthChartCard({ points }: { points: SeriesPoint[] }) {
               <ClientOnly
                 fallback={<LoadingSkeleton className="h-56 w-full" />}
               >
-                <ResponsiveContainer width="100%" height={260}>
+                <ResponsiveContainer width="100%" height={224}>
                   <ComposedChart
                     data={rows}
                     margin={{ top: 8, right: 4, bottom: 0, left: 0 }}
                   >
-                    <CartesianGrid stroke={theme.grid} vertical={false} />
+                    <CartesianGrid
+                      stroke={theme.grid}
+                      strokeDasharray="3 4"
+                      vertical={false}
+                    />
                     <XAxis
                       dataKey="label"
                       tick={{ ...AXIS_TICK, fill: theme.text }}
@@ -230,6 +232,9 @@ export function NetWorthChartCard({ points }: { points: SeriesPoint[] }) {
                     <Legend
                       iconType="circle"
                       iconSize={8}
+                      formatter={(label) => (
+                        <span style={{ color: theme.text }}>{label}</span>
+                      )}
                       wrapperStyle={{ fontSize: 12 }}
                     />
                     <Area
@@ -237,7 +242,9 @@ export function NetWorthChartCard({ points }: { points: SeriesPoint[] }) {
                       name="Assets"
                       stroke={theme.success}
                       fill={theme.success}
-                      fillOpacity={0.15}
+                      fillOpacity={0.08}
+                      strokeWidth={1.75}
+                      dot={rows.length === 1}
                       type="monotone"
                     />
                     <Area
@@ -245,22 +252,28 @@ export function NetWorthChartCard({ points }: { points: SeriesPoint[] }) {
                       name="Liabilities"
                       stroke={theme.error}
                       fill={theme.error}
-                      fillOpacity={0.15}
+                      fillOpacity={0.08}
+                      strokeWidth={1.75}
+                      dot={rows.length === 1}
                       type="monotone"
                     />
                     <Line
                       dataKey="net"
-                      name="Net"
+                      name="Net worth"
                       stroke={theme.primary}
-                      strokeWidth={2}
-                      dot={false}
+                      strokeWidth={3}
+                      dot={
+                        rows.length === 1
+                          ? { r: 4, fill: theme.primary }
+                          : false
+                      }
                       type="monotone"
                     />
                   </ComposedChart>
                 </ResponsiveContainer>
               </ClientOnly>
             </div>
-          </section>
+          </div>
         )
       })}
     </>

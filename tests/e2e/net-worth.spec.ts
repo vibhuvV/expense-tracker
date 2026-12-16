@@ -56,6 +56,7 @@ test('add an account, save a balance, see the net (AC10.1/AC10.2/AC10.3)', async
 
   // Save today's balance: the raw string travels to the server, which
   // parses it once (₹25,000.00 comes back exact, Indian grouping).
+  await page.getByRole('button', { name: 'Update balances' }).click()
   await page
     .getByRole('textbox', { name: 'Balance — Emergency fund' })
     .fill('25000')
@@ -66,6 +67,7 @@ test('add an account, save a balance, see the net (AC10.1/AC10.2/AC10.3)', async
   // The net is the saved balance; the history and chart tables exist.
   const totals = page.getByRole('region', { name: 'Current net worth' })
   await expect(totals.getByText('₹25,000.00').first()).toBeVisible()
+  await page.getByText('Monthly history').click()
   await expect(
     page.getByRole('table', { name: /Net worth history in INR/ }),
   ).toBeVisible()
