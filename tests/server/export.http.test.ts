@@ -62,14 +62,19 @@ function testServer(): TestServer {
   return server
 }
 
-/** JSON POST with a browser-faithful same-origin header. */
-function post(path: string, body: unknown): Promise<Response> {
+/** JSON POST through a simulated proxy with one address per test client. */
+function post(
+  path: string,
+  body: unknown,
+  clientIp: string,
+): Promise<Response> {
   return fetch(`${testServer().baseUrl}${path}`, {
     method: 'POST',
     redirect: 'manual',
     headers: {
       'content-type': 'application/json',
       origin: testServer().baseUrl,
+      'x-forwarded-for': clientIp,
     },
     body: JSON.stringify(body),
   })
@@ -125,12 +130,16 @@ function uniqueEmail(): string {
 }
 
 /** Sign-up + verification + sign-in → the session cookie for the tests. */
-async function signInCookie(email: string): Promise<string> {
-  const signUp = await post('/api/auth/sign-up/email', {
-    name: 'Export User',
-    email,
-    password: 'correct horse battery',
-  })
+async function signInCookie(email: string, clientIp: string): Promise<string> {
+  const signUp = await post(
+    '/api/auth/sign-up/email',
+    {
+      name: 'Export User',
+      email,
+      password: 'correct horse battery',
+    },
+    clientIp,
+  )
   expect(signUp.status).toBe(200)
   const mail = await waitForMail(
     (candidate) =>
@@ -138,10 +147,14 @@ async function signInCookie(email: string): Promise<string> {
   )
   const verified = await fetch(firstUrl(mail.text), { redirect: 'manual' })
   expect(verified.status).toBe(302)
-  const signIn = await post('/api/auth/sign-in/email', {
-    email,
-    password: 'correct horse battery',
-  })
+  const signIn = await post(
+    '/api/auth/sign-in/email',
+    {
+      email,
+      password: 'correct horse battery',
+    },
+    clientIp,
+  )
   expect(signIn.status).toBe(200)
   return sessionCookieOf(signIn)
 }
@@ -317,8 +330,8 @@ beforeAll(async () => {
   }
   aliceEmail = uniqueEmail()
   bobEmail = uniqueEmail()
-  aliceCookie = await signInCookie(aliceEmail)
-  bobCookie = await signInCookie(bobEmail)
+  aliceCookie = await signInCookie(aliceEmail, '192.0.2.1')
+  bobCookie = await signInCookie(bobEmail, '192.0.2.2')
 
   // Alice's ledger: December has exactly three LIVE rows (t4 is deleted),
   // January carries the crore-scale income note and a leading-minus note,
@@ -389,7 +402,7 @@ beforeAll(async () => {
   // parseAmount ceiling as an amount, a note that STARTS with a tab, a
   // comma+quote rule title and a tag containing a comma.
   const carolEmail = uniqueEmail()
-  carolCookie = await signInCookie(carolEmail)
+  carolCookie = await signInCookie(carolEmail, '192.0.2.3')
   const carolId = await userIdOf(carolEmail)
   const carolStuff = await seedCategory(
     carolId,
