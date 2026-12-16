@@ -4,6 +4,7 @@ yarn.lock
 
 # Build and generated output
 .output/
+.vercel/
 .tanstack/
 coverage/
 test-results/

@@ -14,7 +14,10 @@ import { nitro } from 'nitro/vite'
 const config = defineConfig({
   resolve: { tsconfigPaths: true },
   plugins: [
-    nitro({ rollupConfig: { external: [/^@sentry\//] } }),
+    nitro({
+      rollupConfig: { external: [/^@sentry\//] },
+      vercel: { functions: { runtime: 'nodejs26.x' } },
+    }),
     tailwindcss(),
     tanstackStart({
       serverFns: {

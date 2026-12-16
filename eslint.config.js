@@ -209,6 +209,7 @@ export default [
       'eslint.config.js',
       'prettier.config.js',
       '.output/**',
+      '.vercel/**',
       '.tanstack/**',
       'coverage/**',
       'test-results/**',

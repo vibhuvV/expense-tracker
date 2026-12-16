@@ -39,7 +39,7 @@ if (!BETTER_AUTH_SECRET) {
   // Fail at config load, before the web server boots into the real
   // validator's less obvious refusal (src/lib/env.ts).
   throw new Error(
-    'BETTER_AUTH_SECRET is not set. The e2e web server refuses to boot without it: export it locally (it may live in .env, generate with `openssl rand -base64 32`) or set the repository secret in CI.',
+    'BETTER_AUTH_SECRET is not set. The e2e web server refuses to boot without it: export it locally (it may live in .env, generate with `openssl rand -base64 32`).',
   )
 }
 

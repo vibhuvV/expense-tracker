@@ -68,10 +68,15 @@ share state.
 
 Copy `.env.example` to `.env`; env is validated at startup. Groups: `DATABASE_URL` (dev database,
 required) · `TEST_DATABASE_URL` (server tests; commented default) · `APP_ORIGIN` + auth variables
-(`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SIGNUPS_ENABLED`) · `EMAIL_PROVIDER` (`console` or
-`file`) · optional Google OAuth keys · `CRON_SECRET` (recurring-materialiser route, Phase 4).
+(`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SIGNUPS_ENABLED`) · `EMAIL_PROVIDER` (`console`,
+`file`, or `resend`) · optional Google OAuth keys · `CRON_SECRET` (recurring-materialiser route, Phase 4).
 `console` prints verification and reset links in development. For local production previews that
 exercise auth, set `EMAIL_PROVIDER=file` and `MAIL_OUTBOX_FILE` to a private, gitignored path.
+
+## Deployment
+
+See the [Vercel deployment guide](docs/VERCEL.md) for the Neon Marketplace database,
+GitHub Actions release workflow, and production email setup.
 
 ## Troubleshooting
 

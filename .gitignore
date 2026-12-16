@@ -11,6 +11,7 @@ dist/
 .output/
 .vinxi/
 .nitro/
+.vercel/
 .tanstack/
 build/
 
@@ -33,4 +34,3 @@ logs/
 .idea/
 .vscode/
 *.swp
-

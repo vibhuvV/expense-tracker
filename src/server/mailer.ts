@@ -9,8 +9,7 @@
  *   file (`MAIL_OUTBOX_FILE`, default `.mail-outbox.jsonl`) — the test
  *   harness reads assertions out of it. Written only in test/e2e runs.
  *
- * A real provider (`resend` / `smtp`) joins the map at deployment (Phase 9);
- * callers never change.
+ * - `resend` (production): sends mail through the Resend API.
  */
 import { appendFile, mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
@@ -50,11 +49,27 @@ const fileProvider: Provider = async (mail) => {
   await appendFile(env.mailOutboxFile, `${line}\n`, 'utf8')
 }
 
-// Switch map, not an if-chain: adding a provider is one entry; the function
-// below never learns what a provider is.
+const resendProvider: Provider = async (mail) => {
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.resendApiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ from: env.resendFrom, ...mail }),
+    signal: AbortSignal.timeout(10_000),
+  })
+
+  await response.body?.cancel()
+  if (!response.ok) {
+    throw new Error(`Resend failed to send email (HTTP ${response.status}).`)
+  }
+}
+
 const providers: Record<typeof env.emailProvider, Provider> = {
   console: consoleProvider,
   file: fileProvider,
+  resend: resendProvider,
 }
 
 export function sendMail(mail: MailInput): Promise<void> {

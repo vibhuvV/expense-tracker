@@ -17,6 +17,9 @@ const ENV_KEYS = [
   'BETTER_AUTH_URL',
   'SIGNUPS_ENABLED',
   'EMAIL_PROVIDER',
+  'RESEND_API_KEY',
+  'RESEND_FROM',
+  'VERCEL_PROJECT_PRODUCTION_URL',
   'GOOGLE_CLIENT_ID',
   'GOOGLE_CLIENT_SECRET',
   'CRON_SECRET',
@@ -100,6 +103,26 @@ describe('env validation', () => {
       await expect(importEnv()).rejects.toThrow(/postgres/)
     },
   )
+
+  it('uses the Vercel production domain when APP_ORIGIN is unset', async () => {
+    process.env.DATABASE_URL = 'postgres://localhost/expense_tracker'
+    process.env.BETTER_AUTH_SECRET = 'a'.repeat(32)
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'expense-tracker.vercel.app'
+
+    const env = await importEnv()
+    expect(env.appOrigin).toBe('https://expense-tracker.vercel.app')
+    expect(env.betterAuthUrl).toBe(env.appOrigin)
+  })
+
+  it('requires Resend credentials only when Resend is selected', async () => {
+    process.env.DATABASE_URL = 'postgres://localhost/expense_tracker'
+    process.env.BETTER_AUTH_SECRET = 'a'.repeat(32)
+    process.env.EMAIL_PROVIDER = 'resend'
+
+    await expect(importEnv()).rejects.toThrow(
+      /RESEND_API_KEY[\s\S]*RESEND_FROM/,
+    )
+  })
 
   describe('CRON_SECRET (optional, but min 32 chars when set)', () => {
     beforeEach(() => {

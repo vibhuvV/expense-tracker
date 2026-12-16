@@ -3,20 +3,15 @@
 # unit + server tests → build → client (browser) tests → E2E → audit.
 name: CI
 
-# Least privilege: the workflow only reads code and publishes nothing.
+# GitHub credentials are read-only. The production environment holds deployment secrets.
 permissions:
   contents: read
 
 on:
   push:
+    branches: [main]
   pull_request:
-
-# src/lib/env.ts validates BETTER_AUTH_SECRET at boot; the build and the
-# unit/server test steps import it (vite.config.ts side-effect import), so
-# every step that boots the app needs it. The secret must exist in the repo
-# settings before CI runs green.
-env:
-  BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+  workflow_dispatch:
 
 jobs:
   ci:
@@ -40,6 +35,8 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/expense_tracker
       APP_ORIGIN: http://localhost:3000
+      # Only used with ephemeral test databases and the test mail outbox.
+      BETTER_AUTH_SECRET: ci-only-auth-secret-for-ephemeral-test-databases
 
     steps:
       - name: Checkout
@@ -97,11 +94,6 @@ jobs:
       - name: End-to-end tests
         run: pnpm test:e2e
         env:
-          # The e2e web server refuses to boot without this (playwright.config.ts
-          # guard; src/lib/env.ts requires it). The secret must exist in the
-          # GitHub repo settings (Settings → Secrets and variables → Actions,
-          # 32+ chars) before CI runs green.
-          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           # `file` mail provider + outbox path: the e2e verification-email
           # test asserts on this outbox (inside the gitignored test-results/).
           EMAIL_PROVIDER: file
@@ -110,3 +102,84 @@ jobs:
       # Blocking on purpose (plan task 0.9): no known high/critical advisories.
       - name: Audit dependencies
         run: pnpm audit --audit-level high
+
+  deploy:
+    needs: ci
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_ORIGIN }}
+    concurrency:
+      group: production-deployment
+      cancel-in-progress: false
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@69.2.0
+
+      - name: Verify deployment configuration
+        run: |
+          : "${VERCEL_TOKEN:?Set the production VERCEL_TOKEN secret}"
+          : "${VERCEL_ORG_ID:?Set the production VERCEL_ORG_ID variable}"
+          : "${VERCEL_PROJECT_ID:?Set the production VERCEL_PROJECT_ID variable}"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+      - name: Build Vercel artifact
+        run: pnpm build
+        env:
+          NITRO_PRESET: vercel
+          EMAIL_PROVIDER: console
+          # Vite validates environment variables at build time. Real values
+          # are provided by the Vercel project to the deployed function.
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/expense_tracker
+          BETTER_AUTH_SECRET: build-only-auth-secret-for-environment-validation
+
+      - name: Check that this is still the tip of main
+        id: release
+        run: |
+          remote_main=$(git ls-remote origin refs/heads/main | cut -f1)
+          test -n "$remote_main"
+          if [ "$remote_main" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Apply production migrations
+        if: steps.release.outputs.current == 'true'
+        run: |
+          : "${DATABASE_URL:?Set the production DATABASE_URL_UNPOOLED secret}"
+          pnpm db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_UNPOOLED }}
+          # The migration command imports the shared environment validator.
+          BETTER_AUTH_SECRET: migration-only-auth-secret-for-environment-validation
+
+      - name: Deploy to Vercel
+        if: steps.release.outputs.current == 'true'
+        run: vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+      - name: Verify production liveness
+        if: steps.release.outputs.current == 'true' && vars.APP_ORIGIN != ''
+        run: curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 20 "${APP_ORIGIN%/}/api/health"
+        env:
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}

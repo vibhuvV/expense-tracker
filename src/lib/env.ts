@@ -78,13 +78,15 @@ const envSchema = z.object({
     emptyAsUndefined,
     z.enum(['true', 'false']).default('true'),
   ),
-  /** Mailer provider (ADR-0014). `resend`/`smtp` arrive with deployment. */
+  /** Mailer provider (ADR-0014). */
   EMAIL_PROVIDER: z.preprocess(
     emptyAsUndefined,
-    z.enum(['console', 'file']).default('console'),
+    z.enum(['console', 'file', 'resend']).default('console'),
   ),
   /** Outbox file for the `file` mail provider (tests, end-to-end). */
   MAIL_OUTBOX_FILE: optionalString,
+  RESEND_API_KEY: optionalString,
+  RESEND_FROM: optionalString,
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
   /**
@@ -106,9 +108,28 @@ const envSchema = z.object({
   ),
 })
 
-const parsed = envSchema.safeParse(
-  typeof process !== 'undefined' ? process.env : {},
-)
+const validatedEnvSchema = envSchema.superRefine((data, ctx) => {
+  if (data.EMAIL_PROVIDER !== 'resend') return
+
+  for (const key of ['RESEND_API_KEY', 'RESEND_FROM'] as const) {
+    if (!data[key]) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [key],
+        message: 'required for Resend',
+      })
+    }
+  }
+})
+
+const source = typeof process !== 'undefined' ? process.env : {}
+const productionHost = source.VERCEL_PROJECT_PRODUCTION_URL
+const parsed = validatedEnvSchema.safeParse({
+  ...source,
+  APP_ORIGIN:
+    emptyAsUndefined(source.APP_ORIGIN) ??
+    (productionHost ? `https://${productionHost}` : undefined),
+})
 
 if (!parsed.success) {
   const described = parsed.error.issues.map((issue) => {
@@ -138,6 +159,8 @@ export const env = {
   betterAuthUrl: data.BETTER_AUTH_URL ?? data.APP_ORIGIN,
   signupsEnabled: data.SIGNUPS_ENABLED === 'true',
   emailProvider: data.EMAIL_PROVIDER,
+  resendApiKey: data.RESEND_API_KEY,
+  resendFrom: data.RESEND_FROM,
   mailOutboxFile: data.MAIL_OUTBOX_FILE ?? '.mail-outbox.jsonl',
   googleClientId: data.GOOGLE_CLIENT_ID,
   googleClientSecret: data.GOOGLE_CLIENT_SECRET,
