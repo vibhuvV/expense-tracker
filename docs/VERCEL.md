@@ -54,6 +54,6 @@ before the new build takes traffic.
 
 Deploy with `MCP_WRITES_ENABLED=false` (the default). Verify the resource metadata returns HTTP
 200, link an eligible ChatGPT workspace via OAuth, confirm reads work, and confirm
-`add_transaction` returns the disabled result. Verify ChatGPT reuses `requestId` on retries before
+`add_transaction` and `add_transactions_bulk` return the disabled result. Verify ChatGPT reuses `requestId` on retries before
 setting `MCP_WRITES_ENABLED=true` in Vercel and redeploying for the pilot. If ChatGPT generates a
 new key on retry, implement a server-issued draft ID first. The flag applies to the deployment.

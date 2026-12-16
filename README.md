@@ -4,7 +4,11 @@ Personal finance tracker for income, expenses, recurring outflows, budgets, savi
 worth, with rule-based insights, full search/filter, CSV export, a what-if simulator, a financial
 health score and a unified trash/edit history. Iteration 1 is manual entry only — no bank integrations.
 A ChatGPT/MCP connector (Settings → Integrations) lets a linked user query transactions and dashboard
-summaries from chat. Adding transactions requires enabling MCP writes.
+summaries from chat. Adding transactions requires enabling MCP writes. Use `add_transactions_bulk`
+with a `transactions` array of up to 25 entries to import them in one tool call. Each entry uses
+the same fields as `add_transaction` and needs its own UUID `requestId`. Reuse that ID with the
+same entry details when retrying. The tool returns receipts in input order and rolls back all new
+entries in the batch if any entry fails.
 
 Stack: TanStack Start (React) · PostgreSQL 18 + Drizzle ORM · daisyUI 5 on Tailwind CSS ·
 TypeScript strict. One full-stack TypeScript codebase.

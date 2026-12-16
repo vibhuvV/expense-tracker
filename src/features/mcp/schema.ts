@@ -53,7 +53,7 @@ export const mcpDateInput = z
   ])
   .default('today')
 
-/** Add-transaction tool input — the ONLY tool this release exposes. */
+/** Input for one transaction in either write tool. */
 export const addTransactionInput = z.strictObject({
   kind: mcpKindSchema,
   /** RAW INR decimal string; forwarded unchanged to the transaction service. */
@@ -79,6 +79,21 @@ export const addTransactionInput = z.strictObject({
   requestId: z.uuid(),
 })
 export type AddTransactionInput = z.infer<typeof addTransactionInput>
+
+export const MAX_MCP_BATCH_SIZE = 25
+
+export const addTransactionsBulkInput = z.strictObject({
+  transactions: z
+    .array(addTransactionInput)
+    .min(1)
+    .max(MAX_MCP_BATCH_SIZE)
+    .refine(
+      (entries) =>
+        new Set(entries.map((entry) => entry.requestId.toLowerCase())).size ===
+        entries.length,
+      'Use a distinct requestId for each transaction in the batch.',
+    ),
+})
 
 /** One receipt: what was (or would have been) saved. */
 export const mcpReceiptDto = z.object({

@@ -32,6 +32,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import {
   oauthClientResources,
+  mcpRateLimits,
   oauthClients,
   oauthConsents,
   oauthResources,
@@ -87,8 +88,9 @@ function jsonPost(
   path: string,
   body: unknown,
   headers: Record<string, string> = {},
+  baseUrl = ts().baseUrl,
 ): Promise<Response> {
-  return fetch(`${ts().baseUrl}${path}`, {
+  return fetch(`${baseUrl}${path}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -107,6 +109,7 @@ function mcpRequest(
   id: number,
   token?: string,
   cookie?: string,
+  baseUrl = ts().baseUrl,
 ): Promise<Response> {
   const headers: Record<string, string> = {
     'mcp-protocol-version': '2026-07-28',
@@ -131,6 +134,7 @@ function mcpRequest(
       },
     },
     headers,
+    baseUrl,
   )
 }
 
@@ -386,6 +390,11 @@ const VALID_CALL = {
   requestId: '4f8d6a72-3b17-4a92-9f2e-1c5d8b7a6e40',
 }
 
+const WRITE_CALLS = [
+  { name: 'add_transaction', arguments: VALID_CALL },
+  { name: 'add_transactions_bulk', arguments: { transactions: [VALID_CALL] } },
+]
+
 beforeAll(async () => {
   await setupTestDb()
   await rm(OUTBOX, { force: true })
@@ -560,7 +569,7 @@ test('discovery is open to any valid token; the WRITE call without transactions:
   expect(rows).toHaveLength(0)
 })
 
-test('a read-only token can call the reads but never the write', async () => {
+test('a read-only token can call the reads but never the writes', async () => {
   const user = await createUserWithSession()
   await ensureStaticClient()
   const token = await grantToken(user, READ_ONLY_SCOPES)
@@ -593,18 +602,15 @@ test('a read-only token can call the reads but never the write', async () => {
     expect.any(String),
   )
 
-  const write = await mcpRequest(
-    'tools/call',
-    { name: 'add_transaction', arguments: VALID_CALL },
-    4,
-    token,
-  )
-  expect(write.status).toBe(403)
-  expect(write.headers.get('www-authenticate') ?? '').toContain(
-    'scope="transactions:create"',
-  )
-  const writeBody = (await write.json()) as { error?: { code?: number } }
-  expect(writeBody.error?.code).toBe(-32000)
+  for (const [index, call] of WRITE_CALLS.entries()) {
+    const write = await mcpRequest('tools/call', call, index + 4, token)
+    expect(write.status).toBe(403)
+    expect(write.headers.get('www-authenticate') ?? '').toContain(
+      'scope="transactions:create"',
+    )
+    const writeBody = (await write.json()) as { error?: { code?: number } }
+    expect(writeBody.error?.code).toBe(-32000)
+  }
 })
 
 test('a create-only token can call the write (scope-wise) but never the reads', async () => {
@@ -645,7 +651,7 @@ test('a create-only token can call the write (scope-wise) but never the reads', 
   )
 })
 
-test('a properly scoped token discovers all three tools with the right write hint', async () => {
+test('a properly scoped token discovers all tools with the right write hints', async () => {
   const userA = await createUserWithSession()
   const userB = await createUserWithSession()
   await ensureStaticClient()
@@ -676,13 +682,15 @@ test('a properly scoped token discovers all three tools with the right write hin
   const tools = body.result?.tools ?? []
   expect(tools.map((tool) => tool.name).sort()).toEqual([
     'add_transaction',
+    'add_transactions_bulk',
     'get_dashboard_summary',
     'get_transactions',
   ])
   const byName = new Map(tools.map((tool) => [tool.name, tool]))
-  // ONLY the write tool carries readOnlyHint:false — the reads are
-  // explicitly read-only with their defaults described.
   expect(byName.get('add_transaction')?.annotations?.readOnlyHint).toBe(false)
+  expect(byName.get('add_transactions_bulk')?.annotations?.readOnlyHint).toBe(
+    false,
+  )
   expect(byName.get('get_transactions')?.annotations?.readOnlyHint).toBe(true)
   expect(byName.get('get_dashboard_summary')?.annotations?.readOnlyHint).toBe(
     true,
@@ -701,39 +709,37 @@ test('a properly scoped token discovers all three tools with the right write hin
   expect(raw.toLowerCase()).not.toContain('groceries')
 })
 
-test('tools/call with writes disabled returns an explicit error and writes nothing', async () => {
-  const user = await createUserWithSession()
-  await ensureStaticClient()
-  const token = await grantToken(user)
-  const before = await testDb
-    .select({ id: transactions.id })
-    .from(transactions)
-    .where(eq(transactions.userId, user.userId))
-  expect(before).toHaveLength(0)
+test.each(WRITE_CALLS)(
+  '$name with writes disabled returns an explicit error and writes nothing',
+  async (call) => {
+    const user = await createUserWithSession()
+    await ensureStaticClient()
+    const token = await grantToken(user)
+    const before = await testDb
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(eq(transactions.userId, user.userId))
+    expect(before).toHaveLength(0)
 
-  const response = await mcpRequest(
-    'tools/call',
-    { name: 'add_transaction', arguments: VALID_CALL },
-    2,
-    token,
-  )
-  expect(response.status).toBe(200)
-  expect(response.headers.get('cache-control')).toBe('no-store')
-  const body = (await response.json()) as {
-    result?: { isError?: boolean; content?: Array<{ text?: string }> }
-  }
-  // SDK v2 error semantics: HTTP 200, result.isError true, model-readable text.
-  expect(body.result?.isError).toBe(true)
-  expect(body.result?.content?.[0]?.text ?? '').toContain(
-    'temporarily unavailable',
-  )
+    const response = await mcpRequest('tools/call', call, 2, token)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    const body = (await response.json()) as {
+      result?: { isError?: boolean; content?: Array<{ text?: string }> }
+    }
+    // SDK v2 error semantics: HTTP 200, result.isError true, model-readable text.
+    expect(body.result?.isError).toBe(true)
+    expect(body.result?.content?.[0]?.text ?? '').toContain(
+      'temporarily unavailable',
+    )
 
-  const after = await testDb
-    .select({ id: transactions.id })
-    .from(transactions)
-    .where(eq(transactions.userId, user.userId))
-  expect(after).toHaveLength(0)
-})
+    const after = await testDb
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(eq(transactions.userId, user.userId))
+    expect(after).toHaveLength(0)
+  },
+)
 
 test('a malformed tool call is rejected by the input schema without writing', async () => {
   const user = await createUserWithSession()
@@ -767,9 +773,7 @@ test('a malformed tool call is rejected by the input schema without writing', as
 })
 
 describe('MCP_WRITES_ENABLED=true (the real write path)', () => {
-  test('tools/call add_transaction saves the entry exactly once over HTTP', async () => {
-    // A second preview on the same schema, with the gate open. Tokens are
-    // issuer-bound: this flow signs in and grants against THIS server.
+  beforeAll(async () => {
     enabledServer = await startTestServer({
       DATABASE_URL: PREVIEW_DB_URL,
       EMAIL_PROVIDER: 'file',
@@ -777,8 +781,16 @@ describe('MCP_WRITES_ENABLED=true (the real write path)', () => {
       SIGNUPS_ENABLED: 'true',
       MCP_WRITES_ENABLED: 'true',
     })
-    const user = await createUserWithSession(enabledServer.baseUrl)
+  })
+
+  beforeEach(async () => {
+    if (!enabledServer) throw new Error('Writes-enabled preview is unavailable')
     await ensureStaticClient(enabledServer.baseUrl)
+  })
+
+  test('tools/call add_transaction saves the entry exactly once over HTTP', async () => {
+    if (!enabledServer) throw new Error('Writes-enabled preview is unavailable')
+    const user = await createUserWithSession(enabledServer.baseUrl)
     const token = await grantToken(
       user,
       ALL_SCOPES,
@@ -872,6 +884,51 @@ describe('MCP_WRITES_ENABLED=true (the real write path)', () => {
       .from(transactions)
       .where(eq(transactions.userId, user.userId))
     expect(after).toHaveLength(1)
+  })
+
+  test('one bulk tool call saves two entries and uses one rate-limit slot', async () => {
+    const baseUrl = enabledServer?.baseUrl
+    if (!baseUrl) throw new Error('Writes-enabled preview is unavailable')
+    const user = await createUserWithSession(baseUrl)
+    const token = await grantToken(
+      user,
+      CREATE_ONLY_SCOPES,
+      mcpResource(baseUrl),
+      baseUrl,
+    )
+    const response = await mcpRequest(
+      'tools/call',
+      {
+        name: 'add_transactions_bulk',
+        arguments: {
+          transactions: [
+            VALID_CALL,
+            { ...VALID_CALL, amount: '2', requestId: crypto.randomUUID() },
+          ],
+        },
+      },
+      1,
+      token,
+      undefined,
+      baseUrl,
+    )
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      result?: {
+        isError?: boolean
+        structuredContent?: { receipts?: unknown[] }
+      }
+    }
+    expect(body.result?.isError).toBeUndefined()
+    expect(body.result?.structuredContent?.receipts).toEqual([
+      expect.objectContaining({ amountMinor: 45050, duplicated: false }),
+      expect.objectContaining({ amountMinor: 200, duplicated: false }),
+    ])
+    const [usage] = await testDb
+      .select({ count: mcpRateLimits.count })
+      .from(mcpRateLimits)
+      .where(eq(mcpRateLimits.userId, user.userId))
+    expect(usage?.count).toBe(1)
   })
 })
 

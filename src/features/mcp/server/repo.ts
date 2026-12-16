@@ -118,8 +118,9 @@ export async function storeClaimResult(
 /** The users row's display preferences (time zone + date format). */
 export async function findUserDisplayPrefs(
   scope: Scope,
+  executor: DbExecutor = db,
 ): Promise<{ timeZone: string; dateFormat: string } | undefined> {
-  const [row] = await db
+  const [row] = await executor
     .select({ timeZone: users.timeZone, dateFormat: users.dateFormat })
     .from(users)
     // The scope IS the user row (users has no user_id column — see header).

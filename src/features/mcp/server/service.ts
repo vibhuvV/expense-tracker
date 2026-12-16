@@ -1,6 +1,6 @@
 /**
  * MCP service (docs/MCP_IMPLEMENTATION_PLAN.md steps 2–3): the business
- * rules behind the three tools. Framework-free (ADR-0013) — the tool glue
+ * rules behind the MCP tools. Framework-free (ADR-0013) — the tool glue
  * (server/tool.ts) is the only caller. Cross-feature reads and writes go
  * through the services (categories list, transactions create/list/spending),
  * never their repositories (Architecture §3).
@@ -42,6 +42,8 @@ import { listGoals } from '../../goals/server/service'
 import { healthScore } from '../../health-score/server/queries'
 import {
   addTransactionInput,
+  addTransactionsBulkInput,
+  type AddTransactionInput,
   dashboardSummaryInput,
   dashboardSummaryDto,
   disconnectMcpInput,
@@ -55,7 +57,7 @@ import {
 } from '../schema'
 import { argsDigest } from './digest'
 import * as repo from './repo'
-import type { McpClaimRow } from './repo'
+import type { McpClaimRow, McpTransactionWrite } from './repo'
 import { parseMcpInput } from './validation'
 
 /* --------------------------------------------------------------------- *
@@ -68,8 +70,11 @@ interface UserPrefs {
   dateFormat: DateFormat
 }
 
-async function loadPrefs(scope: Scope): Promise<UserPrefs> {
-  const row = await repo.findUserDisplayPrefs(scope)
+async function loadPrefs(
+  scope: Scope,
+  tx?: McpTransactionWrite,
+): Promise<UserPrefs> {
+  const row = await repo.findUserDisplayPrefs(scope, tx)
   const dateFormat = DATE_FORMATS.find((format) => format === row?.dateFormat)
   return {
     timeZone: row?.timeZone ?? DEFAULT_TIME_ZONE,
@@ -90,8 +95,9 @@ async function matchActiveCategory(
   scope: Scope,
   name: string,
   kind: 'expense' | 'income' | undefined,
+  tx?: McpTransactionWrite,
 ): Promise<CategoryDto> {
-  const rows = await listCategories(scope, { kind, includeArchived: false })
+  const rows = await listCategories(scope, { kind, includeArchived: false }, tx)
   const needle = name.toLowerCase()
   const matches = rows.filter((row) => row.name.toLowerCase() === needle)
   if (matches.length === 0) {
@@ -172,70 +178,112 @@ export async function saveMcpTransaction(
   const existing = await repo.findClaim(scope, args.requestId)
   if (existing) return replayOf(existing, digest)
 
-  // (c) ONE transaction: claim → resolve → write (shared core) → store.
-  return repo.inMcpTransaction(scope, async (tx) => {
-    const claimed = await repo.insertClaim(
-      scope,
-      { requestId: args.requestId, argsDigest: digest },
-      tx,
-    )
-    if (!claimed) {
-      // Another call won the key. It has committed (the unique index released
-      // us), so its claim AND receipt are visible here in read committed.
-      const committed = await repo.findClaim(scope, args.requestId, tx)
-      if (!committed) {
-        // Unreachable behind the advisory lock; refusing keeps a race from
-        // ever double-writing.
-        throw new AppError(
-          'CONFLICT',
-          'Another request with this ID is still in progress. Retry the same request ID shortly.',
-        )
-      }
-      return replayOf(committed, digest)
-    }
+  return repo.inMcpTransaction(scope, (tx) =>
+    saveClaimedTransaction(scope, args, digest, now, tx),
+  )
+}
 
-    const prefs = await loadPrefs(scope)
-    const day = resolveDay(args.date, prefs.timeZone, now)
-    const category = await matchActiveCategory(scope, args.category, args.kind)
-    const dto = await createTransactionCore(
-      scope,
-      {
-        kind: args.kind,
-        // One authoritative parse of the raw string (ADR-0005): the shared
-        // write core takes integer paise. The wire schema already
-        // shape-checked the string; parseAmount owns the range/zero rules
-        // and any rejection throws here — rolling the claim back.
-        amountMinor: parseAmount(args.amount),
-        currency: 'INR',
-        date: day,
-        categoryId: category.id,
-        notes: args.notes ?? null,
-        tags: args.tags ?? [],
-        category: {
-          id: category.id,
-          name: category.name,
-          color: category.color,
-          icon: category.icon,
-        },
-      },
-      now,
-      tx,
-    )
-    const receipt: McpReceipt = {
-      savedId: dto.id,
-      kind: dto.kind,
-      amountMinor: dto.amountMinor,
-      amountDisplay: formatMoney(dto.amountMinor, dto.currency),
-      currency: 'INR',
-      categoryId: dto.categoryId,
-      category: category.name,
-      date: dto.date,
-      dateDisplay: formatDay(dto.date, prefs.dateFormat),
-      duplicated: false,
+/** Saves a batch atomically, with the same per-entry keys as the single tool. */
+export async function saveMcpTransactionsBulk(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+): Promise<McpReceipt[]> {
+  const { transactions } = parseMcpInput(addTransactionsBulkInput, input)
+  return repo.inMcpTransaction(scope, async (tx) => {
+    const receipts: McpReceipt[] = []
+    for (const [index, args] of transactions.entries()) {
+      try {
+        receipts.push(
+          await saveClaimedTransaction(scope, args, argsDigest(args), now, tx),
+        )
+      } catch (error) {
+        if (error instanceof AppError) {
+          throw new AppError(
+            error.code,
+            `Transaction ${index + 1}: ${error.message} No new transactions were saved.`,
+          )
+        }
+        throw error
+      }
     }
-    await repo.storeClaimResult(scope, args.requestId, receipt, now, tx)
-    return receipt
+    return receipts
   })
+}
+
+async function saveClaimedTransaction(
+  scope: Scope,
+  args: AddTransactionInput,
+  digest: string,
+  now: Date,
+  tx: McpTransactionWrite,
+): Promise<McpReceipt> {
+  const claimed = await repo.insertClaim(
+    scope,
+    { requestId: args.requestId, argsDigest: digest },
+    tx,
+  )
+  if (!claimed) {
+    // Another call won the key. It has committed (the unique index released
+    // us), so its claim AND receipt are visible here in read committed.
+    const committed = await repo.findClaim(scope, args.requestId, tx)
+    if (!committed) {
+      // Unreachable behind the advisory lock; refusing keeps a race from
+      // ever double-writing.
+      throw new AppError(
+        'CONFLICT',
+        'Another request with this ID is still in progress. Retry the same request ID shortly.',
+      )
+    }
+    return replayOf(committed, digest)
+  }
+
+  const prefs = await loadPrefs(scope, tx)
+  const day = resolveDay(args.date, prefs.timeZone, now)
+  const category = await matchActiveCategory(
+    scope,
+    args.category,
+    args.kind,
+    tx,
+  )
+  const dto = await createTransactionCore(
+    scope,
+    {
+      kind: args.kind,
+      // One authoritative parse of the raw string (ADR-0005): the shared
+      // write core takes integer paise. The wire schema already
+      // shape-checked the string; parseAmount owns the range/zero rules
+      // and any rejection throws here — rolling the claim back.
+      amountMinor: parseAmount(args.amount),
+      currency: 'INR',
+      date: day,
+      categoryId: category.id,
+      notes: args.notes ?? null,
+      tags: args.tags ?? [],
+      category: {
+        id: category.id,
+        name: category.name,
+        color: category.color,
+        icon: category.icon,
+      },
+    },
+    now,
+    tx,
+  )
+  const receipt: McpReceipt = {
+    savedId: dto.id,
+    kind: dto.kind,
+    amountMinor: dto.amountMinor,
+    amountDisplay: formatMoney(dto.amountMinor, dto.currency),
+    currency: 'INR',
+    categoryId: dto.categoryId,
+    category: category.name,
+    date: dto.date,
+    dateDisplay: formatDay(dto.date, prefs.dateFormat),
+    duplicated: false,
+  }
+  await repo.storeClaimResult(scope, args.requestId, receipt, now, tx)
+  return receipt
 }
 
 /**

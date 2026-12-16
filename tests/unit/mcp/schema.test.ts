@@ -13,6 +13,7 @@ import { describe, expect, test } from 'vitest'
 
 import {
   addTransactionInput,
+  addTransactionsBulkInput,
   dashboardSummaryInput,
   getTransactionsInput,
   mcpReceiptDto,
@@ -26,6 +27,36 @@ const VALID = {
   category: 'Groceries',
   requestId: '7e6c3c58-b0d5-4d0f-9f3e-2b6f9b1c5a01',
 } as const
+
+describe('addTransactionsBulkInput', () => {
+  const entries = Array.from({ length: 26 }, () => ({
+    ...VALID,
+    requestId: crypto.randomUUID(),
+  }))
+
+  test('accepts 25 entries and applies the single-entry defaults', () => {
+    const result = addTransactionsBulkInput.parse({
+      transactions: entries.slice(0, 25),
+    })
+    expect(result.transactions).toHaveLength(25)
+    expect(result.transactions[0]?.date).toBe('today')
+  })
+
+  test.each([
+    { transactions: [] },
+    { transactions: entries },
+    {
+      transactions: [
+        VALID,
+        { ...VALID, requestId: VALID.requestId.toUpperCase() },
+      ],
+    },
+    { transactions: [{ ...VALID, userId: 'other-user' }] },
+    { transactions: [VALID], userId: 'other-user' },
+  ])('rejects invalid batch input %#', (input) => {
+    expect(addTransactionsBulkInput.safeParse(input).success).toBe(false)
+  })
+})
 
 /** Parses and hands back the first issue message (must exist — else throw). */
 function issueOf(input: unknown): string {

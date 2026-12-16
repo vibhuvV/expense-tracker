@@ -52,6 +52,7 @@ import {
   getMcpTransactions,
   mcpLinkedClientIds,
   saveMcpTransaction,
+  saveMcpTransactionsBulk,
 } from '../../src/features/mcp/server/service'
 import { mcpResource } from '../../src/server/auth'
 import { createGoal } from '../../src/features/goals/server/service'
@@ -353,6 +354,65 @@ describe('saveMcpTransaction — the exactly-once matrix', () => {
     )
     expect(retryA.savedId).toBe(receiptA.savedId)
     expect(retryA.duplicated).toBe(true)
+  })
+})
+
+describe('saveMcpTransactionsBulk', () => {
+  test('returns ordered receipts and shares retry keys with the single tool', async () => {
+    const expense = validCall()
+    const income = validCall({
+      kind: 'income',
+      category: 'Salary',
+      amount: '1500',
+    })
+    const original = await saveMcpTransaction(scopeA, expense, NOW)
+    const batch = { transactions: [expense, income] }
+
+    const receipts = await saveMcpTransactionsBulk(scopeA, batch, NOW)
+    expect(receipts).toEqual([
+      { ...original, duplicated: true },
+      expect.objectContaining({
+        categoryId: salaryA,
+        amountMinor: 150000,
+        duplicated: false,
+      }),
+    ])
+    await expect(
+      saveMcpTransactionsBulk(scopeA, batch, LATER),
+    ).resolves.toEqual(
+      receipts.map((receipt) => ({ ...receipt, duplicated: true })),
+    )
+    await expect(countsOf(scopeA)).resolves.toEqual({
+      claims: 2,
+      entries: 2,
+      revisions: 2,
+    })
+    const [otherUserReceipt] = await saveMcpTransactionsBulk(
+      scopeB,
+      { transactions: [expense] },
+      NOW,
+    )
+    expect(otherUserReceipt).toMatchObject({
+      categoryId: coffeeB,
+      duplicated: false,
+    })
+    expect(otherUserReceipt?.savedId).not.toBe(original.savedId)
+  })
+
+  test('rolls back earlier writes and claims when a later category belongs to another user', async () => {
+    const first = validCall()
+    const second = validCall({ kind: 'income', category: 'Salary' })
+    await expect(
+      saveMcpTransactionsBulk(scopeB, { transactions: [first, second] }, NOW),
+    ).rejects.toThrow('Transaction 2: No active income category')
+    await expect(countsOf(scopeB)).resolves.toEqual({
+      claims: 0,
+      entries: 0,
+      revisions: 0,
+    })
+    await expect(saveMcpTransaction(scopeB, first, NOW)).resolves.toMatchObject(
+      { duplicated: false },
+    )
   })
 })
 

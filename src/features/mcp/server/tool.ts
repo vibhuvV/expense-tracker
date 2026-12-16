@@ -24,6 +24,8 @@ import { AppError } from '../../../lib/errors'
 import { logger } from '../../../lib/logger'
 import {
   addTransactionInput,
+  addTransactionsBulkInput,
+  MAX_MCP_BATCH_SIZE,
   dashboardSummaryInput,
   getTransactionsInput,
 } from '../schema'
@@ -39,6 +41,7 @@ const SERVER_INFO = { name: 'expense-tracker', version: '1.0.0' } as const
  */
 export const TOOL_REQUIRED_SCOPES = {
   add_transaction: ['transactions:create'],
+  add_transactions_bulk: ['transactions:create'],
   get_transactions: ['transactions:read'],
   get_dashboard_summary: ['transactions:read'],
 } as const satisfies Record<string, readonly string[]>
@@ -94,7 +97,7 @@ function errorResult(error: unknown, userId: string, action: string) {
   return toolError(message)
 }
 
-/** One fresh server instance per request, with the three tools registered. */
+/** One fresh server instance per request, with the tools registered. */
 function buildMcpServer(): McpServer {
   const server = new McpServer(SERVER_INFO)
   server.registerTool(
@@ -147,6 +150,57 @@ function buildMcpServer(): McpServer {
         }
       } catch (error) {
         return errorResult(error, userId, 'add_transaction')
+      }
+    },
+  )
+  server.registerTool(
+    'add_transactions_bulk',
+    {
+      title: 'Add transactions in bulk',
+      description:
+        `Save 1 to ${MAX_MCP_BATCH_SIZE} expenses or income entries for the linked account in one call. ` +
+        'Each item follows add_transaction, with a plain INR amount string, an exact active category name, ' +
+        'and an ISO date, "today" (default), or "yesterday". Give each intended entry a distinct UUID requestId ' +
+        'and reuse it with the same details on retry. Receipts are returned in input order. ' +
+        'If any entry fails, the batch saves no new entries. Ask for missing or ambiguous information.',
+      inputSchema: addTransactionsBulkInput,
+      annotations: { readOnlyHint: false },
+    },
+    async (args, ctx) => {
+      const userId = subjectOf(ctx)
+      if (
+        userId === undefined ||
+        !handlerHasScope(ctx, 'add_transactions_bulk')
+      ) {
+        return toolError('This call is not authorized to save entries.')
+      }
+      const { env } = await import('../../../lib/env')
+      if (!env.mcpWritesEnabled) {
+        return toolError(
+          'Saving is temporarily unavailable. Please try again later with the same requestIds.',
+        )
+      }
+      try {
+        const { saveMcpTransactionsBulk } = await import('./service')
+        const receipts = await saveMcpTransactionsBulk(
+          { userId },
+          args,
+          new Date(),
+        )
+        const saved = receipts.filter((receipt) => !receipt.duplicated).length
+        const replayed = receipts.length - saved
+        logger.info(`mcp add_transactions_bulk completed for user ${userId}`)
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `New transactions saved: ${saved}. Previously saved: ${replayed}.`,
+            },
+          ],
+          structuredContent: { receipts },
+        }
+      } catch (error) {
+        return errorResult(error, userId, 'add_transactions_bulk')
       }
     },
   )

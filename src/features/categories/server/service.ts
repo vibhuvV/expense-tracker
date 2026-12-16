@@ -100,9 +100,10 @@ export async function getCategory(
 export async function listCategories(
   scope: Scope,
   input: unknown,
+  tx?: CategoryTransaction,
 ): Promise<CategoryDto[]> {
   const query = parseCategoryInput(listQuery, input)
-  const rows = await repo.listByUser(scope, query)
+  const rows = await repo.listByUser(scope, query, tx)
   return rows.map(toDto)
 }
 
