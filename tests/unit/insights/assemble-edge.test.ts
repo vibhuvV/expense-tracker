@@ -30,13 +30,16 @@ function kindRow(
   return { month, kind, currency, total }
 }
 
-function categoryRow(overrides: Partial<CategoryMonthRow> = {}): CategoryMonthRow {
+function categoryRow(
+  overrides: Partial<CategoryMonthRow> = {},
+): CategoryMonthRow {
   return {
     month: MONTH,
     categoryId: 'food',
     categoryName: 'Food & Dining',
     categoryColor: '#f97316',
     categoryIcon: 'utensils',
+    isInvestment: false,
     currency: 'INR',
     txnCount: 1,
     total: 100_000,
@@ -124,10 +127,7 @@ describe('buildKpis: negative and one-sided currencies', () => {
   })
 
   test('an income-only currency still lands in savings with rate 1', () => {
-    const kpis = buildKpis(
-      [kindRow(MONTH, 'income', 'USD', 25_000)],
-      MONTH,
-    )
+    const kpis = buildKpis([kindRow(MONTH, 'income', 'USD', 25_000)], MONTH)
     expect(kpis.income).toEqual([{ currency: 'USD', amountMinor: 25_000 }])
     expect(kpis.expenses).toEqual([])
     expect(kpis.savings).toEqual([{ currency: 'USD', amountMinor: 25_000 }])
@@ -157,7 +157,10 @@ describe('buildDeltas: mixed currencies, new currency has no percent', () => {
 describe('buildSpendingByCategory: boundary bucketing', () => {
   test('exactly eight categories → all sliced, no Other', () => {
     const rows = Array.from({ length: 8 }, (_, index) =>
-      categoryRow({ categoryId: `cat${index}`, total: 100_000 - index * 10_000 }),
+      categoryRow({
+        categoryId: `cat${index}`,
+        total: 100_000 - index * 10_000,
+      }),
     )
     const breakdown = buildSpendingByCategory(rows, MONTH, [
       { currency: 'INR', amountMinor: 520_000 },

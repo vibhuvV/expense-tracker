@@ -65,7 +65,7 @@ const accountRow = (
 })
 
 // AC10.1–AC10.4 fixtures: an asset with a balance, a liability entered as
-// POSITIVE money owed (the sign convention of AC10.3), an asset with no
+// a positive credit balance, an asset with no
 // snapshot yet, and an ARCHIVED account whose history stays but which is
 // excluded from the current totals.
 const bank = accountRow({
@@ -82,7 +82,7 @@ const loan = accountRow({
   type: 'liability',
   kind: 'loan',
   sortOrder: 1,
-  currentBalanceMinor: 5_000_000, // ₹50,000.00 owed
+  currentBalanceMinor: 5_000_000, // ₹50,000.00 credit
   lastSnapshotDate: '2026-05-20',
 })
 const wallet = accountRow({
@@ -106,22 +106,18 @@ const oldFd = accountRow({
 const currentFixture: NetWorthCurrent = {
   asOfDate: TODAY,
   accounts: [bank, loan, wallet, oldFd],
-  // Server-computed: archived Old FD is NOT in these totals. Liabilities are
-  // positive money owed; net = assets − liabilities.
+  // Current totals include active accounts only.
   totals: [
     {
       currency: 'INR',
       assetsMinor: 100_000_00,
       liabilitiesMinor: 5_000_000,
-      netMinor: 5_000_000, // ₹50,000.00
+      netMinor: 15_000_000, // ₹1,50,000.00
     },
   ],
 }
 
-// One series with BOTH sign conventions in history — April keeps an
-// old-convention row (liability entered negative, a credit), May/June use
-// the current positive-entered convention, and June's net dips negative.
-// The chart's zero-crossing domain and signed axis ticks must read all of it.
+// April shows a credit, May and June show debt, and June's net is negative.
 const seriesFixture: NetWorthSeries = {
   points: [
     {
@@ -130,7 +126,7 @@ const seriesFixture: NetWorthSeries = {
         {
           currency: 'INR',
           assetsMinor: 150_000_00,
-          liabilitiesMinor: -5_000_000, // old row: credit balance
+          liabilitiesMinor: 5_000_000, // credit balance
           netMinor: 200_000_00, // ₹2,00,000.00 (liability adds back)
         },
       ],
@@ -141,7 +137,7 @@ const seriesFixture: NetWorthSeries = {
         {
           currency: 'INR',
           assetsMinor: 120_000_00,
-          liabilitiesMinor: 5_000_000, // positive: money owed
+          liabilitiesMinor: -5_000_000, // debt
           netMinor: 70_000_00, // ₹70,000.00
         },
       ],
@@ -152,7 +148,7 @@ const seriesFixture: NetWorthSeries = {
         {
           currency: 'INR',
           assetsMinor: 10_000_00,
-          liabilitiesMinor: 5_000_000,
+          liabilitiesMinor: -5_000_000,
           netMinor: -40_000_00, // net legitimately negative
         },
       ],
@@ -214,11 +210,9 @@ test('AC10.3: account balances and the per-currency totals render from fixtures'
     )
     .toBeInTheDocument()
 
-  // The totals tiles: assets, liabilities (positive money owed), net —
-  // exact paise; here liabilities and net coincide at ₹50,000.00 (2 tiles).
   const totals = page.getByRole('region', { name: 'Current net worth' })
   await expect.element(totals.getByText('₹1,00,000.00').first()).toBeVisible()
-  expect(totals.getByText('₹50,000.00').elements()).toHaveLength(2)
+  await expect.element(totals.getByText('₹1,50,000.00')).toBeVisible()
   await expect.element(totals.getByText('₹50,000.00').first()).toBeVisible()
   await expect.element(page.getByText(/As of 15 Jun 2026/)).toBeVisible()
 })
@@ -301,14 +295,11 @@ test('AC10.4: the chart has text tables and the history table mirrors it, newest
 
   const chartTable = page.getByRole('table', { name: /Net worth over time/ })
   await expect.element(chartTable).toBeInTheDocument()
-  // Mixed sign conventions in one series: April's old-convention row (a
-  // negative liability that adds back), May's positive-entered liabilities,
-  // and June's net legitimately below zero — all rendered as signed text.
+  // Credit, debt, and negative net worth render with their saved signs.
   await expect.element(chartTable.getByText('₹2,00,000.00')).toBeInTheDocument()
-  await expect.element(chartTable.getByText('-₹50,000.00')).toBeInTheDocument()
+  await expect.element(chartTable.getByText('₹50,000.00')).toBeInTheDocument()
   await expect.element(chartTable.getByText('₹70,000.00')).toBeInTheDocument()
-  // May and June both carry ₹50,000.00 of positive-entered liabilities.
-  expect(chartTable.getByText('₹50,000.00').elements()).toHaveLength(2)
+  expect(chartTable.getByText('-₹50,000.00').elements()).toHaveLength(2)
   await expect.element(chartTable.getByText('-₹40,000.00')).toBeInTheDocument()
 
   await page.getByText('Monthly history').click()
@@ -429,7 +420,7 @@ test('the summary keeps negative balances and separate currency totals', async (
       {
         currency: 'INR',
         assetsMinor: 100,
-        liabilitiesMinor: 150,
+        liabilitiesMinor: -150,
         netMinor: -50,
       },
       { currency: 'USD', assetsMinor: 500, liabilitiesMinor: 0, netMinor: 500 },

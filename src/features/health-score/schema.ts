@@ -88,7 +88,7 @@ export const healthRuleDto = z.object({
 export type HealthRule = z.infer<typeof healthRuleDto>
 
 /**
- * One net-worth series point: the INR NET total (assets − liabilities,
+ * One net-worth series point: the INR NET total (assets + signed liabilities,
  * liabilities as entered) as of that month's end, clamped at today. Months
  * with no INR snapshot contribute no point (the net-worth series' own rule).
  */

@@ -291,7 +291,7 @@ describe('series window edges (AC10.4)', () => {
         asOfDate: '2026-01-31',
         balances: [
           { accountId: bank, balance: '1,000' },
-          { accountId: card, balance: '200' },
+          { accountId: card, balance: '-200' },
         ],
       },
       NOW_JAN,
@@ -307,7 +307,7 @@ describe('series window edges (AC10.4)', () => {
       '2026-05',
       '2026-06',
     ])
-    // The card's LAST snapshot (₹200 owed, entered positive) rides the as-of
+    // The card's LAST snapshot (₹200 owed, entered negative) rides the as-of
     // carry through every later month — archive changes CURRENT totals,
     // never history.
     for (const point of series.points) {
@@ -315,7 +315,7 @@ describe('series window edges (AC10.4)', () => {
         {
           currency: 'INR',
           assetsMinor: 100_000,
-          liabilitiesMinor: 20_000,
+          liabilitiesMinor: -20_000,
           netMinor: 80_000,
         },
       ])
@@ -334,7 +334,7 @@ describe('series window edges (AC10.4)', () => {
     const history = await listSnapshots(scopeA, {})
     expect(history.find((r) => r.accountId === card)).toMatchObject({
       asOfDate: '2026-01-31',
-      balanceMinor: 20_000,
+      balanceMinor: -20_000,
     })
   })
 })
@@ -436,8 +436,8 @@ describe('balance ceiling (AC10.5 at the exactness edge)', () => {
       {
         currency: 'INR',
         assetsMinor: 1_999_999_999_999_998, // SQL ::bigint sum, still exact
-        liabilitiesMinor: 999_999_999_999_999, // owed, entered positive
-        netMinor: 999_999_999_999_999, // assets − liabilities, exact
+        liabilitiesMinor: 999_999_999_999_999,
+        netMinor: 2_999_999_999_999_997,
       },
     ])
   })

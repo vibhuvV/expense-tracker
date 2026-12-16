@@ -6,8 +6,7 @@
  * Money: balances arrive as STRINGS with an optional leading `+`/`-` and are
  * parsed once through parseAmount() via parseSignedBalance (ADR-0005) —
  * balances are SIGNED as entered (zero legitimate), unlike transaction
- * amounts; a liability's balance is the amount owed (positive when you owe,
- * negative only for a credit). The enums derive from ./contracts (recurring
+ * amounts. The enums derive from ./contracts (recurring
  * pattern), so the pgEnums and these schemas share one union.
  */
 import { z } from 'zod'
@@ -119,8 +118,7 @@ export type AccountWithBalance = z.infer<typeof accountWithBalanceDto>
 /**
  * Per-currency totals (AC10.3) — NEVER summed across currencies (ADR-0005).
  * `liabilitiesMinor` is the SIGNED sum of liability-kind balances AS ENTERED
- * (positive when owed, negative for a credit) and `netMinor` =
- * assetsMinor − liabilitiesMinor; no absolute values.
+ * and `netMinor` = assetsMinor + liabilitiesMinor.
  */
 export const currencyTotalsDto = z.object({
   currency: z.string().length(3),

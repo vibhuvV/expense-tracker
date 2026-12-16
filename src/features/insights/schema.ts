@@ -136,6 +136,7 @@ export type SpendingByCategory = z.infer<typeof spendingByCategoryDto>
 export const dashboardMonthDto = z.object({
   month: monthInput,
   kpis: monthKpisDto,
+  investments: z.array(currencyTotalDto),
   deltas: monthDeltasDto,
   fixedVsVariable: fixedVsVariableDto,
   /** 12 entries, ascending, ending at `month` (no gaps — chart axis). */

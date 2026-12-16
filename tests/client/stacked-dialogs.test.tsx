@@ -48,6 +48,7 @@ const category: CategoryDto = {
   isFixed: false,
   isArchived: false,
   isSeed: true,
+  isInvestment: false,
   createdAt: T,
   updatedAt: T,
 }

@@ -12,7 +12,7 @@ import type { ReactNode } from 'react'
 
 import { Money } from '../../../components/money'
 import { formatMoney } from '../../../lib/money'
-import type { CurrencyDelta, MonthKpis } from '../schema'
+import type { CurrencyDelta, CurrencyTotal, MonthKpis } from '../schema'
 
 /**
  * AC7.2 KPI cards. Amounts are per currency (ADR-0005): a card renders one
@@ -129,18 +129,19 @@ function AmountLines({
   )
 }
 
-/** The four AC7.2 cards: income, expenses, savings and the savings rate. */
 export function KpiCards({
   kpis,
   deltas,
+  investments,
 }: {
   kpis: MonthKpis
+  investments: CurrencyTotal[]
   deltas: { income: CurrencyDelta[]; expenses: CurrencyDelta[] }
 }) {
   return (
     <section
       aria-label="This month's key numbers"
-      className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+      className="grid grid-cols-2 gap-3 xl:grid-cols-5"
     >
       <KpiCard
         icon={ArrowDownLeft}
@@ -157,6 +158,10 @@ export function KpiCards({
         upIsGood={false}
       >
         <AmountLines totals={kpis.expenses} />
+      </KpiCard>
+      <KpiCard icon={TrendingUp} title="Monthly investments">
+        <AmountLines totals={investments} />
+        <p className="text-xs text-base-content/70">Included in expenses</p>
       </KpiCard>
       <KpiCard featured icon={PiggyBank} title="Savings">
         <AmountLines totals={kpis.savings} signed />

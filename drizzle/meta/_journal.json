@@ -78,6 +78,13 @@
       "when": 1797440302104,
       "tag": "0010_silly_wonder_man",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797451284926,
+      "tag": "0011_supreme_the_anarchist",
+      "breakpoints": true
     }
   ]
 }

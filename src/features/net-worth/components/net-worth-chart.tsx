@@ -59,12 +59,7 @@ function seriesRows(points: SeriesPoint[], currency: string): SeriesRow[] {
   })
 }
 
-/** Axis ticks stay compact (-₹15L); tooltips and tables stay exact.
- * Liabilities are entered as POSITIVE money owed, so that trace sits above
- * zero; historical rows kept the old negative-entered convention and credit
- * balances stay negative, and the net line legitimately dips below zero —
- * the compact form therefore prefixes the sign only on actual negatives
- * (dashboard-charts precedent). */
+/** Axis ticks stay compact. Tooltips and tables show exact amounts. */
 function axisMoney(value: unknown, currency: string): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return ''
   const rounded = Math.round(value)

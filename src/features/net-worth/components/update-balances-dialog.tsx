@@ -251,7 +251,8 @@ export function UpdateBalancesDialog({
                   </p>
                   {account.type === 'liability' && (
                     <p className="text-xs text-base-content/60">
-                      Enter the amount owed as positive. Use a minus for credit.
+                      Enter debt as a negative amount and credit as a positive
+                      amount.
                     </p>
                   )}
                   {error && (

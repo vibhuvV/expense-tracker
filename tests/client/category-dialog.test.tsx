@@ -19,12 +19,13 @@ const savedCategory: CategoryDto = {
   isFixed: true,
   isArchived: false,
   isSeed: true,
+  isInvestment: false,
   sortOrder: 3,
   createdAt: '2026-06-15T10:30:00.000Z',
   updatedAt: '2026-06-15T10:30:00.000Z',
 }
 
-test('creates an expense with the entered name, color, icon and fixed flag', async () => {
+test('creates an expense with the entered name, appearance and expense flags', async () => {
   const onSave =
     vi.fn<(value: CreateCategoryInput | Partial<CreateCategoryInput>) => void>()
   render(<CategoryDialog kind="expense" onSave={onSave} />)
@@ -50,6 +51,7 @@ test('creates an expense with the entered name, color, icon and fixed flag', asy
     .toBeInTheDocument()
   await dialog.getByRole('checkbox', { name: 'Fixed expense' }).click()
   await expect.element(preview.getByText('Fixed expense')).toBeInTheDocument()
+  await dialog.getByRole('checkbox', { name: 'Investment expense' }).click()
   await dialog.getByRole('button', { name: 'Add category' }).click()
 
   await expect.element(dialog).not.toBeInTheDocument()
@@ -60,6 +62,7 @@ test('creates an expense with the entered name, color, icon and fixed flag', asy
     color: '#14b8a6',
     icon: 'gift',
     isFixed: true,
+    isInvestment: true,
   })
   await expect.element(trigger).toHaveFocus()
 })
@@ -195,6 +198,7 @@ test('shows a mapped server error on Name, keeps the draft, and allows correctio
     color: '#3b82f6',
     icon: 'tag',
     isFixed: true,
+    isInvestment: false,
   })
 })
 

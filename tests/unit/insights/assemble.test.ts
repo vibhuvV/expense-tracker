@@ -32,13 +32,16 @@ function kindRow(
   return { month, kind, currency, total }
 }
 
-function categoryRow(overrides: Partial<CategoryMonthRow> = {}): CategoryMonthRow {
+function categoryRow(
+  overrides: Partial<CategoryMonthRow> = {},
+): CategoryMonthRow {
   return {
     month: MONTH,
     categoryId: 'food',
     categoryName: 'Food & Dining',
     categoryColor: '#f97316',
     categoryIcon: 'utensils',
+    isInvestment: false,
     currency: 'INR',
     txnCount: 1,
     total: 100_000,
@@ -109,10 +112,7 @@ describe('buildKpis', () => {
   })
 
   test('savings can be negative; the rate is null without income', () => {
-    const kpis = buildKpis(
-      [kindRow(MONTH, 'expense', 'INR', 800_000)],
-      MONTH,
-    )
+    const kpis = buildKpis([kindRow(MONTH, 'expense', 'INR', 800_000)], MONTH)
     expect(kpis.savings).toEqual([{ currency: 'INR', amountMinor: -800_000 }])
     expect(kpis.savingsRate).toEqual([{ currency: 'INR', rate: null }])
   })
@@ -161,11 +161,7 @@ describe('buildDeltas', () => {
 
 describe('buildSeries', () => {
   test('fills every label, no gaps, across a year boundary', () => {
-    const months = [
-      '2025-12',
-      '2026-01',
-      '2026-02',
-    ]
+    const months = ['2025-12', '2026-01', '2026-02']
     const series = buildSeries(
       [
         kindRow('2025-12', 'expense', 'INR', 100_000),
@@ -200,9 +196,7 @@ describe('buildFixedVsVariable', () => {
       { currency: 'INR', amountMinor: 1_050_000 },
       { currency: 'USD', amountMinor: 1_000 },
     ])
-    expect(split.variable).toEqual([
-      { currency: 'INR', amountMinor: 300_000 },
-    ])
+    expect(split.variable).toEqual([{ currency: 'INR', amountMinor: 300_000 }])
   })
 })
 

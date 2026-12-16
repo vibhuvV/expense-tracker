@@ -1,8 +1,6 @@
 /**
  * Signed balance parsing (task 7.1, AC10.2/AC10.3). Account balances are
- * SIGNED as entered — the stored sign IS the fact; a liability's balance is
- * the amount owed (positive when you owe, negative for a credit/overpay),
- * so the raw input may carry an optional leading `+`/`-`. The
+ * SIGNED as entered — the raw input may carry an optional leading `+`/`-`. The
  * magnitude is still parsed exactly once through parseAmount() (ADR-0005:
  * string arithmetic only, never floats); this wrapper only strips and
  * re-applies the sign.

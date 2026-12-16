@@ -10,8 +10,7 @@
  *   client input, matching budgets (iteration 1).
  * - Archive is soft (ADR-0015): archived accounts leave the CURRENT totals
  *   but stay in every historical view (AC10.4); archiving twice is a no-op.
- * - Balances are SIGNED as entered (a liability's balance is the amount
- *   owed: positive when you owe, negative for a credit; zero legitimate)
+ * - Balances are signed as entered (zero is legitimate)
  *   and are re-checked as safe integers in range after the Zod parse.
  * - `upsertSnapshots` saves one DATE for ALL accounts in ONE transaction:
  *   per (account, date) it inserts, overwrites (an AC10.2 correction, with

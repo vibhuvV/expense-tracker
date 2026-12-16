@@ -9,7 +9,7 @@
  *  1. (month, kind, currency) over the 12-month window — KPIs, deltas,
  *     series, savings-rate inputs.
  *  2. (month, category, currency) expenses over the same window, carrying
- *     the FIXED flag (`is_fixed` category OR recurring-generated — §8),
+ *     the category investment flag,
  *     display name and counts — breakdown, spike and slope inputs.
  *  3. (fixed, currency) for the month's expenses — fixed vs variable split.
  *  4. per-category prior-amount stats (count / avg / stddev_samp) over the
@@ -32,11 +32,7 @@ import { categories, transactions } from '../../../db/schema'
 import { budgetProgressForMonth } from '../../budgets/server/service'
 import type { DashboardMonth, MonthInsights, RuleBudget } from '../schema'
 import { Z_LOOKBACK_MONTHS } from '../rules/thresholds'
-import {
-  buildDashboardMonth,
-  buildReadModel,
-  type MonthRows,
-} from './assemble'
+import { buildDashboardMonth, buildReadModel, type MonthRows } from './assemble'
 import { runInsightRules } from '../rules/run'
 import { parseInsightsInput } from './validation'
 import { insightsMonthQuery } from '../schema'
@@ -102,6 +98,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
           categoryName: sql<string>`coalesce(${categories.name}, '')`,
           categoryColor: sql<string>`coalesce(${categories.color}, '')`,
           categoryIcon: sql<string>`coalesce(${categories.icon}, '')`,
+          isInvestment: sql<boolean>`coalesce(${categories.isInvestment}, false)`,
           currency: transactions.currency,
           txnCount: sql<number>`count(*)::int`,
           total: sql<number>`sum(${transactions.amountMinor})::bigint`,
@@ -124,6 +121,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
           sql`coalesce(${categories.name}, '')`,
           sql`coalesce(${categories.color}, '')`,
           sql`coalesce(${categories.icon}, '')`,
+          categories.isInvestment,
           transactions.currency,
           // No `fixed` dimension here: statement 3 owns the fixed/variable
           // split, and grouping by it would split a category that mixes
@@ -154,8 +152,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
           currency: transactions.currency,
           priorCount: sql<number>`count(*)::int`,
           meanMinor: sql<number>`avg(${transactions.amountMinor})::float8`,
-          stdDevMinor:
-            sql<number>`coalesce(stddev_samp(${transactions.amountMinor}), 0)::float8`,
+          stdDevMinor: sql<number>`coalesce(stddev_samp(${transactions.amountMinor}), 0)::float8`,
         })
         .from(transactions)
         .where(

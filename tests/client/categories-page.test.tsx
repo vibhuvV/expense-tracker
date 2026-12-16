@@ -39,6 +39,7 @@ function renderPage() {
         ...row,
         id: String(row.sortOrder),
         isSeed: true,
+        isInvestment: row.isInvestment ?? false,
         isArchived: row.name === 'Rent',
         createdAt: '2026-06-15T10:30:00.000Z',
         updatedAt: '2026-06-15T10:30:00.000Z',

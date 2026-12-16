@@ -1,8 +1,7 @@
 /**
  * The pure half of the net-worth read models (task 7.1, AC10.3/AC10.5):
  * the SQL rows are per-(currency, type) signed sums; assembly only pivots.
- * Net = assets − liabilities with liabilities summed AS ENTERED (positive
- * when owed, negative for a credit), per-currency separation, crore-scale
+ * Signed contributions, per-currency separation, crore-scale
  * exactness and the safe-integer guards.
  */
 import { describe, expect, test } from 'vitest'
@@ -14,37 +13,37 @@ import {
 import { MAX_AMOUNT_MINOR } from '../../../src/lib/money'
 
 describe('assembleCurrencyTotals (AC10.3)', () => {
-  test('net = assets − liabilities with liabilities entered POSITIVE (regression)', () => {
+  test('a positive liability balance adds to net worth', () => {
     const totals = assembleCurrencyTotals([
       { currency: 'INR', type: 'asset', total: 300_000_000 }, // ₹30,00,000
-      { currency: 'INR', type: 'liability', total: 50_000_000 }, // ₹5,00,000 loan, as entered
+      { currency: 'INR', type: 'liability', total: 50_000_000 }, // ₹5,00,000 credit
     ])
     expect(totals).toEqual([
       {
         currency: 'INR',
         assetsMinor: 300_000_000,
         liabilitiesMinor: 50_000_000,
-        netMinor: 250_000_000, // ₹25,00,000 — assets − the loan
+        netMinor: 350_000_000,
       },
     ])
   })
 
-  test('a liability entered NEGATIVE (credit) adds back (regression)', () => {
+  test('a negative liability balance reduces net worth', () => {
     const totals = assembleCurrencyTotals([
       { currency: 'INR', type: 'asset', total: 100_000 }, // ₹1,000.00
-      { currency: 'INR', type: 'liability', total: -10_000 }, // ₹100.00 in credit
+      { currency: 'INR', type: 'liability', total: -10_000 }, // ₹100.00 owed
     ])
     expect(totals[0]).toMatchObject({
       assetsMinor: 100_000,
       liabilitiesMinor: -10_000,
-      netMinor: 110_000, // ₹1,100.00 — minus a negative
+      netMinor: 90_000,
     })
   })
 
-  test('₹1,000 asset + ₹400 loan entered positive → net ₹600 (regression)', () => {
+  test('₹1,000 asset and −₹400 debt give ₹600 net worth', () => {
     const totals = assembleCurrencyTotals([
       { currency: 'INR', type: 'asset', total: 100_000 },
-      { currency: 'INR', type: 'liability', total: 40_000 },
+      { currency: 'INR', type: 'liability', total: -40_000 },
     ])
     expect(totals[0]?.netMinor).toBe(60_000)
   })
@@ -60,7 +59,7 @@ describe('assembleCurrencyTotals (AC10.3)', () => {
       currency: 'INR',
       assetsMinor: 10_000,
       liabilitiesMinor: 1_000,
-      netMinor: 9_000,
+      netMinor: 11_000,
     })
     expect(totals.find((t) => t.currency === 'USD')).toEqual({
       currency: 'USD',
@@ -93,10 +92,10 @@ describe('assembleCurrencyTotals (AC10.3)', () => {
 
   test('an all-liability currency nets negative when the debt is owed', () => {
     const totals = assembleCurrencyTotals([
-      { currency: 'USD', type: 'liability', total: 75_00 },
+      { currency: 'USD', type: 'liability', total: -75_00 },
     ])
     expect(totals[0]).toMatchObject({
-      liabilitiesMinor: 75_00,
+      liabilitiesMinor: -75_00,
       netMinor: -75_00,
     })
   })
@@ -138,22 +137,22 @@ describe('assembleSeriesPoints (AC10.4)', () => {
         currency: 'INR',
         assetsMinor: 20_000,
         liabilitiesMinor: 5_000,
-        netMinor: 15_000,
+        netMinor: 25_000,
       },
     ])
     expect(points[1]?.totals[0]?.netMinor).toBe(30_000)
   })
 
-  test('series net = assets − liabilities as entered (regression)', () => {
+  test('series combines positive and negative liability balances', () => {
     const points = assembleSeriesPoints([
       { month: '2026-06', currency: 'INR', type: 'asset', total: 100_000 },
-      // ₹400 loan entered positive subtracts; the −₹100 credit adds back.
-      { month: '2026-06', currency: 'INR', type: 'liability', total: 40_000 },
-      { month: '2026-06', currency: 'INR', type: 'liability', total: -10_000 },
+      // ₹400 debt and ₹100 credit.
+      { month: '2026-06', currency: 'INR', type: 'liability', total: -40_000 },
+      { month: '2026-06', currency: 'INR', type: 'liability', total: 10_000 },
     ])
     expect(points[0]?.totals[0]).toMatchObject({
       assetsMinor: 100_000,
-      liabilitiesMinor: 30_000, // 400.00 − 100.00, as entered
+      liabilitiesMinor: -30_000,
       netMinor: 70_000,
     })
   })

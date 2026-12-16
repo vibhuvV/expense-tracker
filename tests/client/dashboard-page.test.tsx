@@ -87,6 +87,7 @@ const INR = (amountMinor: number) => [{ currency: 'INR', amountMinor }]
 
 const dashboardFixture: DashboardMonth = {
   month: MONTH,
+  investments: [{ currency: 'INR', amountMinor: 12_300 }],
   kpis: {
     income: INR(25_000_000),
     expenses: INR(18_000_000),
@@ -171,6 +172,7 @@ const upcomingFixture: UpcomingBills = {
 
 const emptyDashboardFixture: DashboardMonth = {
   ...dashboardFixture,
+  investments: [],
   kpis: {
     income: INR(0),
     expenses: INR(0),
@@ -295,6 +297,10 @@ test('AC7.2: KPI cards show the month per currency, with deltas and rate', async
   await expect.element(page.getByText('₹1,80,000.00').first()).toBeVisible()
   // Signed savings and the savings rate (a read-model ratio, display-rounded).
   await expect.element(page.getByText('+₹70,000.00')).toBeVisible()
+  await expect
+    .element(page.getByRole('heading', { name: 'Monthly investments' }))
+    .toBeVisible()
+  await expect.element(page.getByText('₹123.00')).toBeVisible()
   await expect.element(page.getByText('28%')).toBeVisible()
   // Month-over-month deltas: income up (good), expenses down (good).
   await expect.element(page.getByText('14%').first()).toBeVisible()

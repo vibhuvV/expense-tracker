@@ -34,6 +34,7 @@ function toDto(row: CategoryRow): CategoryDto {
     icon: row.icon,
     color: row.color,
     isFixed: row.isFixed,
+    isInvestment: row.isInvestment,
     isArchived: row.isArchived,
     isSeed: row.isSeed,
     sortOrder: row.sortOrder,
@@ -114,6 +115,12 @@ export async function createCategory(
   now: Date,
 ): Promise<CategoryDto> {
   const data = parseCategoryInput(createCategoryInput, input)
+  if (data.isInvestment && data.kind !== 'expense') {
+    throw new AppError(
+      'VALIDATION',
+      'Only expense categories can track investments.',
+    )
+  }
   const values: NewCategory = {
     id: crypto.randomUUID(),
     name: data.name,
@@ -121,6 +128,7 @@ export async function createCategory(
     icon: data.icon,
     color: data.color,
     isFixed: data.isFixed,
+    isInvestment: data.isInvestment,
     isArchived: false,
     isSeed: false,
     sortOrder: 0,
@@ -140,12 +148,18 @@ export async function updateCategory(
   input: unknown,
   now: Date,
 ): Promise<CategoryDto> {
-  const { id, name, icon, color, isFixed } = parseCategoryInput(
+  const { id, name, icon, color, isFixed, isInvestment } = parseCategoryInput(
     updateCategoryInput,
     input,
   )
   return repo.inWriteTransaction(scope, async (tx) => {
     const existing = requireCategory(await repo.lockById(scope, id, tx))
+    if (isInvestment && existing.kind !== 'expense') {
+      throw new AppError(
+        'VALIDATION',
+        'Only expense categories can track investments.',
+      )
+    }
     const row = await withUniqueName(existing.kind, name ?? existing.name, () =>
       repo.updateById(
         scope,
@@ -155,6 +169,7 @@ export async function updateCategory(
           icon,
           color,
           isFixed,
+          isInvestment,
           updatedAt: now,
         },
         tx,
@@ -348,6 +363,7 @@ export async function seedUserDefaults(
     icon: seed.icon,
     color: seed.color,
     isFixed: seed.isFixed,
+    isInvestment: seed.isInvestment,
     isArchived: false,
     isSeed: true,
     sortOrder: seed.sortOrder,

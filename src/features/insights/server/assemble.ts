@@ -44,6 +44,7 @@ export interface CategoryMonthRow {
   categoryName: string
   categoryColor: string
   categoryIcon: string
+  isInvestment: boolean
   currency: string
   txnCount: number
   total: number
@@ -108,7 +109,9 @@ export function buildKpis(rows: MonthKindRow[], month: string): MonthKpis {
   const expenses = totalsByCurrency(
     rows.filter((row) => row.month === month && row.kind === 'expense'),
   )
-  const currencies = [...new Set([...income, ...expenses].map((t) => t.currency))]
+  const currencies = [
+    ...new Set([...income, ...expenses].map((t) => t.currency)),
+  ]
   const savings: CurrencyTotal[] = []
   const savingsRate: SavingsRate[] = []
   for (const currency of currencies) {
@@ -212,7 +215,11 @@ export function buildSpendingByCategory(
       .sort((a, b) =>
         a.total !== b.total
           ? b.total - a.total
-          : a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0,
+          : a.categoryId < b.categoryId
+            ? -1
+            : a.categoryId > b.categoryId
+              ? 1
+              : 0,
       )
     const top = ranked.slice(0, TOP_CATEGORY_COUNT)
     for (const row of top) {
@@ -297,10 +304,26 @@ export function buildDashboardMonth(rows: MonthRows): DashboardMonth {
     months.push(shiftMonth(rows.month, -back))
   }
   const kpis = buildKpis(rows.monthKindRows, rows.month)
+  const investments = new Map<string, number>()
+  for (const row of rows.categoryRows) {
+    if (row.month === rows.month && row.isInvestment) {
+      investments.set(
+        row.currency,
+        sumMinor(investments.get(row.currency) ?? 0, row.total),
+      )
+    }
+  }
   return {
     month: rows.month,
     kpis,
-    deltas: buildDeltas(rows.monthKindRows, rows.month, shiftMonth(rows.month, -1)),
+    investments: totalsByCurrency(
+      Array.from(investments, ([currency, total]) => ({ currency, total })),
+    ),
+    deltas: buildDeltas(
+      rows.monthKindRows,
+      rows.month,
+      shiftMonth(rows.month, -1),
+    ),
     fixedVsVariable: buildFixedVsVariable(rows.splitRows),
     series: buildSeries(rows.monthKindRows, months),
     categories: buildSpendingByCategory(

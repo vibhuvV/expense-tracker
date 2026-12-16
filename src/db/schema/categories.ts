@@ -47,6 +47,7 @@ export const categories = pgTable(
     isArchived: boolean('is_archived').notNull().default(false),
     /** Fixed-cost flag used by insights (AC2.7); seeds set it for Rent/Utilities/Subscriptions. */
     isFixed: boolean('is_fixed').notNull().default(false),
+    isInvestment: boolean('is_investment').notNull().default(false),
     isSeed: boolean('is_seed').notNull().default(false),
     /** Display order within its kind; seed list position, user data on reorder (Phase 2). */
     sortOrder: integer('sort_order').notNull().default(0),
@@ -63,6 +64,10 @@ export const categories = pgTable(
       t.userId,
       t.kind,
       sql`lower(${t.name})`,
+    ),
+    check(
+      'categories_investment_expense_check',
+      sql`not ${t.isInvestment} or ${t.kind} = 'expense'`,
     ),
     check('categories_color_hex_check', sql`${t.color} ~ '^#[0-9a-fA-F]{6}$'`),
   ],

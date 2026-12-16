@@ -2,7 +2,7 @@
  * Net worth service against a real PostgreSQL (task 7.1, AC10.1–AC10.6):
  * snapshot upsert idempotency per (account, date), as-of series when an
  * account is added later, crore-scale exactness, liabilities entered
- * positive (owed) and negative (credit),
+ * negative (owed) and positive (credit),
  * archived accounts excluded from current totals but present in history,
  * per-currency grouping, date semantics (past/future/zero balances), the
  * revision log, and two-user isolation for EVERY service function (ADR-0004).
@@ -385,8 +385,8 @@ describe('upsertSnapshots (AC10.2): idempotency per (account, date)', () => {
   })
 })
 
-describe('current view (AC10.3): net = assets − liabilities', () => {
-  test('liabilities entered positive subtract; accounts without balances read null', async () => {
+describe('current view (AC10.3): net = assets + liabilities', () => {
+  test('liabilities entered negative subtract; accounts without balances read null', async () => {
     const bank = await account(scopeA, 'Bank', 'asset', NOW_JUN)
     const loan = await account(scopeA, 'Loan', 'liability', NOW_JUN)
     await account(scopeA, 'New', 'asset', NOW_JUN)
@@ -395,7 +395,7 @@ describe('current view (AC10.3): net = assets − liabilities', () => {
       {
         balances: [
           { accountId: bank, balance: '1,00,000' }, // 10_000_000
-          { accountId: loan, balance: '40,000' }, // ₹40,000 owed, entered positive
+          { accountId: loan, balance: '-40,000' }, // ₹40,000 owed
         ],
       },
       NOW_JUN,
@@ -404,14 +404,14 @@ describe('current view (AC10.3): net = assets − liabilities', () => {
     expect(view.asOfDate).toBe('2026-06-15')
     const byName = new Map(view.accounts.map((a) => [a.name, a]))
     expect(byName.get('Bank')?.currentBalanceMinor).toBe(10_000_000)
-    expect(byName.get('Loan')?.currentBalanceMinor).toBe(4_000_000) // as entered, no abs()
+    expect(byName.get('Loan')?.currentBalanceMinor).toBe(-4_000_000)
     expect(byName.get('New')?.currentBalanceMinor).toBeNull()
     expect(byName.get('New')?.lastSnapshotDate).toBeNull()
     expect(view.totals).toEqual([
       {
         currency: 'INR',
         assetsMinor: 10_000_000,
-        liabilitiesMinor: 4_000_000,
+        liabilitiesMinor: -4_000_000,
         netMinor: 6_000_000, // assets − the loan
       },
     ])
@@ -425,7 +425,7 @@ describe('current view (AC10.3): net = assets − liabilities', () => {
       {
         balances: [
           { accountId: bank, balance: '1,000.00' },
-          { accountId: loan, balance: '400.00' }, // owed, the natural entry
+          { accountId: loan, balance: '-400.00' }, // owed
         ],
       },
       NOW_JUN,
@@ -433,23 +433,23 @@ describe('current view (AC10.3): net = assets − liabilities', () => {
     const owed = await getCurrentView(scopeA, NOW_JUN)
     expect(owed.totals[0]).toMatchObject({
       assetsMinor: 100_000,
-      liabilitiesMinor: 40_000,
-      netMinor: 60_000, // ₹600.00 — subtracted, NOT inflated
+      liabilitiesMinor: -40_000,
+      netMinor: 60_000,
     })
     // The series point for the same month carries the same corrected net.
     const owedSeries = await getSeries(scopeA, { months: 1 }, NOW_JUN)
     expect(owedSeries.points.at(-1)?.totals[0]?.netMinor).toBe(60_000)
 
-    // A NEGATIVE liability balance is a credit: it adds back.
+    // A positive liability balance adds to net worth.
     await upsertSnapshots(
       scopeA,
-      { balances: [{ accountId: loan, balance: '-100.00' }] },
+      { balances: [{ accountId: loan, balance: '+100.00' }] },
       TICK,
     )
     const credited = await getCurrentView(scopeA, NOW_JUN)
     expect(credited.totals[0]).toMatchObject({
       assetsMinor: 100_000,
-      liabilitiesMinor: -10_000,
+      liabilitiesMinor: 10_000,
       netMinor: 110_000, // ₹1,100.00
     })
     const creditedSeries = await getSeries(scopeA, { months: 1 }, NOW_JUN)
@@ -578,7 +578,7 @@ describe('monthly as-of series (AC10.4, Architecture §8)', () => {
       scopeA,
       {
         asOfDate: '2026-03-31',
-        balances: [{ accountId: loan, balance: '500' }],
+        balances: [{ accountId: loan, balance: '-500' }],
       },
       NOW_MAR,
     )
@@ -605,13 +605,12 @@ describe('monthly as-of series (AC10.4, Architecture §8)', () => {
     ])
     // February: the as-of carry of the January snapshot (monotone).
     expect(series.points[1]?.totals[0]?.netMinor).toBe(100_000)
-    // March: both accounts; the ₹500 loan lands as a positive liability
-    // (as entered) and subtracts from the net.
+    // March: both accounts; the ₹500 loan reduces net worth.
     expect(series.points[2]?.totals).toEqual([
       {
         currency: 'INR',
         assetsMinor: 200_000,
-        liabilitiesMinor: 50_000,
+        liabilitiesMinor: -50_000,
         netMinor: 150_000,
       },
     ])

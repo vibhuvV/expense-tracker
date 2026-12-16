@@ -125,6 +125,7 @@ sign in with Google · keep a public deployment closed to strangers.
 
 - **AC7.1** Month selector defaults to the current month (user timezone) with previous/next and "Today".
 - **AC7.2** KPIs — Income, Expenses, Savings, Savings rate — equal the sums of that month's transactions.
+- Monthly investments show the selected month’s expenses in categories marked Investment expense. These amounts also count toward total expenses.
 - **AC7.3** Charts: income vs expenses vs savings (12 months), spending by category (top 8 + Other), month-over-month trend, fixed vs variable split.
 - **AC7.4** Soft-deleted rows are excluded; generated recurring transactions are included.
 - **AC7.5** Insight cards are rule-based and plain-language, each with "Why am I seeing this?" and a link. Minimum set: category spike, budget warning, unusually large transaction, fastest-growing categories, savings-rate drop.
@@ -150,7 +151,7 @@ sign in with Google · keep a public deployment closed to strangers.
 
 - **AC10.1** Accounts have a name, type (asset / liability), kind (bank, cash, investments, property, loan, card, other) and currency. Add, rename, archive.
 - **AC10.2** "Update balances" takes a date (default today) and a balance per account. Saving the same date again overwrites that date's snapshot; past dates can be entered or corrected.
-- **AC10.3** Current net worth = assets − liabilities from each account's latest snapshot, with a breakdown.
+- **AC10.3** Current net worth = the sum of signed asset and liability balances from each account's latest snapshot, with a breakdown.
 - **AC10.4** A chart shows net worth over time (assets, liabilities, net). An account counts from its first snapshot.
 - **AC10.5** Values in crores and paise are exact.
 - **AC10.6** No accounts yet → explainer and a call to action.

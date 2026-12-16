@@ -19,6 +19,7 @@ import { EmptyState } from '../../../components/empty-state'
 import { PageHeader } from '../../../components/page-header'
 import { SkeletonList } from '../../../components/loading-skeleton'
 import { CategorySymbol } from './category-symbol'
+import { insightsKeys } from '../../insights/client/keys'
 import { categoriesQuery, invalidateCategories } from '../client/queries'
 import { readCategoryError } from '../client/request-error'
 import type { CategoryDto, CategoryKind, CreateCategoryInput } from '../schema'
@@ -152,7 +153,11 @@ function CategoryLists({
   const query = useQuery(
     categoriesQuery(userId, { kind, includeArchived: true }),
   )
-  const refresh = () => invalidateCategories(client, userId)
+  const refresh = () =>
+    Promise.all([
+      invalidateCategories(client, userId),
+      client.invalidateQueries({ queryKey: insightsKeys.root(userId) }),
+    ])
   const save = useMutation({
     mutationFn: async ({
       value,
@@ -162,9 +167,9 @@ function CategoryLists({
       categoryId?: string
     }) => {
       if (categoryId) {
-        const { name, icon, color, isFixed } = value
+        const { name, icon, color, isFixed, isInvestment } = value
         await updateCategory({
-          data: { id: categoryId, name, icon, color, isFixed },
+          data: { id: categoryId, name, icon, color, isFixed, isInvestment },
         })
       } else if ('name' in value && value.name !== undefined) {
         await createCategory({ data: value as CreateCategoryInput })

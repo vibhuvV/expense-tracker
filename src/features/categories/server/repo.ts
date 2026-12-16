@@ -4,7 +4,13 @@
  * `ownedValues` (src/db/owned.ts); there is no unscoped query here. Business
  * rules live in service.ts.
  */
-import { asc, eq, isNull, sql, type ExtractTablesWithRelations } from 'drizzle-orm'
+import {
+  asc,
+  eq,
+  isNull,
+  sql,
+  type ExtractTablesWithRelations,
+} from 'drizzle-orm'
 import type {
   NodePgDatabase,
   NodePgQueryResultHKT,
@@ -24,7 +30,10 @@ import type * as schema from '../../../db/schema'
 export type CategoryRow = typeof categories.$inferSelect
 export type NewCategory = Omit<typeof categories.$inferInsert, 'userId'>
 type CategoryChanges = Partial<
-  Pick<NewCategory, 'name' | 'icon' | 'color' | 'isFixed' | 'isArchived'>
+  Pick<
+    NewCategory,
+    'name' | 'icon' | 'color' | 'isFixed' | 'isInvestment' | 'isArchived'
+  >
 > &
   Pick<NewCategory, 'updatedAt'>
 

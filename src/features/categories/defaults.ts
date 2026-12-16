@@ -18,6 +18,7 @@ export interface SeedCategory {
   icon: string
   color: string
   isFixed: boolean
+  isInvestment?: boolean
   sortOrder: number
 }
 
@@ -100,6 +101,7 @@ export const defaultCategories: readonly SeedCategory[] = [
   },
   {
     name: 'Investments/SIP',
+    isInvestment: true,
     kind: EXPENSE,
     icon: 'trending-up',
     color: '#10b981',

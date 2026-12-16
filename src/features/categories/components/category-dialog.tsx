@@ -30,7 +30,7 @@ interface CategoryDialogProps {
   ) => void | Promise<void>
 }
 
-const editableFields = ['name', 'color', 'icon', 'isFixed']
+const editableFields = ['name', 'color', 'icon', 'isFixed', 'isInvestment']
 
 function fieldError(errors: readonly unknown[]) {
   for (const error of errors) {
@@ -94,6 +94,7 @@ export function CategoryDialog({
     color: currentColor ?? '#3b82f6',
     icon: savedIcon ?? 'tag',
     isFixed: category?.isFixed ?? false,
+    isInvestment: category?.isInvestment ?? false,
   }
   const form = useForm({
     defaultValues,
@@ -110,13 +111,18 @@ export function CategoryDialog({
       try {
         if (editing) {
           const changes: Partial<
-            Pick<CreateCategoryInput, 'name' | 'color' | 'icon' | 'isFixed'>
+            Pick<
+              CreateCategoryInput,
+              'name' | 'color' | 'icon' | 'isFixed' | 'isInvestment'
+            >
           > = {}
           if (value.name !== category.name) changes.name = value.name
           if (value.color !== currentColor) changes.color = value.color
           if (value.icon !== savedIcon) changes.icon = value.icon
           if (value.isFixed !== category.isFixed)
             changes.isFixed = value.isFixed
+          if (value.isInvestment !== category.isInvestment)
+            changes.isInvestment = value.isInvestment
           // A no-op save just closes; otherwise close only after success.
           if (Object.keys(changes).length > 0) await onSave(changes)
         } else {
@@ -130,7 +136,7 @@ export function CategoryDialog({
           'Could not save the category. Try again.',
         )
         const visibleFields =
-          kind === 'expense' ? editableFields : editableFields.slice(0, -1)
+          kind === 'expense' ? editableFields : editableFields.slice(0, 3)
         const reported = Object.keys(details.fields)
         setFields(details.fields)
         if (
@@ -386,35 +392,41 @@ export function CategoryDialog({
                   }}
                 </form.Field>
 
-                {kind === 'expense' && (
-                  <form.Field name="isFixed">
-                    {(field) => {
-                      const error =
-                        fields.isFixed || fieldError(field.state.meta.errors)
-                      return (
-                        <div className="space-y-1">
-                          <label className="flex min-h-10 cursor-pointer items-center justify-between gap-2 text-sm font-medium">
-                            <input
-                              type="checkbox"
-                              className="toggle toggle-primary toggle-sm order-last"
-                              checked={field.state.value}
-                              aria-invalid={!!error}
-                              aria-describedby={
-                                error ? `${id}-fixed-error` : undefined
-                              }
-                              onChange={(event) => {
-                                clearField('isFixed')
-                                field.handleChange(event.target.checked)
-                              }}
+                {kind === 'expense' &&
+                  (['isFixed', 'isInvestment'] as const).map((name) => (
+                    <form.Field key={name} name={name}>
+                      {(field) => {
+                        const error =
+                          fields[name] || fieldError(field.state.meta.errors)
+                        return (
+                          <div className="space-y-1">
+                            <label className="flex min-h-10 cursor-pointer items-center justify-between gap-2 text-sm font-medium">
+                              <input
+                                type="checkbox"
+                                className="toggle toggle-primary toggle-sm order-last"
+                                checked={field.state.value}
+                                aria-invalid={!!error}
+                                aria-describedby={
+                                  error ? `${id}-${name}-error` : undefined
+                                }
+                                onChange={(event) => {
+                                  clearField(name)
+                                  field.handleChange(event.target.checked)
+                                }}
+                              />
+                              {name === 'isFixed'
+                                ? 'Fixed expense'
+                                : 'Investment expense'}
+                            </label>
+                            <ErrorText
+                              id={`${id}-${name}-error`}
+                              message={error}
                             />
-                            Fixed expense
-                          </label>
-                          <ErrorText id={`${id}-fixed-error`} message={error} />
-                        </div>
-                      )
-                    }}
-                  </form.Field>
-                )}
+                          </div>
+                        )
+                      }}
+                    </form.Field>
+                  ))}
               </fieldset>
             )}
           </form.Subscribe>

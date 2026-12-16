@@ -38,6 +38,7 @@ function categoryRow(
     isFixed: false,
     isArchived: false,
     isSeed: true,
+    isInvestment: false,
     ...partial,
     createdAt: T,
     updatedAt: T,

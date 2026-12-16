@@ -25,7 +25,12 @@ import {
   transactions as transactionsTable,
   users,
 } from '../../src/db/schema'
-import { createCategory } from '../../src/features/categories/server/service'
+import {
+  createCategory,
+  seedUserDefaults,
+  listCategories,
+  updateCategory,
+} from '../../src/features/categories/server/service'
 import {
   createTransaction,
   softDeleteTransaction,
@@ -157,7 +162,10 @@ async function seedJulyFixture(): Promise<void> {
   await addTxn(scopeA, rent, { amount: '500', date: '2026-07-20' })
   await addTxn(scopeA, food, { amount: '1,000', date: '2026-06-10' })
   // Soft-delete this ₹5,000 row (AC7.4: it must vanish from every sum).
-  const trashed = await addTxn(scopeA, food, { amount: '5,000', date: '2026-07-10' })
+  const trashed = await addTxn(scopeA, food, {
+    amount: '5,000',
+    date: '2026-07-10',
+  })
   await softDeleteTransaction(scopeA, { id: trashed.id }, NOW)
   // Generated rent (AC7.4: recurring-generated rows ARE included): monthly
   // ₹10,000 rule anchored on 2026-07-01 → posts exactly the 07-01 occurrence.
@@ -216,7 +224,10 @@ describe('dashboardMonth: KPIs and splits (AC7.2, AC7.3, AC7.4)', () => {
     const foodSlice = view.categories.slices.find(
       (slice) => slice.categoryId === food,
     )
-    expect(foodSlice).toMatchObject({ amountMinor: 300_000, transactionCount: 2 })
+    expect(foodSlice).toMatchObject({
+      amountMinor: 300_000,
+      transactionCount: 2,
+    })
   })
 
   test('month-over-month deltas compare against the previous month', async () => {
@@ -263,7 +274,10 @@ describe('dashboardMonth: KPIs and splits (AC7.2, AC7.3, AC7.4)', () => {
 
   test('top 8 slices + Other bucketing (10 categories, hand-computed)', async () => {
     // cat1 ₹1,000 … cat10 ₹100: total ₹5,500, top 8 sum ₹5,200 → Other ₹300.
-    const amounts = Array.from({ length: 10 }, (_, index) => 1_000 - index * 100)
+    const amounts = Array.from(
+      { length: 10 },
+      (_, index) => 1_000 - index * 100,
+    )
     for (const [index, amount] of amounts.entries()) {
       const cat = await category(scopeA, `Bucket ${index + 1}`, 'expense')
       await addTxn(scopeA, cat, { amount: String(amount), date: '2026-07-08' })
@@ -283,7 +297,10 @@ describe('dashboardMonth: the 12-month series (AC7.3)', () => {
     await addTxn(scopeA, food, { amount: '100', date: '2025-12-15' })
     await addTxn(scopeA, food, { amount: '150', date: '2026-01-20' })
 
-    const view = await dashboardMonth(scopeA, { month: '2026-01', today: TODAY })
+    const view = await dashboardMonth(scopeA, {
+      month: '2026-01',
+      today: TODAY,
+    })
     expect(view.series.months).toHaveLength(12)
     expect(view.series.months[0]?.month).toBe('2025-02')
     expect(view.series.months[10]).toEqual({
@@ -382,9 +399,11 @@ describe('monthInsights: cards over the same SQL (AC7.5)', () => {
       savings: [],
       savingsRate: [],
     })
-    expect(view.series.months.every((entry) => entry.income.length === 0 && entry.expenses.length === 0)).toBe(
-      true,
-    )
+    expect(
+      view.series.months.every(
+        (entry) => entry.income.length === 0 && entry.expenses.length === 0,
+      ),
+    ).toBe(true)
     const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
     expect(insights.cards).toEqual([])
   })
@@ -418,4 +437,41 @@ describe('validation and isolation', () => {
     })
     expect(insightsB.cards).toEqual([])
   })
+})
+
+test('monthly investments follow expense category settings across renames', async () => {
+  await seedUserDefaults(scopeA.userId)
+  const seed = (await listCategories(scopeA, {})).find(
+    (entry) => entry.name === 'Investments/SIP',
+  )
+  if (!seed) throw new Error('Missing seeded investment category')
+  expect(seed.isInvestment).toBe(true)
+  await updateCategory(scopeA, { id: seed.id, name: 'Index funds' }, NOW)
+  await updateCategory(scopeA, { id: rent, isInvestment: true }, NOW)
+  const foreignCategory = await createCategory(
+    scopeB,
+    {
+      name: 'Funds',
+      kind: 'expense',
+      color: '#3b82f6',
+      icon: 'tag',
+      isInvestment: true,
+    },
+    NOW,
+  )
+
+  await addTxn(scopeA, seed.id, { amount: '350' })
+  await addTxn(scopeA, rent, { amount: '250' })
+  await addTxn(scopeA, food, { amount: '100' })
+  await addTxn(scopeA, seed.id, { date: '2026-06-30' })
+  await addTxn(scopeB, foreignCategory.id)
+  const trashed = await addTxn(scopeA, seed.id)
+  await softDeleteTransaction(scopeA, { id: trashed.id }, NOW)
+
+  const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+  expect(view.investments).toEqual([{ currency: 'INR', amountMinor: 60_000 }])
+  expect(view.kpis.expenses).toEqual([{ currency: 'INR', amountMinor: 70_000 }])
+  await expect(
+    updateCategory(scopeA, { id: salary, isInvestment: true }, NOW),
+  ).rejects.toMatchObject({ code: 'VALIDATION' })
 })

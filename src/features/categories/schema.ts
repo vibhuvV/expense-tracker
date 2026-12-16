@@ -19,6 +19,7 @@ export const categoryDto = z.object({
   icon: z.string(),
   color: z.string(),
   isFixed: z.boolean(),
+  isInvestment: z.boolean(),
   isArchived: z.boolean(),
   isSeed: z.boolean(),
   sortOrder: z.number().int(),
@@ -65,6 +66,7 @@ export const createCategoryInput = z.object({
   icon,
   color,
   isFixed: z.boolean().default(false),
+  isInvestment: z.boolean().optional(),
 })
 export type CreateCategoryInput = z.infer<typeof createCategoryInput>
 
@@ -88,6 +90,7 @@ export const categoryDraftInput = z.object({
     .toLowerCase()
     .regex(/^#[0-9a-fA-F]{6}$/, 'Choose a 6-digit hex color.'),
   isFixed: z.boolean(),
+  isInvestment: z.boolean(),
 })
 
 /** Omit unchanged values, including any saved appearance outside the picker. */
@@ -98,13 +101,15 @@ export const updateCategoryInput = z
     icon: icon.optional(),
     color: color.optional(),
     isFixed: z.boolean().optional(),
+    isInvestment: z.boolean().optional(),
   })
   .refine(
     (data) =>
       data.name !== undefined ||
       data.icon !== undefined ||
       data.color !== undefined ||
-      data.isFixed !== undefined,
+      data.isFixed !== undefined ||
+      data.isInvestment !== undefined,
     'Provide at least one category detail to update.',
   )
 export type UpdateCategoryInput = z.infer<typeof updateCategoryInput>

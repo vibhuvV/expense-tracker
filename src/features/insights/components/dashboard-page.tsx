@@ -134,7 +134,11 @@ export function DashboardPage({
 
       {data && !empty && (
         <div className="space-y-6">
-          <KpiCards kpis={data.kpis} deltas={data.deltas} />
+          <KpiCards
+            kpis={data.kpis}
+            deltas={data.deltas}
+            investments={data.investments}
+          />
 
           <BudgetStrip
             userId={userId}

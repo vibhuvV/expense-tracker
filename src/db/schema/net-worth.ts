@@ -1,10 +1,8 @@
 /**
  * Net worth (Architecture §4, task 7.1, AC10.1–AC10.6). An account is a
  * manual balance tracker: `net_worth_snapshots` stores one SIGNED balance
- * per (account, date) exactly as entered — a liability's balance is the
- * amount owed (positive when you owe, negative only for a credit); there is
- * no absolute-value helpfulness anywhere, and the net arithmetic
- * (assets − liabilities) lives in features/net-worth/assemble.ts. A
+ * per (account, date) exactly as entered. The net arithmetic
+ * (assets + liabilities) lives in features/net-worth/assemble.ts. A
  * paid-off balance (zero) is a real fact.
  *
  * `archived_at` (ADR-0015 shape, like budgets) soft-archives an account:

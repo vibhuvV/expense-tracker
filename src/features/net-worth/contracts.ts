@@ -10,8 +10,7 @@
 
 /**
  * AC10.1: an account is an asset (money or things you own) or a liability
- * (money you owe). The type decides which side of net = assets − liabilities
- * the account's balances land on.
+ * (typically money you owe). The type groups balances in the breakdown.
  */
 export const ACCOUNT_TYPES = ['asset', 'liability'] as const
 export type AccountType = (typeof ACCOUNT_TYPES)[number]
