@@ -14,10 +14,10 @@ export function BrandMark() {
 /** A decorative landscape, independent of account data. */
 export function BrandPanel() {
   return (
-    <aside className="relative isolate flex flex-col overflow-hidden bg-linear-to-b from-[#261939] via-[#503779] to-[#9878ae] px-6 py-6 text-[#fff9ec] lg:w-[48%] lg:rounded-[1.75rem] lg:p-12 xl:p-16">
+    <aside className="relative isolate flex shrink-0 flex-col overflow-hidden bg-linear-to-b from-[#261939] via-[#503779] to-[#9878ae] px-6 py-6 text-[#fff9ec] lg:w-[48%] lg:rounded-[1.75rem] lg:p-[clamp(2rem,6dvh,4rem)]">
       <BrandMark />
-      <div className="z-10 hidden max-w-xl pt-[10vh] lg:block">
-        <p className="font-display text-5xl leading-[1.06] tracking-tight xl:text-6xl">
+      <div className="z-10 hidden max-w-xl pt-[clamp(1.5rem,8dvh,5rem)] lg:block">
+        <p className="font-display text-5xl leading-[1.06] tracking-tight xl:text-[clamp(3rem,7.5dvh,3.75rem)]">
           The little things
           <br />
           <em className="text-[#f4d49e]">add up.</em>
@@ -31,7 +31,7 @@ export function BrandPanel() {
         aria-hidden="true"
         viewBox="0 0 600 450"
         preserveAspectRatio="xMidYMax slice"
-        className="absolute right-0 bottom-0 -z-10 h-full w-36 [mask-image:linear-gradient(to_right,transparent,black_48%)] lg:[mask-image:none] lg:relative lg:mt-auto lg:-mx-12 lg:-mb-12 lg:h-auto lg:w-[calc(100%+6rem)] xl:-mx-16 xl:-mb-16 xl:w-[calc(100%+8rem)]"
+        className="absolute right-0 bottom-0 -z-10 h-full w-36 [mask-image:linear-gradient(to_right,transparent,black_48%)] lg:[mask-image:none] lg:h-[52%] lg:w-full"
       >
         <g fill="none" stroke="#f9e3bb" strokeOpacity=".38">
           {[80, 104, 128].map((r) => (

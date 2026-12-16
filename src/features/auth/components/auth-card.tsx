@@ -8,14 +8,14 @@ export function AuthCard({ children }: { children: ReactNode }) {
   useEffect(() => setReady(true), [])
 
   return (
-    <div className="flex min-h-dvh flex-col bg-base-100 text-base-content lg:flex-row lg:p-5">
+    <div className="flex h-dvh flex-col bg-base-100 text-base-content lg:flex-row lg:p-5">
       <BrandPanel />
       <main
         inert={!ready}
         aria-busy={!ready}
-        className="flex flex-1 items-center justify-center px-5 py-10 sm:px-10"
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-y-auto px-5 py-6 sm:px-10 lg:py-8"
       >
-        <div className="auth-rise w-full max-w-[24rem] space-y-6">
+        <div className="auth-rise my-auto w-full shrink-0 max-w-[24rem] space-y-6">
           {children}
         </div>
       </main>

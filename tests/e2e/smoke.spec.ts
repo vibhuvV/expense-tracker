@@ -53,3 +53,44 @@ test('password icon explains its action on hover and keyboard focus', async ({
   await page.keyboard.press('Tab')
   await expect(tip).toBeHidden()
 })
+
+test('auth pages fit in a desktop viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  for (const route of [
+    '/login',
+    '/signup',
+    '/forgot-password',
+    '/reset-password',
+    '/verify-email',
+  ]) {
+    await page.goto(route)
+    const formPane = page.getByRole('main')
+    await expect(formPane.getByRole('heading', { level: 1 })).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight),
+    ).toBe(900)
+    expect(
+      await formPane.evaluate((pane) => pane.scrollHeight - pane.clientHeight),
+    ).toBe(0)
+  }
+})
+
+test('on a short phone screen only the form pane scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 })
+  await page.goto('/signup')
+
+  const formPane = page.getByRole('main')
+  const brand = page.getByRole('complementary')
+  const name = page.getByLabel('Name', { exact: true })
+  await expect(name).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(
+    480,
+  )
+
+  const brandTop = (await brand.boundingBox())?.y
+  const submit = formPane.getByRole('button', { name: 'Create account' })
+  await submit.scrollIntoViewIfNeeded()
+  await expect(submit).toBeInViewport({ ratio: 1 })
+  expect(await formPane.evaluate((pane) => pane.scrollTop)).toBeGreaterThan(0)
+  expect((await brand.boundingBox())?.y).toBe(brandTop)
+})
