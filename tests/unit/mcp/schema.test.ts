@@ -1,0 +1,240 @@
+/**
+ * MCP tool contract (docs/MCP_IMPLEMENTATION_PLAN.md step 1): the
+ * `add_transaction` Zod schema is the wire boundary for ChatGPT tool calls.
+ * Pure validation — no framework, no server imports.
+ *
+ * The rules under test mirror the plan table: strict input (no unknown
+ * fields, never a user id), raw INR amount strings only (the transactions
+ * feature owns parseAmount), date as an ISO day or today/yesterday
+ * (defaulting to today), limits identical to the app's own entry form, and
+ * a UUID requestId per intended entry.
+ */
+import { describe, expect, test } from 'vitest'
+
+import {
+  addTransactionInput,
+  mcpReceiptDto,
+} from '../../../src/features/mcp/schema'
+import { isIsoDate } from '../../../src/lib/dates'
+
+/** A minimal valid call — one field varied per case. */
+const VALID = {
+  kind: 'expense',
+  amount: '450.50',
+  category: 'Groceries',
+  requestId: '7e6c3c58-b0d5-4d0f-9f3e-2b6f9b1c5a01',
+} as const
+
+/** Parses and hands back the first issue message (must exist — else throw). */
+function issueOf(input: unknown): string {
+  const result = addTransactionInput.safeParse(input)
+  if (result.success) {
+    throw new Error(`expected ${JSON.stringify(input)} to be rejected`)
+  }
+  return result.error.issues[0]?.message ?? ''
+}
+
+describe('addTransactionInput — the happy path', () => {
+  test('a minimal valid call defaults date to today', () => {
+    const parsed = addTransactionInput.parse({ ...VALID })
+    expect(parsed.date).toBe('today')
+    expect(parsed.kind).toBe('expense')
+    expect(parsed.amount).toBe('450.50')
+    expect(parsed.category).toBe('Groceries')
+  })
+
+  test('yesterday is accepted literally', () => {
+    const parsed = addTransactionInput.parse({ ...VALID, date: 'yesterday' })
+    expect(parsed.date).toBe('yesterday')
+  })
+
+  test('an explicit ISO calendar day is accepted as-is', () => {
+    const parsed = addTransactionInput.parse({ ...VALID, date: '2026-12-15' })
+    expect(parsed.date).toBe('2026-12-15')
+  })
+
+  test('a look-alike but impossible day is rejected', () => {
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, date: '2026-02-30' }),
+    ).toThrow()
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, date: '15/12/2026' }),
+    ).toThrow()
+  })
+
+  test('income is a valid kind', () => {
+    const parsed = addTransactionInput.parse({ ...VALID, kind: 'income' })
+    expect(parsed.kind).toBe('income')
+  })
+
+  test('whole rupees may omit the paise fraction', () => {
+    const parsed = addTransactionInput.parse({ ...VALID, amount: '450' })
+    expect(parsed.amount).toBe('450')
+  })
+
+  test('notes and tags ride along and default sensibly', () => {
+    const parsed = addTransactionInput.parse({
+      ...VALID,
+      notes: 'Team lunch',
+      tags: ['work', 'lunch'],
+    })
+    expect(parsed.notes).toBe('Team lunch')
+    expect(parsed.tags).toEqual(['work', 'lunch'])
+    const bare = addTransactionInput.parse({ ...VALID })
+    expect(bare.notes).toBeUndefined()
+    expect(bare.tags).toBeUndefined()
+  })
+})
+
+describe('addTransactionInput — strictness', () => {
+  test('an unknown field is rejected', () => {
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, promoCode: 'FREE' }),
+    ).toThrow()
+  })
+
+  test('a user-id-ish field is rejected — the caller never names a user', () => {
+    expect(() =>
+      addTransactionInput.parse({
+        ...VALID,
+        userId: 'someone-elses-id',
+      }),
+    ).toThrow()
+    expect(() =>
+      addTransactionInput.parse({
+        ...VALID,
+        user_id: 'someone-elses-id',
+      }),
+    ).toThrow()
+  })
+})
+
+describe('addTransactionInput — amount strings', () => {
+  test.each(['0', '0.00', '0.0'])('%s (zero) is rejected', (amount) => {
+    expect(issueOf({ ...VALID, amount })).toBeTruthy()
+  })
+
+  test.each(['-5', '-0.50'])('%s (negative) is rejected', (amount) => {
+    expect(issueOf({ ...VALID, amount })).toBeTruthy()
+  })
+
+  test.each(['1.234', '1,250.50', '₹450'])(
+    '%s (bad format) is rejected',
+    (amount) => {
+      expect(issueOf({ ...VALID, amount })).toBeTruthy()
+    },
+  )
+
+  test.each(['abc', '', '   '])('%s (not a number) is rejected', (amount) => {
+    expect(issueOf({ ...VALID, amount })).toBeTruthy()
+  })
+
+  test('an absurdly long string is rejected before it reaches the service', () => {
+    expect(issueOf({ ...VALID, amount: '1'.repeat(16) })).toBeTruthy()
+  })
+})
+
+describe('addTransactionInput — requestId', () => {
+  test('a non-UUID requestId is rejected', () => {
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, requestId: 'retry-1' }),
+    ).toThrow()
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, requestId: '' }),
+    ).toThrow()
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, requestId: 42 }),
+    ).toThrow()
+  })
+
+  test('any real UUID shape passes through unchanged', () => {
+    const id = crypto.randomUUID()
+    const parsed = addTransactionInput.parse({
+      ...VALID,
+      requestId: id,
+    })
+    expect(parsed.requestId).toBe(id)
+  })
+})
+
+describe('addTransactionInput — limits', () => {
+  test('notes longer than 500 characters are rejected', () => {
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, notes: 'x'.repeat(501) }),
+    ).toThrow()
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, notes: 'x'.repeat(500) }),
+    ).not.toThrow()
+  })
+
+  test('more than 10 tags are rejected', () => {
+    const tags = Array.from({ length: 11 }, (_, i) => `tag-${i}`)
+    expect(() => addTransactionInput.parse({ ...VALID, tags })).toThrow()
+  })
+
+  test('a tag over 30 characters is rejected', () => {
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, tags: ['x'.repeat(31)] }),
+    ).toThrow()
+  })
+
+  test('an empty tag is rejected', () => {
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, tags: ['  '] }),
+    ).toThrow()
+  })
+
+  test('a category name over 80 characters is rejected', () => {
+    expect(() =>
+      addTransactionInput.parse({ ...VALID, category: 'x'.repeat(81) }),
+    ).toThrow()
+  })
+
+  test('a missing required field is rejected', () => {
+    const { kind: _kind, ...noKind } = VALID
+    expect(() => addTransactionInput.parse(noKind)).toThrow()
+    const { amount: _amount, ...noAmount } = VALID
+    expect(() => addTransactionInput.parse(noAmount)).toThrow()
+    const { category: _category, ...noCategory } = VALID
+    expect(() => addTransactionInput.parse(noCategory)).toThrow()
+    const { requestId: _requestId, ...noRequestId } = VALID
+    expect(() => addTransactionInput.parse(noRequestId)).toThrow()
+  })
+})
+
+describe('mcpReceiptDto', () => {
+  test('accepts the receipt the service promises (duplicated flag present)', () => {
+    const receipt = {
+      savedId: crypto.randomUUID(),
+      kind: 'expense',
+      amountMinor: 45050,
+      amountDisplay: '₹450.50',
+      currency: 'INR',
+      categoryId: crypto.randomUUID(),
+      category: 'Groceries',
+      date: '2026-12-15',
+      dateDisplay: '15 Dec 2026',
+      duplicated: false,
+    }
+    const parsed = mcpReceiptDto.parse(receipt)
+    expect(parsed.duplicated).toBe(false)
+    expect(isIsoDate(parsed.date)).toBe(true)
+  })
+
+  test('rejects a float amountMinor and a missing duplicated flag', () => {
+    const base = {
+      savedId: crypto.randomUUID(),
+      kind: 'expense',
+      amountDisplay: '₹450.50',
+      currency: 'INR',
+      categoryId: crypto.randomUUID(),
+      category: 'Groceries',
+      date: '2026-12-15',
+      dateDisplay: '15 Dec 2026',
+      duplicated: false,
+    }
+    expect(() => mcpReceiptDto.parse({ ...base, amountMinor: 450.5 })).toThrow()
+    const { duplicated: _duplicated, ...withoutFlag } = base
+    expect(() => mcpReceiptDto.parse(withoutFlag)).toThrow()
+  })
+})

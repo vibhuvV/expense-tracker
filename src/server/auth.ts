@@ -18,6 +18,12 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
+import { jwt } from 'better-auth/plugins'
+import { mcp } from '@better-auth/mcp'
+import { cimd } from '@better-auth/cimd'
+// Node metadata transport (ADR-approved for Vercel's Node runtime): resolve-
+// once DNS validation, connection pinning, no redirects.
+import { fetchClientMetadataResource } from '@better-auth/cimd/node'
 
 import { db } from '../db/client'
 import * as schema from '../db/schema'
@@ -32,6 +38,45 @@ const googleConfigured =
   Boolean(env.googleClientId) && Boolean(env.googleClientSecret)
 
 const isProduction = process.env.NODE_ENV === 'production'
+
+/**
+ * Canonical MCP protected-resource identifier (RFC 8707/9728): the auth
+ * origin + /mcp. Issued access tokens are audience-bound to it and the
+ * /mcp route enforces the same value. HTTPS in production; HTTP only on a
+ * loopback host (development preview) — the same rule the plugin applies,
+ * checked here for a clear startup error instead of a runtime one.
+ */
+export const mcpResource = (() => {
+  const origin = env.betterAuthUrl.replace(/\/+$/, '')
+  const url = new URL(`${origin}/mcp`)
+  // Same rule the plugin applies (validateMcpResource): HTTPS always, HTTP
+  // only on a loopback host (local dev/preview) — never credentials, query
+  // or fragment. Checked here for a named startup error.
+  const loopback =
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
+    url.hostname === '::1' ||
+    url.hostname === '[::1]' ||
+    url.hostname.endsWith('.localhost')
+  const protocolOk =
+    url.protocol === 'https:' || (url.protocol === 'http:' && loopback)
+  if (!protocolOk) {
+    throw new Error(
+      `MCP resource must be an HTTPS URL (HTTP only on loopback), got ${url.toString()} (BETTER_AUTH_URL).`,
+    )
+  }
+  if (url.search !== '' || url.hash !== '') {
+    throw new Error(
+      `MCP resource must have no query or fragment, got ${url.toString()} (BETTER_AUTH_URL).`,
+    )
+  }
+  if (url.username !== '' || url.password !== '') {
+    throw new Error(
+      `MCP resource must have no credentials, got ${url.toString()} (BETTER_AUTH_URL).`,
+    )
+  }
+  return url.toString()
+})()
 
 export const auth = betterAuth({
   secret: env.betterAuthSecret,
@@ -90,6 +135,10 @@ export const auth = betterAuth({
       '/sign-up/email': { window: 10, max: 3 },
     },
   },
+  // The JWT plugin's /token endpoint mints SESSION JWTs on demand — exactly
+  // the session-JWT/access-token confusion the MCP docs warn about. The MCP
+  // access tokens come from /oauth2/token, which this does not touch.
+  disabledPaths: ['/token'],
   trustedOrigins: [env.appOrigin],
   telemetry: { enabled: false },
   user: {
@@ -151,6 +200,27 @@ export const auth = betterAuth({
     },
   },
   plugins: [
+    // Signs the MCP access tokens (RS256 JWKs in the jwks table).
+    // disableSettingJwtHeader: the JWT plugin must not overwrite session
+    // responses' auth headers — only the OAuth provider mints bearer tokens.
+    jwt({ disableSettingJwtHeader: true }),
+    // MCP OAuth provider (docs/plugins/mcp, pinned 1.7.30 API). Registration
+    // is opt-in and NOT enabled: CIMD below is the only registration path
+    // (MCP deprecates DCR; unauthenticated DCR is a documented risk).
+    // refreshTokenReuseInterval: 0 keeps strict refresh-token replay
+    // handling (no reuse window).
+    mcp({
+      loginPage: '/login',
+      consentPage: '/consent',
+      resource: mcpResource,
+      scopes: ['openid', 'profile', 'offline_access', 'transactions:create'],
+      refreshTokenReuseInterval: 0,
+    }),
+    // Client ID Metadata Documents — the MCP 2026-07-28 registration path.
+    cimd({
+      fetchClientMetadataResource,
+      metadataProfile: 'mcp-2026-07-28',
+    }),
     // Must stay LAST so cookies set on the server reach the response
     // (ADR-0003, Architecture §7).
     tanstackStartCookies(),

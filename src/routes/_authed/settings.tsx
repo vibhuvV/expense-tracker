@@ -7,6 +7,7 @@ import {
   DATE_FORMATS,
   DEFAULT_DATE_FORMAT,
 } from '../../features/auth/contracts'
+import { ChatGptPanel } from '../../features/mcp/components/chatgpt-panel'
 import { updateProfile } from '../../features/auth/server/functions'
 
 /**
@@ -80,6 +81,22 @@ function SettingsRoute() {
         if (error) return 'Could not sign out everywhere. Try again.'
         await navigate({ to: '/login' })
       }}
+      integrationsSlot={
+        /* TODO(FE-1 follow-up / orchestrator): replace these defaults with
+           the backend slice's server function output — the user's MCP
+           consents (getOAuthConsents filtered to MCP clients) and the
+           writes master switch. Until wired, the panel shows the
+           not-connected state; Disconnect already goes through the
+           consent-management endpoint. */
+        <ChatGptPanel
+          status={{ writesEnabled: false, consents: [] }}
+          dateFormat={dateFormat}
+          onDisconnect={async (id) => {
+            const { error } = await authClient.oauth2.deleteConsent({ id })
+            if (error) return 'Could not disconnect ChatGPT. Try again.'
+          }}
+        />
+      }
       categoriesSlot={
         <Link
           to="/settings/categories"

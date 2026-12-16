@@ -78,6 +78,15 @@ const envSchema = z.object({
     emptyAsUndefined,
     z.enum(['true', 'false']).default('true'),
   ),
+  /**
+   * MCP write gate (Phase 10). Release switch for the /mcp tool: discovery
+   * and account linking work while false, but tools/call returns an explicit
+   * "saving unavailable" error result and nothing is written.
+   */
+  MCP_WRITES_ENABLED: z.preprocess(
+    emptyAsUndefined,
+    z.enum(['true', 'false']).default('false'),
+  ),
   /** Mailer provider (ADR-0014). */
   EMAIL_PROVIDER: z.preprocess(
     emptyAsUndefined,
@@ -158,6 +167,7 @@ export const env = {
   betterAuthSecret: data.BETTER_AUTH_SECRET,
   betterAuthUrl: data.BETTER_AUTH_URL ?? data.APP_ORIGIN,
   signupsEnabled: data.SIGNUPS_ENABLED === 'true',
+  mcpWritesEnabled: data.MCP_WRITES_ENABLED === 'true',
   emailProvider: data.EMAIL_PROVIDER,
   resendApiKey: data.RESEND_API_KEY,
   resendFrom: data.RESEND_FROM,

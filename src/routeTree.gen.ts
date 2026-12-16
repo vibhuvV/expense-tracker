@@ -13,11 +13,13 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AuthedBudgetsRouteImport } from './routes/_authed/budgets'
 import { Route as AuthedCalendarRouteImport } from './routes/_authed/calendar'
+import { Route as AuthedConsentRouteImport } from './routes/_authed/consent'
 import { Route as AuthedDashboardRouteImport } from './routes/_authed/dashboard'
 import { Route as AuthedGoalsRouteImport } from './routes/_authed/goals'
 import { Route as AuthedNetWorthRouteImport } from './routes/_authed/net-worth'
@@ -52,6 +54,11 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const McpRoute = McpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
@@ -75,6 +82,11 @@ const AuthedBudgetsRoute = AuthedBudgetsRouteImport.update({
 const AuthedCalendarRoute = AuthedCalendarRouteImport.update({
   id: '/calendar',
   path: '/calendar',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedConsentRoute = AuthedConsentRouteImport.update({
+  id: '/consent',
+  path: '/consent',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedDashboardRoute = AuthedDashboardRouteImport.update({
@@ -154,11 +166,13 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
   '/budgets': typeof AuthedBudgetsRoute
   '/calendar': typeof AuthedCalendarRoute
+  '/consent': typeof AuthedConsentRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/goals': typeof AuthedGoalsRoute
   '/net-worth': typeof AuthedNetWorthRoute
@@ -178,11 +192,13 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
   '/budgets': typeof AuthedBudgetsRoute
   '/calendar': typeof AuthedCalendarRoute
+  '/consent': typeof AuthedConsentRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/goals': typeof AuthedGoalsRoute
   '/net-worth': typeof AuthedNetWorthRoute
@@ -204,11 +220,13 @@ export interface FileRoutesById {
   '/_authed': typeof AuthedRouteWithChildren
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
   '/_authed/budgets': typeof AuthedBudgetsRoute
   '/_authed/calendar': typeof AuthedCalendarRoute
+  '/_authed/consent': typeof AuthedConsentRoute
   '/_authed/dashboard': typeof AuthedDashboardRoute
   '/_authed/goals': typeof AuthedGoalsRoute
   '/_authed/net-worth': typeof AuthedNetWorthRoute
@@ -230,11 +248,13 @@ export interface FileRouteTypes {
     | '/'
     | '/forgot-password'
     | '/login'
+    | '/mcp'
     | '/reset-password'
     | '/signup'
     | '/verify-email'
     | '/budgets'
     | '/calendar'
+    | '/consent'
     | '/dashboard'
     | '/goals'
     | '/net-worth'
@@ -254,11 +274,13 @@ export interface FileRouteTypes {
     | '/'
     | '/forgot-password'
     | '/login'
+    | '/mcp'
     | '/reset-password'
     | '/signup'
     | '/verify-email'
     | '/budgets'
     | '/calendar'
+    | '/consent'
     | '/dashboard'
     | '/goals'
     | '/net-worth'
@@ -279,11 +301,13 @@ export interface FileRouteTypes {
     | '/_authed'
     | '/forgot-password'
     | '/login'
+    | '/mcp'
     | '/reset-password'
     | '/signup'
     | '/verify-email'
     | '/_authed/budgets'
     | '/_authed/calendar'
+    | '/_authed/consent'
     | '/_authed/dashboard'
     | '/_authed/goals'
     | '/_authed/net-worth'
@@ -305,6 +329,7 @@ export interface RootRouteChildren {
   AuthedRoute: typeof AuthedRouteWithChildren
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginRoute: typeof LoginRoute
+  McpRoute: typeof McpRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
@@ -345,6 +370,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mcp': {
+      id: '/mcp'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
@@ -378,6 +410,13 @@ declare module '@tanstack/react-router' {
       path: '/calendar'
       fullPath: '/calendar'
       preLoaderRoute: typeof AuthedCalendarRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/consent': {
+      id: '/_authed/consent'
+      path: '/consent'
+      fullPath: '/consent'
+      preLoaderRoute: typeof AuthedConsentRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/dashboard': {
@@ -484,6 +523,7 @@ declare module '@tanstack/react-router' {
 interface AuthedRouteChildren {
   AuthedBudgetsRoute: typeof AuthedBudgetsRoute
   AuthedCalendarRoute: typeof AuthedCalendarRoute
+  AuthedConsentRoute: typeof AuthedConsentRoute
   AuthedDashboardRoute: typeof AuthedDashboardRoute
   AuthedGoalsRoute: typeof AuthedGoalsRoute
   AuthedNetWorthRoute: typeof AuthedNetWorthRoute
@@ -498,6 +538,7 @@ interface AuthedRouteChildren {
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedBudgetsRoute: AuthedBudgetsRoute,
   AuthedCalendarRoute: AuthedCalendarRoute,
+  AuthedConsentRoute: AuthedConsentRoute,
   AuthedDashboardRoute: AuthedDashboardRoute,
   AuthedGoalsRoute: AuthedGoalsRoute,
   AuthedNetWorthRoute: AuthedNetWorthRoute,
@@ -517,6 +558,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthedRoute: AuthedRouteWithChildren,
   ForgotPasswordRoute: ForgotPasswordRoute,
   LoginRoute: LoginRoute,
+  McpRoute: McpRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   VerifyEmailRoute: VerifyEmailRoute,

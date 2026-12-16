@@ -168,6 +168,8 @@ interface SettingsPageProps {
   onSignOutEverywhere?: () => Promise<void | string>
   /** Extra settings entries (e.g. the Categories management link). */
   categoriesSlot?: ReactNode
+  /** Extra sections (e.g. the Integrations panel), rendered near the end. */
+  integrationsSlot?: ReactNode
 }
 
 /**
@@ -184,6 +186,7 @@ export function SettingsPage({
   onChangePassword,
   onSignOutEverywhere,
   categoriesSlot,
+  integrationsSlot,
 }: SettingsPageProps) {
   const id = useId()
   const [message, setMessage] = useState<string>()
@@ -765,6 +768,8 @@ export function SettingsPage({
             rupees.
           </p>
         </SectionCard>
+
+        {integrationsSlot}
 
         {categoriesSlot}
       </div>

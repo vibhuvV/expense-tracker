@@ -25,13 +25,26 @@ import { beforeAll, describe, expect, test } from 'vitest'
 import * as schema from '../../src/db/schema'
 import { pool, schemaName, setupTestDb } from '../helpers/db'
 
-/** Better Auth-managed tables (ADR-0003) — exempt from the ownership guard. */
+/** Better Auth-managed tables (ADR-0003) — exempt from the ownership guard.
+ * The OAuth-provider and JWT plugins (phase 10 MCP work) own their own
+ * tables' shapes: oauth_clients / oauth_resources / oauth_client_resources /
+ * oauth_client_assertions carry rows created BEFORE any user exists (CIMD
+ * registration, resource binding), so the user_id NOT NULL guard cannot
+ * apply to them. */
 const AUTH_MANAGED_TABLES = new Set([
   'users',
   'sessions',
   'accounts',
   'verifications',
   'rate_limits',
+  'jwkss',
+  'oauth_clients',
+  'oauth_resources',
+  'oauth_client_resources',
+  'oauth_refresh_tokens',
+  'oauth_access_tokens',
+  'oauth_consents',
+  'oauth_client_assertions',
 ])
 
 /** SQL names of the application-owned tables, derived from the barrel. */

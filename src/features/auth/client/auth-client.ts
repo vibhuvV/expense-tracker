@@ -9,9 +9,19 @@
  * store's fetch degrades to an error state, which the UI treats as "no
  * session yet" — the signed-in layout re-checks on the client.
  */
+import { oauthProviderClient } from '@better-auth/oauth-provider/client'
 import { createAuthClient } from 'better-auth/react'
 
-export const authClient = createAuthClient()
+/**
+ * `oauthProviderClient` carries the signed OAuth authorization request
+ * (`oauth_query`) through sign-in and consent automatically — it only
+ * activates when the page URL carries that signed query, so ordinary
+ * sign-ins behave exactly as before. The server counterpart (the MCP
+ * OAuth provider) is wired in src/server/auth.ts.
+ */
+export const authClient = createAuthClient({
+  plugins: [oauthProviderClient()],
+})
 
 /** Where the sign-up screen stashes the just-registered address so the
  * verify-email page can offer a resend without asking for it again. */
