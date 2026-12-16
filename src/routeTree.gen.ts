@@ -17,6 +17,7 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as DotwellKnownOauthProtectedResourceRouteImport } from './routes/[.]well-known.oauth-protected-resource'
 import { Route as AuthedBudgetsRouteImport } from './routes/_authed/budgets'
 import { Route as AuthedCalendarRouteImport } from './routes/_authed/calendar'
 import { Route as AuthedConsentRouteImport } from './routes/_authed/consent'
@@ -28,6 +29,7 @@ import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
 import { Route as AuthedSimulatorRouteImport } from './routes/_authed/simulator'
 import { Route as ApiConfigRouteImport } from './routes/api/config'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from './routes/[.]well-known.oauth-protected-resource.mcp'
 import { Route as AuthedSettingsCategoriesRouteImport } from './routes/_authed/settings_.categories'
 import { Route as AuthedTransactionsIndexRouteImport } from './routes/_authed/transactions/index'
 import { Route as AuthedTransactionsTrashRouteImport } from './routes/_authed/transactions/trash'
@@ -74,6 +76,12 @@ const VerifyEmailRoute = VerifyEmailRouteImport.update({
   path: '/verify-email',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthProtectedResourceRoute =
+  DotwellKnownOauthProtectedResourceRouteImport.update({
+    id: '/.well-known/oauth-protected-resource',
+    path: '/.well-known/oauth-protected-resource',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AuthedBudgetsRoute = AuthedBudgetsRouteImport.update({
   id: '/budgets',
   path: '/budgets',
@@ -129,6 +137,12 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthProtectedResourceMcpRoute =
+  DotwellKnownOauthProtectedResourceMcpRouteImport.update({
+    id: '/mcp',
+    path: '/mcp',
+    getParentRoute: () => DotwellKnownOauthProtectedResourceRoute,
+  } as any)
 const AuthedSettingsCategoriesRoute =
   AuthedSettingsCategoriesRouteImport.update({
     id: '/settings_/categories',
@@ -170,6 +184,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/budgets': typeof AuthedBudgetsRoute
   '/calendar': typeof AuthedCalendarRoute
   '/consent': typeof AuthedConsentRoute
@@ -181,6 +196,7 @@ export interface FileRoutesByFullPath {
   '/simulator': typeof AuthedSimulatorRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -196,6 +212,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/budgets': typeof AuthedBudgetsRoute
   '/calendar': typeof AuthedCalendarRoute
   '/consent': typeof AuthedConsentRoute
@@ -207,6 +224,7 @@ export interface FileRoutesByTo {
   '/simulator': typeof AuthedSimulatorRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -224,6 +242,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/_authed/budgets': typeof AuthedBudgetsRoute
   '/_authed/calendar': typeof AuthedCalendarRoute
   '/_authed/consent': typeof AuthedConsentRoute
@@ -235,6 +254,7 @@ export interface FileRoutesById {
   '/_authed/simulator': typeof AuthedSimulatorRoute
   '/api/config': typeof ApiConfigRoute
   '/api/health': typeof ApiHealthRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/_authed/settings_/categories': typeof AuthedSettingsCategoriesRoute
   '/_authed/transactions/trash': typeof AuthedTransactionsTrashRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -252,6 +272,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/verify-email'
+    | '/.well-known/oauth-protected-resource'
     | '/budgets'
     | '/calendar'
     | '/consent'
@@ -263,6 +284,7 @@ export interface FileRouteTypes {
     | '/simulator'
     | '/api/config'
     | '/api/health'
+    | '/.well-known/oauth-protected-resource/mcp'
     | '/settings/categories'
     | '/transactions/trash'
     | '/api/auth/$'
@@ -278,6 +300,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/verify-email'
+    | '/.well-known/oauth-protected-resource'
     | '/budgets'
     | '/calendar'
     | '/consent'
@@ -289,6 +312,7 @@ export interface FileRouteTypes {
     | '/simulator'
     | '/api/config'
     | '/api/health'
+    | '/.well-known/oauth-protected-resource/mcp'
     | '/settings/categories'
     | '/transactions/trash'
     | '/api/auth/$'
@@ -305,6 +329,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/verify-email'
+    | '/.well-known/oauth-protected-resource'
     | '/_authed/budgets'
     | '/_authed/calendar'
     | '/_authed/consent'
@@ -316,6 +341,7 @@ export interface FileRouteTypes {
     | '/_authed/simulator'
     | '/api/config'
     | '/api/health'
+    | '/.well-known/oauth-protected-resource/mcp'
     | '/_authed/settings_/categories'
     | '/_authed/transactions/trash'
     | '/api/auth/$'
@@ -333,6 +359,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
+  DotwellKnownOauthProtectedResourceRoute: typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   ApiConfigRoute: typeof ApiConfigRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -396,6 +423,13 @@ declare module '@tanstack/react-router' {
       path: '/verify-email'
       fullPath: '/verify-email'
       preLoaderRoute: typeof VerifyEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource': {
+      id: '/.well-known/oauth-protected-resource'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authed/budgets': {
@@ -475,6 +509,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.well-known/oauth-protected-resource/mcp': {
+      id: '/.well-known/oauth-protected-resource/mcp'
+      path: '/mcp'
+      fullPath: '/.well-known/oauth-protected-resource/mcp'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceMcpRouteImport
+      parentRoute: typeof DotwellKnownOauthProtectedResourceRoute
+    }
     '/_authed/settings_/categories': {
       id: '/_authed/settings_/categories'
       path: '/settings/categories'
@@ -553,6 +594,21 @@ const AuthedRouteChildren: AuthedRouteChildren = {
 const AuthedRouteWithChildren =
   AuthedRoute._addFileChildren(AuthedRouteChildren)
 
+interface DotwellKnownOauthProtectedResourceRouteChildren {
+  DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute
+}
+
+const DotwellKnownOauthProtectedResourceRouteChildren: DotwellKnownOauthProtectedResourceRouteChildren =
+  {
+    DotwellKnownOauthProtectedResourceMcpRoute:
+      DotwellKnownOauthProtectedResourceMcpRoute,
+  }
+
+const DotwellKnownOauthProtectedResourceRouteWithChildren =
+  DotwellKnownOauthProtectedResourceRoute._addFileChildren(
+    DotwellKnownOauthProtectedResourceRouteChildren,
+  )
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthedRoute: AuthedRouteWithChildren,
@@ -562,6 +618,8 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   VerifyEmailRoute: VerifyEmailRoute,
+  DotwellKnownOauthProtectedResourceRoute:
+    DotwellKnownOauthProtectedResourceRouteWithChildren,
   ApiConfigRoute: ApiConfigRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

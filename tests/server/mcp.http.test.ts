@@ -448,6 +448,27 @@ test('unauthenticated POST /mcp is a 401 with the RFC 9728 challenge', async () 
   expect(body.result).toBeUndefined()
 })
 
+test('both RFC 9728 metadata URLs serve the MCP resource and OAuth issuer', async () => {
+  const baseUrl = ts().baseUrl
+  const root = `${baseUrl}/.well-known/oauth-protected-resource`
+  const unauthorized = await toolsList()
+  expect(unauthorized.status).toBe(401)
+  const advertised = unauthorized.headers
+    .get('www-authenticate')
+    ?.match(/resource_metadata="([^"]+)"/)?.[1]
+  expect(advertised).toBe(`${root}/mcp`)
+
+  for (const url of [root, `${root}/mcp`]) {
+    const response = await fetch(url, { redirect: 'error' })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toMatchObject({
+      resource: mcpResource(),
+      authorization_servers: [`${baseUrl}/api/auth`],
+    })
+  }
+})
+
 test('a cookie alone never authenticates a tool call', async () => {
   const user = await createUserWithSession()
   await ensureStaticClient()
