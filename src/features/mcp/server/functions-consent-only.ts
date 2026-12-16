@@ -149,6 +149,7 @@ export const getMcpIntegrationStatus = createServerFn({ method: 'POST' })
         const clientId = String(row.clientId)
         const { createdAt } = row
         return {
+          id: String(row.id),
           clientId,
           clientName: names.get(clientId) ?? null,
           scopes: Array.isArray(row.scopes)

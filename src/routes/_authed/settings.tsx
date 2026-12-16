@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Tag } from 'lucide-react'
 
@@ -7,6 +8,7 @@ import {
   DATE_FORMATS,
   DEFAULT_DATE_FORMAT,
 } from '../../features/auth/contracts'
+import { integrationStatusOptions } from '../../features/mcp/client/consent-query'
 import { ChatGptPanel } from '../../features/mcp/components/chatgpt-panel'
 import { updateProfile } from '../../features/auth/server/functions'
 
@@ -29,6 +31,9 @@ export const Route = createFileRoute('/_authed/settings')({
 function SettingsRoute() {
   const { data: session, refetch } = authClient.useSession()
   const navigate = useNavigate()
+  // Integrations status loads in the background; the panel renders its own
+  // empty state until the real writes flag and consents arrive.
+  const statusQuery = useQuery(integrationStatusOptions())
   if (!session) return null // The protected parent handles session loading.
 
   const user = session.user as {
@@ -82,18 +87,25 @@ function SettingsRoute() {
         await navigate({ to: '/login' })
       }}
       integrationsSlot={
-        /* TODO(FE-1 follow-up / orchestrator): replace these defaults with
-           the backend slice's server function output — the user's MCP
-           consents (getOAuthConsents filtered to MCP clients) and the
-           writes master switch. Until wired, the panel shows the
-           not-connected state; Disconnect already goes through the
-           consent-management endpoint. */
         <ChatGptPanel
-          status={{ writesEnabled: false, consents: [] }}
+          status={
+            statusQuery.data
+              ? {
+                  writesEnabled: statusQuery.data.writesEnabled,
+                  consents: statusQuery.data.consents.map((consent) => ({
+                    id: consent.id,
+                    clientId: consent.clientId,
+                    scopes: consent.scopes,
+                    createdAt: consent.createdAt,
+                  })),
+                }
+              : { writesEnabled: false, consents: [] }
+          }
           dateFormat={dateFormat}
           onDisconnect={async (id) => {
             const { error } = await authClient.oauth2.deleteConsent({ id })
             if (error) return 'Could not disconnect ChatGPT. Try again.'
+            await statusQuery.refetch()
           }}
         />
       }

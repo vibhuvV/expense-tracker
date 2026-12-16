@@ -268,6 +268,8 @@ export type DashboardSummary = z.infer<typeof dashboardSummaryDto>
 
 /** One linked client (Settings → Integrations status panel). */
 export const mcpConsentDto = z.object({
+  /** The consent row id — the Disconnect target (deleteOAuthConsent { id }). */
+  id: z.string(),
   clientId: z.string(),
   clientName: z.string().nullable(),
   scopes: z.array(z.string()),
