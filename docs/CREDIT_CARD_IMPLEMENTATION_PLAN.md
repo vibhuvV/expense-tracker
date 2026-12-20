@@ -1,6 +1,6 @@
 # Credit card spending and repayments
 
-Proposed implementation sequence for [Expense Tracker](IMPLEMENTATION_PLAN.md). Planning only.
+Implementation sequence for [Expense Tracker](IMPLEMENTATION_PLAN.md).
 The goal is to count purchases once, explain cash movements and show card debt from a chosen date.
 Users can start with their first month of tracking and never enter earlier purchases.
 
@@ -48,9 +48,13 @@ Paying 5,000 in January clears the debt and contributes zero to January spending
 
 ### 1. Define contracts and introduce storage
 
-- [ ] Update the PRD transfer exclusion and document the narrow repayment scope in an ADR.
+Migration `0012_payment_cards` adds only the card table. Card setup and transaction
+input schemas are staged for future use. Live entry points still accept only the
+original income and expense fields.
+
+- [x] Update the PRD transfer exclusion and document the narrow repayment scope in [ADR-0018](DECISIONS/0018-credit-card-repayments.md).
       Define transaction variants and API contracts before building forms.
-- [ ] Add a user-owned payment cards table in src/db/schema with archive metadata, signed
+- [x] Add a user-owned payment cards table in src/db/schema with archive metadata, signed
       opening paise, currency, opening day and optional cycle days. Collect no credentials
       or full card numbers. Keep setup independent of Net Worth.
 - [ ] Extend transactions with payment method (cash_bank or card), nullable card reference
@@ -97,6 +101,8 @@ Paying 5,000 in January clears the debt and contributes zero to January spending
       repayment intent and destination. Keep existing income and expense requests working.
 
 ### 4. Review historical payments and release
+
+The [operator repair script](CARD_PAYMENT_REPAIR.md) supports a scoped scan and review. Production conversion remains disabled.
 
 - [ ] Suggest candidates by category or notes only. Preview date, amount, destination and
       report changes. Require explicit selection. Preserve ID, amount, date, tags and notes.

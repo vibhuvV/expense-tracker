@@ -24,6 +24,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node src/db/migrate.ts",
     "db:seed": "node --import ./src/db/seed-loader.mjs src/db/seed.ts",
+    "db:repair-payments": "node --import ./src/db/seed-loader.mjs src/db/repair-payments.ts",
     "recurring:run": "node --import ./src/db/seed-loader.mjs src/db/recurring-run.ts"
   },
   "lint-staged": {

@@ -513,10 +513,9 @@ export async function writeRevision(
   scope: Scope,
   values: Omit<NewRevision, 'id'>,
   tx: TransactionWrite,
+  id: string = crypto.randomUUID(),
 ): Promise<void> {
-  await tx
-    .insert(entityRevisions)
-    .values(ownedValues(scope, { ...values, id: crypto.randomUUID() }))
+  await tx.insert(entityRevisions).values(ownedValues(scope, { ...values, id }))
 }
 
 /** A transaction's history, newest first (AC3.5). */
