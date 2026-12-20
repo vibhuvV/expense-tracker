@@ -5,7 +5,14 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { CalendarDays, Download, Plus, Undo2, X } from 'lucide-react'
+import {
+  CalendarDays,
+  CreditCard,
+  Download,
+  Plus,
+  Undo2,
+  X,
+} from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -272,7 +279,7 @@ export function TransactionsPage({
                 aria-haspopup="dialog"
                 onClick={() => dialog.current?.openCreate({ kind: 'transfer' })}
               >
-                Pay card
+                <CreditCard aria-hidden="true" className="size-4" /> Pay card
               </button>
             )}
             <a
@@ -367,7 +374,7 @@ export function TransactionsPage({
         <div
           role="tablist"
           aria-label="Transaction type filter"
-          className="tabs tabs-box tabs-sm w-fit"
+          className="tabs tabs-box tabs-sm w-fit [&_.tab]:px-2 sm:[&_.tab]:px-3"
         >
           {KIND_TABS.map((tab) => {
             const selected = kind === tab.value
@@ -389,46 +396,13 @@ export function TransactionsPage({
       </div>
 
       <div className="mb-4 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-sm">
-            Payment method
-            <select
-              className="select select-sm w-auto"
-              value={filters.cardId ?? filters.paymentMethod ?? ''}
-              onChange={(event) => {
-                const value = event.target.value
-                applyFilters(
-                  value === 'unknown' ||
-                    value === 'cash_bank' ||
-                    value === 'card' ||
-                    value === ''
-                    ? { cardId: undefined, paymentMethod: value || undefined }
-                    : { paymentMethod: undefined, cardId: value },
-                )
-              }}
-            >
-              <option value="">All methods</option>
-              <option value="cash_bank">Cash &amp; Bank</option>
-              <option value="card">Card purchases</option>
-              <option value="unknown">Unassigned expenses</option>
-              {cards.map((card) => (
-                <option key={card.id} value={card.id}>
-                  {card.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {cardQuery.hasNextPage && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => void cardQuery.fetchNextPage()}
-            >
-              Load more cards
-            </button>
-          )}
-        </div>
         <TransactionFilterBar
+          cards={cards}
+          onMoreCards={
+            cardQuery.hasNextPage
+              ? () => void cardQuery.fetchNextPage()
+              : undefined
+          }
           filters={filters}
           today={today}
           open={filtersOpen}

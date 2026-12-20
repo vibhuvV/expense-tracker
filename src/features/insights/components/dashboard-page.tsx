@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Sparkles, Wallet } from 'lucide-react'
+import { ArrowRight, Landmark, Sparkles, Wallet } from 'lucide-react'
 
 import { EmptyState } from '../../../components/empty-state'
 import { LoadingSkeleton } from '../../../components/loading-skeleton'
@@ -148,26 +148,37 @@ export function DashboardPage({
           {data.cashFlow.length > 0 && (
             <section
               aria-labelledby="cash-flow-heading"
-              className="rounded-box border border-base-300 p-4"
+              className="surface p-4 sm:p-5"
             >
-              <h2 id="cash-flow-heading" className="font-semibold">
+              <h2
+                id="cash-flow-heading"
+                className="flex items-center gap-2 text-sm font-semibold"
+              >
+                <Landmark aria-hidden="true" className="size-4 text-primary" />
                 Cash & Bank flow
               </h2>
-              <dl className="mt-2 space-y-1">
+              <p className="mt-1 text-xs text-base-content/70">
+                Includes card repayments. Card purchases affect cash when you
+                pay the bill.
+              </p>
+              <dl className="mt-3 divide-y divide-base-300/70">
                 {data.cashFlow.map(
                   ({ currency, amountMinor, unknownExpenseCount }) => (
                     <div
                       key={currency}
-                      className="flex flex-wrap items-baseline justify-between gap-x-4"
+                      className="flex flex-wrap items-baseline justify-between gap-2 py-1"
                     >
-                      <dt>{currency}</dt>
-                      <dd>
-                        <Money value={formatMoney(amountMinor, currency)} />
+                      <dt className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                        {currency}
                         {unknownExpenseCount > 0 && (
-                          <span className="ml-2 text-sm text-base-content/70">
-                            Incomplete
+                          <span className="badge badge-warning badge-soft badge-sm">
+                            <span>Incomplete</span> · {unknownExpenseCount}{' '}
+                            unassigned
                           </span>
                         )}
+                      </dt>
+                      <dd className="min-w-0 text-xl font-semibold tracking-tight wrap-anywhere">
+                        <Money value={formatMoney(amountMinor, currency)} />
                       </dd>
                     </div>
                   ),
@@ -176,10 +187,11 @@ export function DashboardPage({
               {data.cashFlow.some((total) => total.unknownExpenseCount > 0) && (
                 <button
                   type="button"
-                  className="btn btn-link px-0"
+                  className="btn btn-ghost btn-xs mt-2 gap-1 text-primary"
                   onClick={() => onOpenTransactions(month, 'unknown')}
                 >
-                  Review unassigned expenses
+                  Review unassigned expenses{' '}
+                  <ArrowRight aria-hidden="true" className="size-3.5" />
                 </button>
               )}
             </section>

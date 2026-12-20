@@ -479,6 +479,7 @@ test('shows cash flow and opens review even when no income or spending is record
   })
   const cashFlow = page.getByRole('region', { name: 'Cash & Bank flow' })
   await expect.element(cashFlow.getByText('Incomplete')).toBeVisible()
+  await expect.element(cashFlow.getByText(/1 unassigned/)).toBeVisible()
   await cashFlow
     .getByRole('button', { name: 'Review unassigned expenses' })
     .click()

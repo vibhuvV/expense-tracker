@@ -483,3 +483,15 @@ test('the CSV href expands arrays to repeated params and drops pagination', () =
   )
   expect(transactionsCsvHref({})).toBe('/api/export/transactions.csv')
 })
+
+test('payment method is visible and clearable with the filters panel closed', async () => {
+  const router = renderTransactions('/transactions?paymentMethod=unknown')
+  const method = page.getByRole('combobox', { name: 'Payment method' })
+  await expect.element(method).toHaveValue('unknown')
+  await method.selectOptions('Cash & Bank')
+  await vi.waitFor(() =>
+    expect(router.history.location.search).toContain('paymentMethod=cash_bank'),
+  )
+  await page.getByRole('button', { name: 'Clear filters' }).first().click()
+  await expect.element(method).toHaveValue('')
+})

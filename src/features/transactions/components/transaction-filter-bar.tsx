@@ -17,6 +17,8 @@ import { parseAmount } from '../../../lib/money'
 const MAX_FILTER_ENTRIES = 10
 
 interface TransactionFilterBarProps {
+  cards: readonly { id: string; name: string }[]
+  onMoreCards?: () => void
   /** The current filters (the URL is the state — this is a pure view). */
   filters: ListQuery
   /** The server-provided "today" (ADR-0006) — anchors the date pickers. */
@@ -66,6 +68,8 @@ function crossingBounds(min: string, max: string): boolean {
  * the URL search params.
  */
 export function TransactionFilterBar({
+  cards,
+  onMoreCards,
   filters,
   today,
   open,
@@ -188,6 +192,53 @@ export function TransactionFilterBar({
             }}
           />
         </div>
+        <div className="min-w-0 grow basis-44 sm:grow-0 sm:basis-48">
+          <label
+            htmlFor={`${id}-payment`}
+            className="mb-1 block text-xs font-medium text-base-content/70"
+          >
+            Payment method
+          </label>
+          <select
+            id={`${id}-payment`}
+            className="select select-sm w-full truncate"
+            value={filters.cardId ?? filters.paymentMethod ?? ''}
+            onChange={(event) => {
+              const value = event.target.value
+              onChange(
+                value === 'unknown' ||
+                  value === 'cash_bank' ||
+                  value === 'card' ||
+                  value === ''
+                  ? { cardId: undefined, paymentMethod: value || undefined }
+                  : { paymentMethod: undefined, cardId: value },
+              )
+            }}
+          >
+            <option value="">All methods</option>
+            <option value="cash_bank">Cash &amp; Bank</option>
+            <option value="card">Card purchases</option>
+            <option value="unknown">Unassigned expenses</option>
+            {filters.cardId &&
+              !cards.some((card) => card.id === filters.cardId) && (
+                <option value={filters.cardId}>Selected card</option>
+              )}
+            {cards.map((card) => (
+              <option key={card.id} value={card.id}>
+                {card.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {onMoreCards && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm text-primary"
+            onClick={onMoreCards}
+          >
+            Load more cards
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-outline btn-sm"
