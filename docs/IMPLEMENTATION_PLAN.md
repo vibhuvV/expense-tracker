@@ -3,6 +3,8 @@
 This file is the source of truth for the *order of work*. [PRD](PRD.md) defines *what*, [ARCHITECTURE](ARCHITECTURE.md) defines *how*.
 Tick the progress table at the end when a phase is done, and append a five-line summary under it.
 
+Next proposal after credit cards — [Investment contributions and spending](INVESTMENT_IMPLEMENTATION_PLAN.md).
+
 ## How each phase runs
 
 1. The orchestrator turns the task table into briefs and assigns owners ([docs/AGENTS.md](AGENTS.md)).
