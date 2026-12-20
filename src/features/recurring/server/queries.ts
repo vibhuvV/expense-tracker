@@ -23,10 +23,11 @@
  * totals are grouped per currency — never summed across currencies. Days
  * are ISO strings throughout (ADR-0006); `today` is always a parameter.
  */
-import { gte, isNull, lt, sql } from 'drizzle-orm'
+import { gte, inArray, isNull, lt, sql } from 'drizzle-orm'
 
 import { db } from '../../../db/client'
 import { ownedFilter, type Scope } from '../../../db/owned'
+import { spendingMinor } from '../../../db/reporting'
 import { addDays, monthRange } from '../../../lib/dates'
 import { transactions } from '../../../db/schema'
 import type { Schedule } from '../engine/schedule'
@@ -76,12 +77,16 @@ export async function calendarMonth(
   const [sumRows, rules, posted] = await Promise.all([
     // One grouped aggregate for the whole month (§8): live transactions
     // only — soft-deleted rows never count, and future-dated ones always do.
+    // Explicit kinds (ADR-0018): income and expenses only, so a repayment
+    // never inflates a day's spending; refunds subtract on their receipt day
+    // through the shared spending rule.
     db
       .select({
         date: transactions.date,
         kind: transactions.kind,
         currency: transactions.currency,
-        total: sql<number>`sum(${transactions.amountMinor})::bigint`,
+        total: sql<number>`sum(case when ${transactions.kind} = 'income'
+          then ${transactions.amountMinor} else ${spendingMinor} end)::bigint`,
       })
       .from(transactions)
       .where(
@@ -89,6 +94,7 @@ export async function calendarMonth(
           transactions,
           scope,
           isNull(transactions.deletedAt),
+          inArray(transactions.kind, ['income', 'expense']),
           gte(transactions.date, range.start),
           lt(transactions.date, range.endExclusive),
         ),
@@ -178,12 +184,18 @@ export async function calendarDay(
       { title: b.transaction.id, ruleId: b.transaction.id },
     )
   })
+  // History keeps every kind: transfers (uncategorised repayments) and card
+  // refunds are listed here even though the month totals leave transfers out.
   const entries: CalendarEntry[] = rows.map(({ transaction, category }) => ({
     source: 'transaction',
     kind: transaction.kind,
-    amountMinor: transaction.amountMinor,
+    // A refund shows as the negative amount it returns; a repayment keeps
+    // its positive amount and names no category.
+    amountMinor: transaction.isRefund
+      ? -transaction.amountMinor
+      : transaction.amountMinor,
     currency: transaction.currency,
-    title: transaction.notes ?? category?.name ?? '',
+    title: transaction.notes ?? category?.name ?? 'Card repayment',
     categoryId: transaction.categoryId,
     categoryName: category?.name ?? '',
     categoryColor: category?.color ?? '',

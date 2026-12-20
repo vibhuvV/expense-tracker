@@ -160,7 +160,7 @@ export function TransactionDetailDialog({
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <span className="badge badge-outline badge-sm capitalize">
-              {transaction.kind}
+              {transaction.isRefund ? 'Refund' : transaction.kind}
             </span>
             {transaction.isRecurring && (
               <span className="badge badge-secondary badge-sm">Recurring</span>
@@ -177,7 +177,17 @@ export function TransactionDetailDialog({
         </Field>
         <Field label="Category">
           <dd>
-            <CategoryChip category={transaction.category} />
+            {transaction.category && (
+              <CategoryChip category={transaction.category} />
+            )}
+            <p className="text-sm">
+              {transaction.kind === 'transfer' ? 'Cash & Bank → ' : ''}
+              {transaction.cardName ??
+                (transaction.paymentMethod === 'cash_bank' ||
+                transaction.kind === 'income'
+                  ? 'Cash & Bank'
+                  : 'Payment method unknown')}
+            </p>
           </dd>
         </Field>
         <Field label="Tags">

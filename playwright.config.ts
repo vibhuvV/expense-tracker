@@ -73,6 +73,7 @@ export default defineConfig({
     env: {
       DATABASE_URL: TEST_DB_URL,
       APP_ORIGIN: 'http://localhost:3100',
+      CARD_ENTRY_ENABLED: 'true',
       // Pin the auth URL so a developer's .env BETTER_AUTH_URL cannot leak
       // into the reset email's redirect target during E2E runs.
       BETTER_AUTH_URL: 'http://localhost:3100',

@@ -3,6 +3,8 @@ import { Sparkles, Wallet } from 'lucide-react'
 
 import { EmptyState } from '../../../components/empty-state'
 import { LoadingSkeleton } from '../../../components/loading-skeleton'
+import { Money } from '../../../components/money'
+import { formatMoney } from '../../../lib/money'
 import { MonthNav } from '../../../components/month-nav'
 import { PageHeader } from '../../../components/page-header'
 import { formatMonthHeading, monthOf } from '../../../components/format'
@@ -26,8 +28,11 @@ import { UpcomingBillsCard } from './upcoming-bills-card'
  * Income or expenses of ANY size counts as activity.
  */
 function monthHasActivity(data: DashboardMonth): boolean {
-  return [...data.kpis.income, ...data.kpis.expenses].some(
-    (total) => total.amountMinor !== 0,
+  return (
+    data.cashFlow.length > 0 ||
+    [...data.kpis.income, ...data.kpis.expenses].some(
+      (total) => total.amountMinor !== 0,
+    )
   )
 }
 
@@ -57,7 +62,7 @@ interface DashboardPageProps {
   month: string
   onMonthChange: (month: string) => void
   /** Route navigation callbacks (features stay router-free). */
-  onOpenTransactions: (month: string) => void
+  onOpenTransactions: (month: string, paymentMethod?: 'unknown') => void
   onSeeAllBills: () => void
   onSeeAllBudgets: () => void
   onSeeAllGoals: () => void
@@ -139,6 +144,46 @@ export function DashboardPage({
             deltas={data.deltas}
             investments={data.investments}
           />
+
+          {data.cashFlow.length > 0 && (
+            <section
+              aria-labelledby="cash-flow-heading"
+              className="rounded-box border border-base-300 p-4"
+            >
+              <h2 id="cash-flow-heading" className="font-semibold">
+                Cash & Bank flow
+              </h2>
+              <dl className="mt-2 space-y-1">
+                {data.cashFlow.map(
+                  ({ currency, amountMinor, unknownExpenseCount }) => (
+                    <div
+                      key={currency}
+                      className="flex flex-wrap items-baseline justify-between gap-x-4"
+                    >
+                      <dt>{currency}</dt>
+                      <dd>
+                        <Money value={formatMoney(amountMinor, currency)} />
+                        {unknownExpenseCount > 0 && (
+                          <span className="ml-2 text-sm text-base-content/70">
+                            Incomplete
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                  ),
+                )}
+              </dl>
+              {data.cashFlow.some((total) => total.unknownExpenseCount > 0) && (
+                <button
+                  type="button"
+                  className="btn btn-link px-0"
+                  onClick={() => onOpenTransactions(month, 'unknown')}
+                >
+                  Review unassigned expenses
+                </button>
+              )}
+            </section>
+          )}
 
           <BudgetStrip
             userId={userId}

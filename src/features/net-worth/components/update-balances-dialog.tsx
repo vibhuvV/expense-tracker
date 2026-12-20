@@ -5,6 +5,7 @@ import { useId, useRef, useState } from 'react'
 import { DatePicker } from '../../../components/date-picker'
 import { formatDay } from '../../../components/format'
 import { Modal } from '../../../components/modal'
+import { rawTextInput } from '../../../components/raw-text'
 import { useDateFormat } from '../../../hooks/use-date-format'
 import { formatMoney } from '../../../lib/money'
 import { readNetWorthError } from '../client/request-error'
@@ -12,7 +13,7 @@ import { balanceEntryInput, type AccountWithBalance } from '../schema'
 import { saveNetWorthSnapshots } from '../server/functions'
 
 /** The contract's own balance-field checks (messages, no transform). */
-const balanceField = balanceEntryInput.shape.balance.in
+const balanceField = rawTextInput(balanceEntryInput.shape.balance)
 
 export function UpdateBalancesDialog({
   today,

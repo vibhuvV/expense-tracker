@@ -48,63 +48,71 @@ Paying 5,000 in January clears the debt and contributes zero to January spending
 
 ### 1. Define contracts and introduce storage
 
-Migration `0012_payment_cards` adds only the card table. Card setup and transaction
-input schemas are staged for future use. Live entry points still accept only the
-original income and expense fields.
+Migration `0012_payment_cards` creates the card table. Migration `0013_repayment_kind`
+adds the transfer enum value, and `0014_transaction_payments` adds transaction and
+recurring payment fields with ownership and payment checks. The migration runner commits
+one file at a time so PostgreSQL can use the enum value in the later constraints.
 
 - [x] Update the PRD transfer exclusion and document the narrow repayment scope in [ADR-0018](DECISIONS/0018-credit-card-repayments.md).
       Define transaction variants and API contracts before building forms.
 - [x] Add a user-owned payment cards table in src/db/schema with archive metadata, signed
       opening paise, currency, opening day and optional cycle days. Collect no credentials
       or full card numbers. Keep setup independent of Net Worth.
-- [ ] Extend transactions with payment method (cash_bank or card), nullable card reference
+- [x] Extend transactions with payment method (cash_bank or card), nullable card reference
       and a transfer kind. For this release the transfer source is always Cash & Bank and
       the selected card is the destination. Store one row per repayment. Require categories
       for income and expenses, forbid them for transfers. Keep amounts positive. Model a
       refund as a flagged expense with a negative reporting contribution and original category.
-- [ ] Enforce valid combinations with database checks and service validation. Use composite
+- [x] Enforce valid combinations with database checks and service validation. Use composite
       card and user foreign keys. Retain unknown methods for legacy expenses. Default only
       new ordinary entries. Preserve unknown on unrelated edits. Extend recurring rules
       with the same method and card reference for new occurrences.
-- [ ] Generate and inspect Drizzle SQL. Commit the enum addition in a separate database
+- [x] Generate and inspect Drizzle SQL. Commit the enum addition in a separate database
       transaction before referencing it in constraints. Rehearse on empty and populated
       databases. Verify unchanged row counts, IDs, revisions and existing report totals.
 
 ### 2. Make every reader safe before enabling writes
 
-- [ ] Implement the table above in shared reporting logic and SQL projections. Audit all
+- [x] Implement the table above in shared reporting logic and SQL projections. Audit all
       two-kind assumptions, category joins, filters, totals and pagination under transactions,
       insights, budgets, health-score, simulator, goals and MCP. Use explicit kinds. Retain
       uncategorized transfers in history, trash, search and CSV with source and destination.
-- [ ] Calculate debt per user, currency and card from opening plus active signed movements
+- [x] Calculate debt per user, currency and card from opening plus active signed movements
       from opening day through the selected day inclusive. Exclude future and deleted rows.
       Display negative debt as available credit from overpayment. Show debt and credits
       separately across cards. Never offset one card's debt with another card's credit.
-- [ ] Use integer paise, safe aggregate checks and user-local dates. Add dashboard cash flow
+- [x] Use integer paise, safe aggregate checks and user-local dates. Add dashboard cash flow
       separately from spending and savings. Surface unassigned expenses with a review link.
 
 ### 3. Implement entry, repayment and corrections
 
-- [ ] Build card settings, a card overview and a Pay card action. Default new expenses to
+- [x] Build card settings, a card overview and a Pay card action. Default new expenses to
       Cash & Bank. Show the selected card on purchases and require a destination on transfers.
       Allow partial, repeated and advance payments. Warn on likely duplicates without blocking.
-- [ ] Implement owned service mutations with revisions in the same transaction. Refresh all
+- [x] Implement owned service mutations with revisions in the same transaction. Refresh all
       affected dates and cards after edits, reassignment, deletion, restore or opening changes.
       Block archival until debt or credit is resolved and active recurring rules are reassigned.
       Preserve archived names on historical entries.
-- [ ] Materialize recurring purchases with their method exactly once. Never schedule a payment
+- [x] Materialize recurring purchases with their method exactly once. Never schedule a payment
       from a due day. Record refunds on receipt against the original card and category, including
       partial refunds. Allow prior-period purchases without requiring a historical purchase row.
 - [ ] Extend MCP account discovery, single and bulk writes, filters, output and dashboard.
+      Existing MCP read tools now classify repayments and refunds, filter by kind and payment method, and show cash flow.
+      Card IDs, names and card-name search require the planned card grant.
       Include method, card, refund and transfer fields in validation and idempotency digests.
       Preserve old request retries. Reject ambiguous or foreign cards. Require explicit
       repayment intent and destination. Keep existing income and expense requests working.
 
 ### 4. Review historical payments and release
 
-The [operator repair script](CARD_PAYMENT_REPAIR.md) supports a scoped scan and review. Production conversion remains disabled.
+The [operator repair script](CARD_PAYMENT_REPAIR.md) supports a scoped scan,
+preview, apply and reviewed undo. Keep `CARD_REPAYMENT_WRITES_ENABLED=false` until
+staging verification and historical review. Ship compatible readers with
+`CARD_ENTRY_ENABLED=false`, then enable card setup and entry after staging verification.
+Existing card history, balances and reports remain readable when entry is disabled.
+Existing recurring rules continue to post with their saved payment method.
 
-- [ ] Suggest candidates by category or notes only. Preview date, amount, destination and
+- [x] Suggest candidates by category or notes only. Preview date, amount, destination and
       report changes. Require explicit selection. Preserve ID, amount, date, tags and notes.
       Save prior category and method in revision history. Reject stale, deleted, recurring
       or already converted rows. Make retries safe and provide a reviewed undo.

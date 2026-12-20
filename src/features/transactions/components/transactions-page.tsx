@@ -52,10 +52,12 @@ import { TransactionDetailDialog } from './transaction-detail-dialog'
 import { TransactionList } from './transaction-list'
 import { TransactionsEmptyState } from './transactions-empty-state'
 import { TransactionFilterBar } from './transaction-filter-bar'
+import { paymentCardsQueryOptions } from '../../payment-cards/client/queries'
 import { ActiveFilterChips } from './active-filter-chips'
 
 const KIND_TABS = [
   { value: undefined, label: 'All' },
+  { value: 'transfer' as const, label: 'Repayments' },
   { value: 'expense' as const, label: 'Expense' },
   { value: 'income' as const, label: 'Income' },
 ]
@@ -104,6 +106,9 @@ export function TransactionsPage({
 }: TransactionsPageProps) {
   const client = useQueryClient()
   const style = useDateFormat()
+  const cardQuery = useInfiniteQuery(paymentCardsQueryOptions(userId))
+  const cardEntryEnabled = cardQuery.data?.pages[0]?.entryEnabled ?? false
+  const cards = cardQuery.data?.pages.flatMap((page) => page.items) ?? []
   const kind = filters.kind
   const dialog = useRef<TransactionDialogHandle>(null)
   // Mirrors the dialog's open state (the dialog reports transitions) so the
@@ -260,6 +265,16 @@ export function TransactionsPage({
         actions={
           <>
             {trashSlot}
+            {cardEntryEnabled && cards.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-haspopup="dialog"
+                onClick={() => dialog.current?.openCreate({ kind: 'transfer' })}
+              >
+                Pay card
+              </button>
+            )}
             <a
               className="btn btn-ghost btn-sm"
               href={transactionsCsvHref(filters)}
@@ -374,6 +389,45 @@ export function TransactionsPage({
       </div>
 
       <div className="mb-4 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-sm">
+            Payment method
+            <select
+              className="select select-sm w-auto"
+              value={filters.cardId ?? filters.paymentMethod ?? ''}
+              onChange={(event) => {
+                const value = event.target.value
+                applyFilters(
+                  value === 'unknown' ||
+                    value === 'cash_bank' ||
+                    value === 'card' ||
+                    value === ''
+                    ? { cardId: undefined, paymentMethod: value || undefined }
+                    : { paymentMethod: undefined, cardId: value },
+                )
+              }}
+            >
+              <option value="">All methods</option>
+              <option value="cash_bank">Cash &amp; Bank</option>
+              <option value="card">Card purchases</option>
+              <option value="unknown">Unassigned expenses</option>
+              {cards.map((card) => (
+                <option key={card.id} value={card.id}>
+                  {card.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {cardQuery.hasNextPage && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void cardQuery.fetchNextPage()}
+            >
+              Load more cards
+            </button>
+          )}
+        </div>
         <TransactionFilterBar
           filters={filters}
           today={today}
@@ -501,6 +555,13 @@ export function TransactionsPage({
         ref={dialog}
         userId={userId}
         today={today}
+        cards={cards}
+        cardEntryEnabled={cardEntryEnabled}
+        onMoreCards={
+          cardQuery.hasNextPage
+            ? () => void cardQuery.fetchNextPage()
+            : undefined
+        }
         onOpenChange={setDialogOpen}
         categories={categories}
         categoriesPending={categoriesPending}
@@ -528,7 +589,13 @@ export function TransactionsPage({
             if (!open) setDetailTransaction(null)
           }}
           onEdit={(target) => dialog.current?.openEdit(target)}
-          onMakeRecurring={onMakeRecurring}
+          onMakeRecurring={
+            detailTransaction.kind === 'transfer' ||
+            detailTransaction.isRefund ||
+            (detailTransaction.cardId && !cardEntryEnabled)
+              ? undefined
+              : onMakeRecurring
+          }
           onDelete={async () => {
             try {
               await softDelete.mutateAsync(detailTransaction.id)

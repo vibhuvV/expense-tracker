@@ -87,6 +87,8 @@ export async function healthScore(
       month: label,
       incomeMinor: point ? inrTotal(point.income, 'amountMinor') : 0,
       expenseMinor: point ? inrTotal(point.expenses, 'amountMinor') : 0,
+      hasExpenses:
+        point?.expenses.some((total) => total.currency === INR) ?? false,
     }
   })
 

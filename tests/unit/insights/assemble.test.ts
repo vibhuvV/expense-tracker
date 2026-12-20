@@ -201,6 +201,18 @@ describe('buildFixedVsVariable', () => {
 })
 
 describe('buildSpendingByCategory', () => {
+  test('keeps net refunds beyond the top eight in Other', () => {
+    const categories = Array.from({ length: 8 }, (_, i) =>
+      categoryRow({ categoryId: String(i), total: 100 }),
+    )
+    categories.push(categoryRow({ total: -300 }))
+    expect(
+      buildSpendingByCategory(categories, MONTH, [
+        { currency: 'INR', amountMinor: 500 },
+      ]).other,
+    ).toEqual([{ currency: 'INR', amountMinor: -300 }])
+  })
+
   test('top 8 slices per currency, remainder in Other', () => {
     const rows = Array.from({ length: 10 }, (_, index) =>
       categoryRow({

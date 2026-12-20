@@ -12,9 +12,14 @@ import { z } from 'zod'
 
 import { isIsoDate } from '../../lib/dates'
 import { amountInput } from '../../lib/money-input'
+import { paymentIssues } from './payment-rules'
 
-export const transactionKindSchema = z.enum(['expense', 'income'])
+/** `transfer` is a card repayment from Cash & Bank (ADR-0018). */
+export const transactionKindSchema = z.enum(['expense', 'income', 'transfer'])
 export type TransactionKind = z.infer<typeof transactionKindSchema>
+
+/** Cash & Bank is the built-in default; a card is one of the user's cards. */
+const paymentMethod = z.enum(['cash_bank', 'card'])
 
 /** Category fields embedded in a transaction DTO for list rendering. */
 export const categorySnapshotDto = z.object({
@@ -28,8 +33,14 @@ export type CategorySnapshot = z.infer<typeof categorySnapshotDto>
 /**
  * A transaction as the client sees it. `category` is an embedded snapshot
  * (not a lookup): category deletes are RESTRICTed while referenced, so it is
- * always present in practice — nullable only for defensive typing.
- * `isRecurring` is false until Phase 4 links rows to recurring rules.
+ * present for every income and expense row — null only for repayments
+ * (`kind: 'transfer'`), which never have a category (ADR-0018).
+ *
+ * Payment fields are always sent (ADR-0018): `paymentMethod` is null only
+ * for a legacy expense whose method was never assigned (the UI calls it
+ * "unknown" and asks the user to review it); `cardId`/`cardName` are null
+ * for Cash & Bank and unknown rows; `isRefund` is true only for a card
+ * refund, which reduces spending on its receipt date.
  */
 export const transactionDto = z.object({
   id: z.string(),
@@ -41,7 +52,13 @@ export const transactionDto = z.object({
     .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
   currency: z.string().length(3),
   date: z.string().refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
-  categoryId: z.string(),
+  /** Null only for repayments. */
+  categoryId: z.string().nullable(),
+  paymentMethod: paymentMethod.nullable(),
+  cardId: z.string().nullable(),
+  /** The card's current name; archived cards keep theirs. */
+  cardName: z.string().nullable(),
+  isRefund: z.boolean(),
   category: categorySnapshotDto.nullable(),
   /** Tag names, case-preserving, sorted case-insensitively. */
   tags: z.array(z.string()),
@@ -119,16 +136,20 @@ const monthInput = z
   .string()
   .regex(/^\d{4}-(?:0[1-9]|1[0-2])$/, 'Use the YYYY-MM month format.')
 
-/** Add-transaction input (AC3.1). `amount` is the RAW user string. */
+/**
+ * The original income/expense entry contract (AC3.1). `amount` is the RAW
+ * user string. The live write boundary is `createPaymentTransactionInput`
+ * below; this object stays because the entry forms build their field
+ * validators from its shapes, and both contracts share these exact fields.
+ */
 export const createTransactionInput = z.strictObject({
-  kind: transactionKindSchema,
+  kind: z.enum(['expense', 'income']),
   amount: amountInput,
   date: dateInput,
   categoryId: z.uuid(),
   notes: notesInput.optional(),
   tags: tagsInput.default([]),
 })
-export type CreateTransactionInput = z.infer<typeof createTransactionInput>
 
 /**
  * Edit input (AC3.3): every field optional; omitted fields keep their
@@ -141,6 +162,15 @@ export const updateTransactionInput = z
     id: z.uuid(),
     amount: amountInput.optional(),
     date: dateInput.optional(),
+    /**
+     * Payment fields (ADR-0018) follow the same "omitted = keep" rule, so an
+     * unrelated edit never assigns a method to a legacy unknown row.
+     * `cardId: null` clears the card (Cash & Bank); the service checks the
+     * resulting combination against the payment matrix.
+     */
+    paymentMethod: paymentMethod.optional(),
+    cardId: z.uuid().nullable().optional(),
+    isRefund: z.boolean().optional(),
     categoryId: z.uuid().optional(),
     notes: notesInput.optional(),
     tags: tagsInput.optional(),
@@ -149,6 +179,9 @@ export const updateTransactionInput = z
     (data) =>
       data.amount !== undefined ||
       data.date !== undefined ||
+      data.paymentMethod !== undefined ||
+      data.cardId !== undefined ||
+      data.isRefund !== undefined ||
       data.categoryId !== undefined ||
       data.notes !== undefined ||
       data.tags !== undefined,
@@ -179,16 +212,24 @@ export type TransactionIdInput = z.infer<typeof transactionIdInput>
  *   intersection, so the alias keeps its exact old meaning when sent alone.
  * - `tags` is AND semantics — the transaction must carry every listed tag
  *   (matched case-insensitively).
- * - `q` is a case-insensitive contains across notes, tag names and the
- *   category name (AC12.3); the LIKE wildcards `%`, `_` and `\` are literal
- *   text — escaping lives in lib/like.ts, tested in tests/unit.
+ * - `q` is a case-insensitive contains across notes, tag names, the
+ *   category name and the card name (AC12.3); the LIKE wildcards `%`, `_`
+ *   and `\` are literal text — escaping lives in lib/like.ts, tested in
+ *   tests/unit.
  * - `recurring` filters generated rows (Phase 4 fills them; false = manual
  *   only). Trash rows are never listed here.
+ * - Payment filters (ADR-0018): `kind` also accepts `transfer` (a card
+ *   repayment); `paymentMethod` is one of the three buckets `cash_bank`,
+ *   `card` or `unknown` (a legacy expense with no method yet) and `cardId`
+ *   keeps only rows paid with, or repaying, that card. Trash and the CSV
+ *   export reuse this whole contract, so all three surfaces agree.
  */
 export const listQuery = z
   .strictObject({
     month: monthInput.optional(),
     kind: transactionKindSchema.optional(),
+    paymentMethod: z.enum(['cash_bank', 'card', 'unknown']).optional(),
+    cardId: z.uuid().optional(),
     categoryId: z.uuid().optional(),
     categoryIds: z
       .array(z.uuid())
@@ -258,41 +299,68 @@ export type ListQuery = z.input<typeof listQuery>
  */
 export type ParsedListFilters = z.output<typeof listQuery>
 
-/** Trash page: newest deletion first, same cursor mechanics. */
-export const trashQuery = z.strictObject({
-  cursor: z.string().optional(),
-  pageSize: z.number().int().min(1).max(100).default(50),
-})
-export type TrashQuery = z.infer<typeof trashQuery>
+/**
+ * Trash page: newest deletion first, same cursor mechanics and the SAME
+ * filters as the live list (ADR-0018 readers agree), so a filtered view
+ * keeps its shape when one of its rows is trashed or restored.
+ */
+export const trashQuery = listQuery
+export type TrashQuery = z.input<typeof trashQuery>
 
 export const spendingSummary = z.object({
-  today: z.int().nonnegative(),
-  lastSevenDays: z.int().nonnegative(),
+  today: z.int(),
+  lastSevenDays: z.int(),
   currency: z.literal('INR'),
 })
 
-// ADR-0018. Keep this contract separate from live writes until every
-// report can distinguish repayments and refunds from ordinary spending.
-const cashPayment = {
-  paymentMethod: z.literal('cash_bank').default('cash_bank'),
-  isRefund: z.literal(false).default(false),
-}
-
-export const createPaymentTransactionInput = z.union([
-  createTransactionInput.extend(cashPayment),
-  createTransactionInput.extend({
-    kind: z.literal('expense'),
-    paymentMethod: z.literal('card'),
-    cardId: z.uuid(),
+/**
+ * Add-transaction input (AC3.1, ADR-0018). `amount` is the RAW user string.
+ *
+ * ONE strict object, not a union: a union's errors nest under `errors` and
+ * never flatten to fields, which would leave the add form without inline
+ * messages. The cross-field rules (the payment matrix) live in the single
+ * `superRefine` through `paymentIssues`, so each problem is attached to the
+ * field that caused it with a user-readable message.
+ *
+ * Parsed output defaults `paymentMethod` to 'cash_bank' and `isRefund` to
+ * false, so an existing income/expense request that sends no payment fields
+ * behaves exactly as before: a Cash & Bank entry. The shape:
+ *
+ * - `income` / `expense`: `categoryId` required; Cash & Bank by default, or
+ *   for an expense `paymentMethod: 'card'` + `cardId` (then `isRefund` may
+ *   be true). A `cardId` without the Card method is an issue on
+ *   `paymentMethod`.
+ * - `transfer` (a card repayment): `cardId` required, NO `categoryId` (an
+ *   issue on `categoryId` if sent), paid from Cash & Bank, never a refund.
+ */
+export const createPaymentTransactionInput = z
+  .strictObject({
+    kind: transactionKindSchema,
+    amount: createTransactionInput.shape.amount,
+    date: createTransactionInput.shape.date,
+    categoryId: z.uuid().optional(),
+    paymentMethod: paymentMethod.optional(),
+    cardId: z.uuid().optional(),
     isRefund: z.boolean().default(false),
-  }),
-  createTransactionInput.omit({ categoryId: true }).extend({
-    kind: z.literal('transfer'),
-    paymentMethod: z.literal('cash_bank'),
-    cardId: z.uuid(),
-    isRefund: z.literal(false).default(false),
-  }),
-])
-export type CreatePaymentTransactionInput = z.infer<
+    notes: createTransactionInput.shape.notes,
+    tags: createTransactionInput.shape.tags,
+  })
+  .superRefine((data, ctx) => {
+    for (const { field, message } of paymentIssues({
+      kind: data.kind,
+      categoryId: data.categoryId,
+      paymentMethod:
+        data.paymentMethod ?? (data.kind === 'transfer' ? null : 'cash_bank'),
+      cardId: data.cardId,
+      isRefund: data.isRefund,
+    })) {
+      ctx.addIssue({ code: 'custom', path: [field], message })
+    }
+  })
+  .transform((data) => ({
+    ...data,
+    paymentMethod: data.paymentMethod ?? 'cash_bank',
+  }))
+export type CreatePaymentTransactionInput = z.output<
   typeof createPaymentTransactionInput
 >

@@ -5,7 +5,7 @@
  */
 import { existsSync } from 'node:fs'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import { migrate } from './run-migrations.ts'
 import pg from 'pg'
 
 import { env } from '../lib/env.ts'

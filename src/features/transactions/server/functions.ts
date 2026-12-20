@@ -11,13 +11,14 @@
 import { createServerFn } from '@tanstack/react-start'
 
 import { runProtected, sessionMiddleware } from '../../../server/server-fn'
+import { requireCardEntryEnabled } from '../../payment-cards/server/write-gate'
 import { todayIn } from '../../../lib/dates'
 import {
   listQuery,
   transactionIdInput,
   trashQuery,
   updateTransactionInput,
-  createTransactionInput,
+  createPaymentTransactionInput,
 } from '../schema'
 import {
   createTransaction as createTransactionService,
@@ -64,20 +65,28 @@ export const listRevisions = createServerFn({ method: 'GET' })
 /** Mutations are always POST (Architecture §7); `now` stays server-side. */
 export const createTransaction = createServerFn({ method: 'POST' })
   .middleware([sessionMiddleware])
-  .validator(transactionValidator(createTransactionInput))
+  .validator(transactionValidator(createPaymentTransactionInput))
   .handler(({ data, context }) =>
-    runProtected(context.requestId, () =>
-      createTransactionService(context.scope, data, new Date()),
-    ),
+    runProtected(context.requestId, () => {
+      if (data.kind === 'transfer' || data.paymentMethod === 'card')
+        requireCardEntryEnabled()
+      return createTransactionService(context.scope, data, new Date())
+    }),
   )
 
 export const updateTransaction = createServerFn({ method: 'POST' })
   .middleware([sessionMiddleware])
   .validator(transactionValidator(updateTransactionInput))
   .handler(({ data, context }) =>
-    runProtected(context.requestId, () =>
-      updateTransactionService(context.scope, data, new Date()),
-    ),
+    runProtected(context.requestId, () => {
+      if (
+        data.cardId !== undefined ||
+        data.isRefund !== undefined ||
+        data.paymentMethod !== undefined
+      )
+        requireCardEntryEnabled()
+      return updateTransactionService(context.scope, data, new Date())
+    }),
   )
 
 export const softDeleteTransaction = createServerFn({ method: 'POST' })

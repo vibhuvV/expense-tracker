@@ -19,6 +19,7 @@
  * - cancel is terminal: any further edit, resume or delete is a 409.
  * - a rule with ledger occurrences cannot be deleted, only cancelled.
  */
+import { requireActiveCard } from '../../payment-cards/server/service'
 import { getCategory } from '../../categories/server/service'
 import type { RecurringFrequency } from '../contracts'
 import { nextOccurrence, occurrencesBetween } from '../engine/schedule'
@@ -201,6 +202,7 @@ function toDto(
     amountMinor: rule.amountMinor,
     currency: rule.currency,
     categoryId: rule.categoryId,
+    cardId: rule.cardId,
     // RESTRICTed while referenced, so present in practice; the empty string
     // keeps the DTO shape total for the defensive null case.
     categoryName: row.category?.name ?? '',
@@ -281,6 +283,8 @@ function createRuleDiff(row: RecurringRuleRow): FieldDiff {
     amountMinor: row.amountMinor,
     currency: row.currency,
     categoryId: row.categoryId,
+    cardId: row.cardId,
+    paymentMethod: row.paymentMethod,
     frequency: row.frequency,
     startDate: row.startDate,
     endDate: row.endDate,
@@ -293,6 +297,25 @@ function createRuleDiff(row: RecurringRuleRow): FieldDiff {
       { before: null, after },
     ]),
   )
+}
+
+async function validateRuleCard(
+  scope: Scope,
+  kind: RecurringRuleRow['kind'],
+  cardId: string,
+  currency: string,
+  tx: TransactionWrite,
+) {
+  if (kind !== 'expense') {
+    throw new AppError(
+      'VALIDATION',
+      'Only recurring expenses can use a card.',
+      {
+        fieldErrors: { cardId: 'Choose Cash & Bank for income.' },
+      },
+    )
+  }
+  await requireActiveCard(scope, cardId, currency, tx)
 }
 
 /** Creates a rule (AC5.1/AC5.7): no backfill, category re-checked here. */
@@ -311,6 +334,8 @@ export async function createRule(
   const generateFromDate = startDate > today ? startDate : today
 
   return repo.inWriteTransaction(scope, async (tx) => {
+    if (data.cardId)
+      await validateRuleCard(scope, data.kind, data.cardId, data.currency, tx)
     const values: NewRecurringRule = {
       id: crypto.randomUUID(),
       kind: data.kind,
@@ -319,6 +344,8 @@ export async function createRule(
       amountMinor: data.amountMinor,
       currency: data.currency,
       categoryId: data.categoryId,
+      cardId: data.cardId ?? null,
+      paymentMethod: data.cardId ? 'card' : 'cash_bank',
       frequency: data.frequency,
       startDate,
       endDate: data.endDate ?? null,
@@ -406,6 +433,27 @@ export async function updateRule(
     }
     if (data.currency !== undefined && data.currency !== existing.currency) {
       track('currency', data.currency, existing.currency)
+    }
+    const cardId = data.cardId === undefined ? existing.cardId : data.cardId
+    if (
+      cardId &&
+      (cardId !== existing.cardId || changes.currency !== undefined)
+    ) {
+      await validateRuleCard(
+        scope,
+        existing.kind,
+        cardId,
+        data.currency ?? existing.currency,
+        tx,
+      )
+    }
+    if (cardId !== existing.cardId) {
+      track('cardId', cardId, existing.cardId)
+      track(
+        'paymentMethod',
+        cardId ? 'card' : 'cash_bank',
+        existing.paymentMethod,
+      )
     }
     if (
       data.categoryId !== undefined &&
@@ -583,6 +631,14 @@ export async function resumeRule(
         tx,
       )
     }
+    if (existing.cardId)
+      await validateRuleCard(
+        scope,
+        existing.kind,
+        existing.cardId,
+        existing.currency,
+        tx,
+      )
     await repo.updateRuleById(
       scope,
       id,
@@ -767,6 +823,15 @@ export async function restoreRule(
     }
     assertNotCancelled(existing)
 
+    if (existing.status === 'active' && existing.cardId) {
+      await validateRuleCard(
+        scope,
+        existing.kind,
+        existing.cardId,
+        existing.currency,
+        tx,
+      )
+    }
     const generateFromDate =
       existing.status === 'active' && existing.generateFromDate < today
         ? today
@@ -953,12 +1018,25 @@ export async function getRuleDraftFromTransaction(
     throw new AppError('NOT_FOUND', 'Transaction not found.')
   }
   const transaction = row.transaction
+  // A repayment has no category and a refund reverses an earlier purchase:
+  // neither is a schedule, so neither can seed a rule (ADR-0018).
+  if (
+    transaction.kind === 'transfer' ||
+    transaction.isRefund ||
+    !transaction.categoryId
+  ) {
+    throw new AppError(
+      'VALIDATION',
+      'Repayments and refunds cannot be made recurring.',
+    )
+  }
   return {
     transactionId: transaction.id,
     kind: transaction.kind,
     amountMinor: transaction.amountMinor,
     currency: transaction.currency,
     categoryId: transaction.categoryId,
+    cardId: transaction.cardId,
     // Prefill from the note, truncated to the rule title cap BY CODE POINT
     // so a split surrogate pair can never break the form (materialise's
     // generatedNotes does the same).

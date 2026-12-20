@@ -12,6 +12,7 @@ import { integrationStatusOptions } from '../../features/mcp/client/consent-quer
 import { ChatGptPanel } from '../../features/mcp/components/chatgpt-panel'
 import { disconnectMcpClient } from '../../features/mcp/server/functions'
 import { updateProfile } from '../../features/auth/server/functions'
+import { PaymentMethods } from '../../features/payment-cards/components/payment-methods'
 
 /**
  * Settings (AC17.1–AC17.3): thin composition — the session supplies the
@@ -87,6 +88,9 @@ function SettingsRoute() {
         if (error) return 'Could not sign out everywhere. Try again.'
         await navigate({ to: '/login' })
       }}
+      paymentMethodsSlot={
+        <PaymentMethods userId={session.user.id} dateFormat={dateFormat} />
+      }
       integrationsSlot={
         <div>
           {statusQuery.isError && (

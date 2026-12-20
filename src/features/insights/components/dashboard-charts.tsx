@@ -342,12 +342,7 @@ export function CategoryChartCard({
           (slice) => slice.currency === currency,
         )
         const other = byCurrency(categories.other).get(currency) ?? 0
-        // Slices + Other add up to the month's full expense total (100%).
-        const otherShare =
-          Math.round(
-            (100 - slices.reduce((sum, slice) => sum + slice.sharePercent, 0)) *
-              10,
-          ) / 10
+        const total = byCurrency(categories.totals).get(currency) ?? 0
         const rows = [
           ...slices.map((slice) => ({
             // Stable React key even when two categories display alike.
@@ -361,14 +356,14 @@ export function CategoryChartCard({
             share: slice.sharePercent,
             fill: slice.categoryColor,
           })),
-          ...(other > 0
+          ...(other !== 0
             ? [
                 {
                   id: 'other',
                   name: 'Other',
                   full: 'Everything beyond the top 8',
                   amount: other,
-                  share: otherShare,
+                  share: total > 0 ? other / total : 0,
                   fill: theme.secondary,
                 },
               ]
@@ -388,7 +383,7 @@ export function CategoryChartCard({
                 head={['Category', 'Share', 'Amount']}
                 rows={rows.map((row) => [
                   row.full,
-                  `${Math.round(row.share)}%`,
+                  total > 0 ? `${Math.round(row.share * 100)}%` : '—',
                   formatMoney(row.amount, currency),
                 ])}
               />
@@ -556,7 +551,7 @@ export function MonthOverMonthCard({
   )
 }
 
-/** Fixed vs variable split of the month's expenses, as a donut. */
+/** Fixed vs variable spending, including signed refunds. */
 export function FixedVariableCard({
   fixedVsVariable,
 }: {
@@ -573,13 +568,35 @@ export function FixedVariableCard({
       {currencies.map((currency) => {
         const fixed = byCurrency(fixedVsVariable.fixed).get(currency) ?? 0
         const variable = byCurrency(fixedVsVariable.variable).get(currency) ?? 0
-        if (fixed + variable === 0) return null
+        if (fixed === 0 && variable === 0) return null
         const rows = [
           { name: 'Fixed', amount: fixed, fill: theme.accent },
           { name: 'Variable', amount: variable, fill: theme.secondary },
         ]
         const suffix = currencies.length > 1 ? ` (${currency})` : ''
         const title = `Fixed vs variable spending${suffix}`
+        if (fixed < 0 || variable < 0) {
+          // Pie slices cannot represent a refund that makes a bucket negative.
+          return (
+            <section
+              key={currency}
+              aria-label={title}
+              className="surface p-4 sm:p-5"
+            >
+              <h3 className="text-sm font-semibold">{title}</h3>
+              <dl className="mt-3 space-y-2 text-sm">
+                {rows.map(({ name, amount }) => (
+                  <div key={name} className="flex justify-between gap-3">
+                    <dt>{name}</dt>
+                    <dd className="tabular-nums">
+                      {formatMoney(amount, currency)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )
+        }
         return (
           <ChartCard
             key={currency}

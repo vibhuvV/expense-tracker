@@ -22,6 +22,15 @@ document.head.insertAdjacentHTML(
 )
 
 // The detail dialog fetches revisions; keep the server graph out.
+vi.mock('../../src/features/payment-cards/server/functions', () => ({
+  listPaymentCards: vi.fn().mockResolvedValue({
+    asOf: '2026-06-15',
+    items: [],
+    nextCursor: null,
+    entryEnabled: false,
+  }),
+}))
+
 vi.mock('../../src/features/transactions/server/functions', () => ({
   listRevisions: vi.fn().mockResolvedValue([]),
   createTransaction: vi.fn(),
@@ -66,6 +75,10 @@ const saved: TransactionDto = {
   amountMinor: 125050,
   currency: 'INR',
   date: '2026-06-15',
+  paymentMethod: null,
+  cardId: null,
+  cardName: null,
+  isRefund: false,
   categoryId: category.id,
   category: snapshot,
   tags: [],

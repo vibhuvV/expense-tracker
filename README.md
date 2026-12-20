@@ -89,6 +89,11 @@ required) · `TEST_DATABASE_URL` (server tests; commented default) · `APP_ORIGI
 (`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SIGNUPS_ENABLED`) · `EMAIL_PROVIDER` (`console`,
 `file`, or `resend`) · optional Google OAuth keys · `CRON_SECRET` (recurring-materialiser route, Phase 4) ·
 `MCP_WRITES_ENABLED` (ChatGPT/MCP write gate, default `false`).
+
+Set `CARD_ENTRY_ENABLED=true` for local card setup, purchases, repayments and refunds
+after running `pnpm db:migrate`. Historical conversion uses a separate switch and a reviewed
+manifest. See the [credit card plan](docs/CREDIT_CARD_IMPLEMENTATION_PLAN.md) and
+[repair guide](docs/CARD_PAYMENT_REPAIR.md).
 `console` prints verification and reset links in development. For local production previews that
 exercise auth, set `EMAIL_PROVIDER=file` and `MAIL_OUTBOX_FILE` to a private, gitignored path.
 

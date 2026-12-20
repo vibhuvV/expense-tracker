@@ -72,7 +72,7 @@ function perCurrency(totals: CurrencyTotal[]): string {
  */
 function entryRank(entry: {
   source: 'transaction' | 'projected'
-  kind: 'income' | 'expense'
+  kind: 'income' | 'expense' | 'transfer'
 }): number {
   if (entry.source === 'transaction') return entry.kind === 'income' ? 0 : 1
   return entry.kind === 'income' ? 2 : 3
@@ -163,6 +163,7 @@ function DayDetailDialog({
     { incomeMinor: number; expenseMinor: number }
   >()
   for (const entry of entries) {
+    if (entry.kind === 'transfer') continue
     const bucket = totals.get(entry.currency) ?? {
       incomeMinor: 0,
       expenseMinor: 0,
@@ -691,6 +692,7 @@ export function CalendarPage({
 
       <RuleDialog
         ref={dialog}
+        userId={userId}
         today={today}
         onOpenChange={setDialogOpen}
         categories={categories}

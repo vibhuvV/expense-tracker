@@ -9,9 +9,12 @@ import {
 import { useForm } from '@tanstack/react-form'
 import { z } from 'zod'
 
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { paymentCardsQueryOptions } from '../../payment-cards/client/queries'
 import type { CategoryDto } from '../../categories/schema'
 import { DatePicker } from '../../../components/date-picker'
 import { Modal } from '../../../components/modal'
+import { rawTextInput } from '../../../components/raw-text'
 import {
   buildCreatePayload,
   buildUpdatePayload,
@@ -37,6 +40,7 @@ const VISIBLE_FIELDS = [
   'title',
   'amount',
   'categoryId',
+  'cardId',
   'frequency',
   'startDate',
   'endDate',
@@ -76,8 +80,9 @@ const titleSchema = z
 const draftSchema = z
   .strictObject({
     title: titleSchema,
-    amount: createTransactionInput.shape.amount.in,
+    amount: rawTextInput(createTransactionInput.shape.amount),
     categoryId: createRuleInput.shape.categoryId,
+    cardId: z.union([z.literal(''), z.uuid()]),
     frequency: createRuleInput.shape.frequency,
     startDate: createRuleInput.shape.startDate.unwrap(),
     endDate: endDateSchema,
@@ -96,6 +101,7 @@ const draftSchema = z
   })
 
 interface RuleDialogProps {
+  userId?: string
   /** The server-provided "today" — the start-date default (AC5.1). */
   today: string
   /**
@@ -151,6 +157,80 @@ function ErrorText({ id, message }: { id: string; message?: string }) {
   )
 }
 
+function RuleCardPicker({
+  userId,
+  id,
+  currency,
+  value,
+  error,
+  onChange,
+}: {
+  userId: string
+  id: string
+  currency: string
+  value: string
+  error?: string
+  onChange: (value: string) => void
+}) {
+  const cardQuery = useInfiniteQuery(paymentCardsQueryOptions(userId))
+  if (cardQuery.data?.pages[0]?.entryEnabled === false) return null
+  const cards = (
+    cardQuery.data?.pages.flatMap((entry) => entry.items) ?? []
+  ).filter((card) => card.currency === currency)
+  return (
+    <div className="space-y-1">
+      <label htmlFor={`${id}-card`} className="block text-sm font-medium">
+        Payment method
+      </label>
+      <select
+        id={`${id}-card`}
+        className="select w-full"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-describedby={error ? `${id}-card-error` : undefined}
+        aria-invalid={!!error}
+      >
+        <option value="">Cash &amp; Bank</option>
+        {value && !cards.some((card) => card.id === value) && (
+          <option value={value} disabled>
+            Current card
+          </option>
+        )}
+        {cards.map((card) => (
+          <option key={card.id} value={card.id}>
+            {card.name}
+          </option>
+        ))}
+      </select>
+      {cardQuery.isPending && (
+        <p role="status" className="text-sm">
+          Loading cards…
+        </p>
+      )}
+      {cardQuery.isError && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => void cardQuery.refetch()}
+        >
+          Retry loading cards
+        </button>
+      )}
+      {cardQuery.hasNextPage && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={cardQuery.isFetching}
+          onClick={() => void cardQuery.fetchNextPage()}
+        >
+          Load more cards
+        </button>
+      )}
+      <ErrorText id={`${id}-card-error`} message={error} />
+    </div>
+  )
+}
+
 type Mode = 'closed' | 'create' | 'edit'
 
 /**
@@ -166,6 +246,7 @@ export const RuleDialog = forwardRef<RuleDialogHandle, RuleDialogProps>(
   function RuleDialogBase(
     {
       today,
+      userId,
       categories,
       categoriesPending = false,
       categoriesError,
@@ -398,6 +479,7 @@ export const RuleDialog = forwardRef<RuleDialogHandle, RuleDialogProps>(
                             // must not keep a foreign selection.
                             clearField('categoryId')
                             form.setFieldValue('categoryId', '')
+                            form.setFieldValue('cardId', '')
                             setKind(option)
                           }}
                         />
@@ -447,7 +529,7 @@ export const RuleDialog = forwardRef<RuleDialogHandle, RuleDialogProps>(
                 <form.Field
                   name="amount"
                   validators={{
-                    onBlur: createTransactionInput.shape.amount.in,
+                    onBlur: rawTextInput(createTransactionInput.shape.amount),
                   }}
                 >
                   {(field) => {
@@ -575,6 +657,24 @@ export const RuleDialog = forwardRef<RuleDialogHandle, RuleDialogProps>(
                     )
                   }}
                 </form.Field>
+
+                {mode !== 'closed' && kind === 'expense' && userId && (
+                  <form.Field name="cardId">
+                    {(field) => (
+                      <RuleCardPicker
+                        userId={userId}
+                        id={id}
+                        currency={editTarget?.currency ?? 'INR'}
+                        value={field.state.value}
+                        error={fields.cardId}
+                        onChange={(value) => {
+                          clearField('cardId')
+                          field.handleChange(value)
+                        }}
+                      />
+                    )}
+                  </form.Field>
+                )}
 
                 <form.Field
                   name="frequency"

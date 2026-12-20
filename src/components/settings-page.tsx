@@ -1,4 +1,5 @@
 import {
+  CreditCard,
   IndianRupee,
   LockKeyhole,
   Monitor,
@@ -44,6 +45,7 @@ const THEME_OPTIONS: ReadonlyArray<{
 
 const SECTIONS = [
   { label: 'General', icon: SlidersHorizontal },
+  { label: 'Payment methods', icon: CreditCard },
   { label: 'Security', icon: ShieldCheck },
   { label: 'Integrations', icon: Plug },
 ] as const
@@ -62,7 +64,7 @@ function SettingsTabs({ panels }: { panels: Record<Section, ReactNode> }) {
       <div
         role="tablist"
         aria-label="Settings"
-        className="tabs tabs-box mb-5 w-full flex-nowrap sm:w-fit"
+        className={`tabs tabs-box mb-5 w-full flex-nowrap sm:w-fit ${sections.length === 4 ? 'max-sm:grid max-sm:grid-cols-2' : ''}`}
       >
         {sections.map(({ label, icon: Icon }, index) => (
           <button
@@ -246,6 +248,7 @@ interface SettingsPageProps {
   onSignOutEverywhere?: () => Promise<void | string>
   /** Extra settings entries (e.g. the Categories management link). */
   categoriesSlot?: ReactNode
+  paymentMethodsSlot?: ReactNode
   /** Content of the optional Integrations tab. */
   integrationsSlot?: ReactNode
 }
@@ -264,6 +267,7 @@ export function SettingsPage({
   onChangePassword,
   onSignOutEverywhere,
   categoriesSlot,
+  paymentMethodsSlot,
   integrationsSlot,
 }: SettingsPageProps) {
   const id = useId()
@@ -850,6 +854,7 @@ export function SettingsPage({
       <SettingsTabs
         panels={{
           General: general,
+          'Payment methods': paymentMethodsSlot,
           Security: security,
           Integrations: integrationsSlot,
         }}

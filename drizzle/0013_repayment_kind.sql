@@ -1,0 +1,1 @@
+ALTER TYPE "transaction_kind" ADD VALUE 'transfer';

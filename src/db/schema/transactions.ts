@@ -24,6 +24,7 @@
  */
 import { sql } from 'drizzle-orm'
 import {
+  boolean,
   bigint,
   char,
   check,
@@ -40,6 +41,7 @@ import {
   type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core'
 
+import { paymentCards } from './payment-cards'
 import { users } from './auth'
 import { categories } from './categories'
 // Circular with recurring.ts is safe: drizzle stores each table's
@@ -49,6 +51,7 @@ import { recurringOccurrences, recurringRules } from './recurring'
 export const transactionKindEnum = pgEnum('transaction_kind', [
   'expense',
   'income',
+  'transfer',
 ])
 
 export const transactions = pgTable(
@@ -65,7 +68,10 @@ export const transactions = pgTable(
     /** ISO `YYYY-MM-DD` string (ADR-0006). */
     date: date('date', { mode: 'string' }).notNull(),
     /** Composite FK below keeps (category_id, user_id) pairs valid. */
-    categoryId: text('category_id').notNull(),
+    paymentMethod: text('payment_method').$type<'cash_bank' | 'card'>(),
+    cardId: text('card_id'),
+    categoryId: text('category_id'),
+    isRefund: boolean('is_refund').notNull().default(false),
     notes: text('notes'),
     /** Phase 4 FK (recurring_rule_id, user_id) → recurring_rules below. Null = manual entry. */
     recurringRuleId: text('recurring_rule_id'),
@@ -88,6 +94,27 @@ export const transactions = pgTable(
     // Unique CONSTRAINT (not a bare index): transaction_tags references
     // (id, user_id) with a composite foreign key, and PostgreSQL can only
     // target a unique constraint. Same for tags.id below.
+    foreignKey({
+      name: 'transactions_card_owner_fk',
+      columns: [t.cardId, t.userId],
+      foreignColumns: [paymentCards.id, paymentCards.userId],
+    }).onDelete('restrict'),
+    index('transactions_user_card_idx').on(t.userId, t.cardId, t.date),
+    check(
+      'transactions_payment_check',
+      sql`(
+      ((
+      (${t.kind} = 'income' and coalesce(${t.paymentMethod}, 'cash_bank') = 'cash_bank' and ${t.cardId} is null)
+      or (${t.kind} = 'expense' and (
+        (coalesce(${t.paymentMethod}, 'cash_bank') = 'cash_bank' and ${t.cardId} is null)
+        or (${t.paymentMethod} is not distinct from 'card' and ${t.cardId} is not null)
+      ))
+    ) and ${t.categoryId} is not null and (not ${t.isRefund} or ${t.cardId} is not null))
+      or (${t.kind} = 'transfer' and ${t.categoryId} is null and ${t.cardId} is not null
+        and ${t.paymentMethod} is not distinct from 'cash_bank' and not ${t.isRefund}
+        and ${t.recurringRuleId} is null and ${t.recurringOccurrenceId} is null)
+    )`,
+    ),
     unique('transactions_id_user_id_unique').on(t.id, t.userId),
     index('transactions_user_date_idx').on(t.userId, t.date),
     index('transactions_user_category_idx').on(t.userId, t.categoryId),

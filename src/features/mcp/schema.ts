@@ -15,6 +15,7 @@
  */
 import { z } from 'zod'
 
+import { listQuery, transactionKindSchema } from '../transactions/schema'
 import { isIsoDate } from '../../lib/dates'
 
 export const mcpKindSchema = z.enum(['expense', 'income'])
@@ -145,7 +146,8 @@ const amountBound = mcpAmountInput
  * paging semantics can never drift from the Transactions page).
  */
 export const getTransactionsInput = z.strictObject({
-  kind: mcpKindSchema.optional(),
+  kind: transactionKindSchema.optional(),
+  paymentMethod: listQuery.shape.paymentMethod,
   from: z
     .string()
     .refine(isIsoDate, 'Use a real date in YYYY-MM-DD format.')
@@ -169,7 +171,9 @@ export const mcpTransactionEntryDto = z.object({
   id: z.string(),
   date: z.string().refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
   dateDisplay: z.string(),
-  kind: mcpKindSchema,
+  kind: transactionKindSchema,
+  paymentMethod: z.enum(['cash_bank', 'card']).nullable(),
+  isRefund: z.boolean().optional(),
   amountMinor: z
     .number()
     .int()
@@ -226,6 +230,11 @@ export const dashboardSummaryDto = z.object({
   income: z.array(mcpMoneyRowDto),
   expenses: z.array(mcpMoneyRowDto),
   net: z.array(mcpMoneyRowDto),
+  cashFlow: z.array(
+    mcpMoneyRowDto.extend({
+      unknownExpenseCount: z.number().int().nonnegative(),
+    }),
+  ),
   budgets: z.array(
     z.object({
       category: z.string(),

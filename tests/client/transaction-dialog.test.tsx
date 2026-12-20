@@ -114,6 +114,10 @@ const savedTransaction: TransactionDto = {
   amountMinor: 125050,
   currency: 'INR',
   date: '2026-12-11',
+  paymentMethod: null,
+  cardId: null,
+  cardName: null,
+  isRefund: false,
   categoryId: GROCERIES,
   category: snapshot(GROCERIES),
   tags: ['groceries'],
@@ -125,6 +129,7 @@ const savedTransaction: TransactionDto = {
 }
 
 interface HarnessProps {
+  cards?: { id: string; name: string }[]
   today: string
   recentTransactions?: TransactionDto[]
   tagSuggestions?: string[]
@@ -154,6 +159,7 @@ function Harness(props: HarnessProps & { editWith?: TransactionDto }) {
       <TransactionDialog
         ref={dialog}
         today={props.today}
+        cards={props.cards}
         onOpenChange={setOpen}
         categories={{
           expense: expenseCategories,
@@ -442,4 +448,32 @@ test('switching to income on an empty draft allows repeating income', async () =
   await expect
     .element(dialog.getByRole('combobox', { name: 'Category' }))
     .toHaveValue(SALARY)
+})
+
+test('submits a repayment with a card destination and no expense category', async () => {
+  const card = {
+    id: '13290b8a-0ede-4256-96d4-aa87f58663b6',
+    name: 'Everyday card',
+  }
+  const { onCreate } = renderDialog({ today: '2026-12-11', cards: [card] })
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add transaction' })
+  await dialog.getByRole('radio', { name: 'Pay card' }).click()
+  await dialog.getByRole('textbox', { name: 'Amount' }).fill('300')
+  await dialog
+    .getByRole('combobox', { name: 'Card to pay' })
+    .selectOptions(card.id)
+  await expect
+    .element(dialog.getByRole('combobox', { name: 'Category' }))
+    .not.toBeInTheDocument()
+  await dialog.getByRole('button', { name: 'Add transaction' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(onCreate).toHaveBeenCalledWith({
+    kind: 'transfer',
+    amount: '300',
+    date: '2026-12-11',
+    paymentMethod: 'cash_bank',
+    cardId: card.id,
+    tags: [],
+  })
 })

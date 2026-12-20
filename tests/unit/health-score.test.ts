@@ -138,6 +138,27 @@ describe('contract', () => {
  * Savings rate (40) — window-aggregate rate, integer-exact legs
  * --------------------------------------------------------------------- */
 describe('savings rate', () => {
+  test('counts months with net refunds or fully refunded spending as activity', () => {
+    const months = withMonths(4, 100_000, 90_000)
+    const score = computeHealthScore(
+      makeInput({
+        months: [
+          ...months.slice(0, 4),
+          { month: '2026-05', incomeMinor: 0, expenseMinor: -40_000 },
+          {
+            month: '2026-06',
+            incomeMinor: 0,
+            expenseMinor: 0,
+            hasExpenses: true,
+          },
+        ],
+      }),
+    )
+    expect(componentById(score, 'savings-rate')).toMatchObject({
+      neutral: false,
+      points: 40,
+    })
+  })
   // Income ₹6,000 total (100000×6), expenses tuned per leg.
   const INCOME = 100_000
 

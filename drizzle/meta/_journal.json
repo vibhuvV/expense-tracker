@@ -92,6 +92,20 @@
       "when": 1797765346770,
       "tag": "0012_payment_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797766397186,
+      "tag": "0013_repayment_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797766413321,
+      "tag": "0014_transaction_payments",
+      "breakpoints": true
     }
   ]
 }

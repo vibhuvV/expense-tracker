@@ -278,7 +278,8 @@ interface WindowFacts {
 
 function windowFacts(input: HealthScoreInput): WindowFacts {
   const activeMonths = input.months.filter(
-    (month) => month.incomeMinor > 0 || month.expenseMinor > 0,
+    (month) =>
+      month.incomeMinor > 0 || month.expenseMinor !== 0 || month.hasExpenses,
   ).length
   return {
     activeMonths,
@@ -335,7 +336,7 @@ function savingsRateComponent(input: HealthScoreInput): ComponentDraft {
   const fullShare = component.fullBps / HEALTH_SCORE.bpsPerUnit // 20%
   const facts = windowFacts(input)
   const gate = incomeGate(facts)
-  const savings = facts.incomeTotal - facts.expenseTotal
+  const savings = sumMinor(facts.incomeTotal, -facts.expenseTotal)
   const rate = facts.incomeTotal > 0 ? savings / facts.incomeTotal : null
   const inputs: HealthInputRow[] = [
     ...(gate?.inputs ?? []),

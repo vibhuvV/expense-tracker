@@ -46,6 +46,7 @@ import {
   type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core'
 
+import { paymentCards } from './payment-cards'
 import { users } from './auth'
 import { categories } from './categories'
 import { transactions } from './transactions'
@@ -85,6 +86,8 @@ export const recurringRules = pgTable(
     amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
     currency: char('currency', { length: 3 }).notNull(),
     /** Composite FK below keeps (category_id, user_id) pairs valid. */
+    paymentMethod: text('payment_method').$type<'cash_bank' | 'card'>(),
+    cardId: text('card_id'),
     categoryId: text('category_id').notNull(),
     frequency: recurringFrequencyEnum('frequency').notNull(),
     /** The schedule anchor: the first due date and the month-day source. */
@@ -112,6 +115,22 @@ export const recurringRules = pgTable(
   // type from its body and walks into the sibling table mid-inference
   // (TS7022). The annotation keeps the checking order acyclic.
   (t): PgTableExtraConfigValue[] => [
+    foreignKey({
+      name: 'recurring_rules_card_owner_fk',
+      columns: [t.cardId, t.userId],
+      foreignColumns: [paymentCards.id, paymentCards.userId],
+    }).onDelete('restrict'),
+    index('recurring_rules_user_card_idx').on(t.userId, t.cardId),
+    check(
+      'recurring_rules_payment_check',
+      sql`(
+      (${t.kind} = 'income' and coalesce(${t.paymentMethod}, 'cash_bank') = 'cash_bank' and ${t.cardId} is null)
+      or (${t.kind} = 'expense' and (
+        (coalesce(${t.paymentMethod}, 'cash_bank') = 'cash_bank' and ${t.cardId} is null)
+        or (${t.paymentMethod} is not distinct from 'card' and ${t.cardId} is not null)
+      ))
+    )`,
+    ),
     unique('recurring_rules_id_user_id_unique').on(t.id, t.userId),
     // The materialiser's per-user rule load and the cron's DISTINCT user_id
     // list hit active rules only — a partial index keeps trashed and paused

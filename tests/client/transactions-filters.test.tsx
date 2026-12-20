@@ -83,6 +83,15 @@ const CATEGORIES = fixtures.categories
 const USER = 'user-1'
 const TODAY = '2026-03-15'
 
+vi.mock('../../src/features/payment-cards/server/functions', () => ({
+  listPaymentCards: vi.fn().mockResolvedValue({
+    asOf: '2026-06-15',
+    items: [],
+    nextCursor: null,
+    entryEnabled: false,
+  }),
+}))
+
 vi.mock('../../src/features/transactions/server/functions', () => ({
   getAppToday: vi.fn(() => Promise.resolve(TODAY)),
   getRecentSpending: vi.fn(async () => ({

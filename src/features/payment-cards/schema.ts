@@ -63,3 +63,41 @@ export const updatePaymentCardInput = cardDetails
     'Nothing to change.',
   )
 export type UpdatePaymentCardInput = z.infer<typeof updatePaymentCardInput>
+
+export const setPaymentCardArchivedInput = z.strictObject({
+  id: z.uuid(),
+  expectedRevision: z.int32().positive(),
+  archived: z.boolean(),
+})
+
+const asOf = cardDetails.shape.openingDate.optional()
+export const listPaymentCardsInput = z.strictObject({
+  asOf,
+  includeArchived: z.boolean().default(false),
+  cursor: z.uuid().optional(),
+})
+
+export const getPaymentCardInput = z.strictObject({ id: z.uuid(), asOf })
+
+export const paymentCardDto = cardDetails
+  .omit({ openingAmount: true, creditLimit: true })
+  .required()
+  .extend({
+    id: z.uuid(),
+    currency: z.literal('INR'),
+    openingAmountMinor: z.int(),
+    creditLimitMinor: z.int().positive().nullable(),
+    revision: z.int32().positive(),
+    archivedAt: z.iso.datetime().nullable(),
+    // Null before the opening day. A negative balance is available credit.
+    outstandingMinor: z.int().nullable(),
+  })
+
+export type PaymentCardDto = z.infer<typeof paymentCardDto>
+
+export const paymentCardPage = z.strictObject({
+  asOf: cardDetails.shape.openingDate,
+  items: z.array(paymentCardDto),
+  nextCursor: z.uuid().nullable(),
+})
+export type PaymentCardPage = z.infer<typeof paymentCardPage>

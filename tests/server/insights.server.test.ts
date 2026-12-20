@@ -21,10 +21,15 @@ vi.mock('../../src/db/client', async () => {
 import type { Scope } from '../../src/db/owned'
 import { db } from '../../src/db/client'
 import {
+  paymentCards,
   recurringRules,
   transactions as transactionsTable,
   users,
 } from '../../src/db/schema'
+import {
+  budgetProgressForMonth,
+  setBudget,
+} from '../../src/features/budgets/server/service'
 import {
   createCategory,
   seedUserDefaults,
@@ -175,6 +180,115 @@ async function seedJulyFixture(): Promise<void> {
 }
 
 describe('dashboardMonth: KPIs and splits (AC7.2, AC7.3, AC7.4)', () => {
+  test('card refunds reduce spending and budgets while repayments affect only cash flow', async () => {
+    const cardId = crypto.randomUUID()
+    await db.insert(paymentCards).values({
+      id: cardId,
+      userId: userA,
+      name: 'Personal',
+      currency: 'INR',
+      openingDate: '2026-07-01',
+      openingAmountMinor: 1200000,
+    })
+    await setBudget(scopeA, { categoryId: food, amount: '500' }, NOW)
+    const common = { userId: userA, currency: 'INR', date: '2026-07-02' }
+    const purchase = {
+      ...common,
+      kind: 'expense' as const,
+      paymentMethod: 'card' as const,
+      cardId,
+      categoryId: food,
+    }
+    const payment = {
+      ...common,
+      kind: 'transfer' as const,
+      paymentMethod: 'cash_bank' as const,
+      cardId,
+      categoryId: null,
+    }
+    await db.insert(transactionsTable).values([
+      { ...purchase, id: crypto.randomUUID(), amountMinor: 300000 },
+      {
+        ...purchase,
+        id: crypto.randomUUID(),
+        amountMinor: 400000,
+        isRefund: true,
+      },
+      { ...payment, id: crypto.randomUUID(), amountMinor: 1000000 },
+      {
+        ...payment,
+        id: crypto.randomUUID(),
+        amountMinor: 200000,
+        date: '2026-08-01',
+      },
+      {
+        ...payment,
+        id: crypto.randomUUID(),
+        amountMinor: 400000,
+        deletedAt: NOW,
+      },
+      {
+        ...common,
+        id: crypto.randomUUID(),
+        kind: 'income',
+        amountMinor: 900000,
+        categoryId: salary,
+      },
+      {
+        ...common,
+        id: crypto.randomUUID(),
+        kind: 'expense',
+        amountMinor: 10000,
+        categoryId: rent,
+        paymentMethod: 'cash_bank',
+      },
+      {
+        ...common,
+        id: crypto.randomUUID(),
+        kind: 'expense',
+        amountMinor: 20000,
+        categoryId: rent,
+        paymentMethod: null,
+      },
+    ])
+    const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+    expect(view.kpis.expenses).toEqual([
+      { currency: 'INR', amountMinor: -70000 },
+    ])
+    expect(view.kpis.savings).toEqual([
+      { currency: 'INR', amountMinor: 970000 },
+    ])
+    expect(view.fixedVsVariable.variable).toEqual([
+      { currency: 'INR', amountMinor: -100000 },
+    ])
+    expect(view.categories.slices).toContainEqual(
+      expect.objectContaining({ categoryId: food, amountMinor: -100000 }),
+    )
+    expect(view.cashFlow).toEqual([
+      { currency: 'INR', amountMinor: -110000, unknownExpenseCount: 1 },
+    ])
+    expect(
+      (await dashboardMonth(scopeB, { month: MONTH, today: TODAY })).cashFlow,
+    ).toEqual([])
+    const august = await dashboardMonth(scopeA, {
+      month: '2026-08',
+      today: TODAY,
+    })
+    expect(august.kpis.expenses).toEqual([])
+    expect(august.kpis.income).toEqual([])
+    expect(august.cashFlow).toEqual([
+      { currency: 'INR', amountMinor: -200000, unknownExpenseCount: 0 },
+    ])
+    expect(await budgetProgressForMonth(scopeA, MONTH)).toMatchObject([
+      {
+        categoryId: food,
+        spentMinor: -100000,
+        remainingMinor: 150000,
+        status: 'ok',
+      },
+    ])
+  })
+
   test('KPIs equal the hand-computed sums of the month, per currency', async () => {
     await seedJulyFixture()
     // A USD income row proves currencies never mix (direct insert: the

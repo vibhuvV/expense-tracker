@@ -28,6 +28,15 @@ import { listNetWorthTrash } from '../../src/features/net-worth/server/functions
 // fixtures seeded into the cache and the mocked RPC functions answer the
 // mutations — the real chains never load (the same isolation every page
 // test here uses).
+vi.mock('../../src/features/payment-cards/server/functions', () => ({
+  listPaymentCards: vi.fn().mockResolvedValue({
+    asOf: '2026-06-15',
+    items: [],
+    nextCursor: null,
+    entryEnabled: false,
+  }),
+}))
+
 vi.mock('../../src/features/transactions/server/functions', () => ({
   listTransactions: vi.fn(),
   listTrash: vi.fn(),
@@ -92,6 +101,10 @@ const tx: TransactionDto = {
   amountMinor: 32_050, // ₹320.50
   currency: 'INR',
   date: '2026-12-01',
+  paymentMethod: null,
+  cardId: null,
+  cardName: null,
+  isRefund: false,
   categoryId: 'cat-1',
   category: {
     id: 'cat-1',

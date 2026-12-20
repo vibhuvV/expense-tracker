@@ -83,6 +83,7 @@ export const createRuleInput = z
     amountMinor,
     currency: currencyCode.default('INR'),
     categoryId: z.uuid(),
+    cardId: z.uuid().optional(),
     frequency: recurringFrequencySchema,
     startDate: dateInput.optional(),
     endDate: dateInput.optional(),
@@ -119,6 +120,7 @@ export const updateRuleInput = z
     amountMinor: amountMinor.optional(),
     currency: currencyCode.optional(),
     categoryId: z.uuid().optional(),
+    cardId: z.uuid().nullable().optional(),
     frequency: recurringFrequencySchema.optional(),
     startDate: dateInput.optional(),
     endDate: dateInput.nullable().optional(),
@@ -130,6 +132,7 @@ export const updateRuleInput = z
       data.amountMinor !== undefined ||
       data.currency !== undefined ||
       data.categoryId !== undefined ||
+      data.cardId !== undefined ||
       data.frequency !== undefined ||
       data.startDate !== undefined ||
       data.endDate !== undefined
@@ -199,6 +202,7 @@ export const recurringRuleDto = z.object({
   currency: z.string().length(3),
   categoryId: z.string(),
   categoryName: z.string(),
+  cardId: z.string().nullable().optional(),
   frequency: recurringFrequencySchema,
   startDate: isoDate,
   /** INCLUSIVE last due date, or null for "no end" (AC5.5). */
@@ -232,6 +236,7 @@ export type RecurringRulePage = z.infer<typeof recurringRulePageDto>
  */
 export const ruleDraftDto = z.object({
   transactionId: z.string(),
+  cardId: z.string().nullable().optional(),
   kind: recurringKindSchema,
   amountMinor: safeAmount,
   currency: z.string().length(3),
@@ -355,14 +360,14 @@ export type CalendarEntrySource = z.infer<typeof calendarEntrySourceSchema>
 /** One entry in the day detail: a posted transaction or a projection. */
 export const calendarEntryDto = z.object({
   source: calendarEntrySourceSchema,
-  kind: recurringKindSchema,
-  amountMinor: safeAmount,
+  kind: z.enum(['expense', 'income', 'transfer']),
+  amountMinor: z.int(),
   currency: z.string().length(3),
   /** What the row is called: for a transaction, its notes falling back to
    * the category name (mirrors the transactions list); for a projection,
    * the RULE's title — the upcoming bill's name. */
   title: z.string(),
-  categoryId: z.string(),
+  categoryId: z.string().nullable(),
   categoryName: z.string(),
   categoryColor: z.string(),
   categoryIcon: z.string(),

@@ -87,6 +87,7 @@ const INR = (amountMinor: number) => [{ currency: 'INR', amountMinor }]
 
 const dashboardFixture: DashboardMonth = {
   month: MONTH,
+  cashFlow: [],
   investments: [{ currency: 'INR', amountMinor: 12_300 }],
   kpis: {
     income: INR(25_000_000),
@@ -465,4 +466,45 @@ test('Phase 6: with no budgets or goals the widgets stay hidden', async () => {
   await expect
     .element(page.getByRole('region', { name: 'Savings goals' }))
     .not.toBeInTheDocument()
+})
+
+test('shows cash flow and opens review even when no income or spending is recorded', async () => {
+  const { onOpenTransactions } = renderDashboard({
+    dashboard: {
+      ...emptyDashboardFixture,
+      cashFlow: [
+        { currency: 'INR', amountMinor: -100_000, unknownExpenseCount: 1 },
+      ],
+    },
+  })
+  const cashFlow = page.getByRole('region', { name: 'Cash & Bank flow' })
+  await expect.element(cashFlow.getByText('Incomplete')).toBeVisible()
+  await cashFlow
+    .getByRole('button', { name: 'Review unassigned expenses' })
+    .click()
+  expect(onOpenTransactions).toHaveBeenCalledWith(MONTH, 'unknown')
+})
+
+test('keeps signed refunds visible when fixed and variable cancel out', async () => {
+  renderDashboard({
+    dashboard: {
+      ...dashboardFixture,
+      fixedVsVariable: { fixed: INR(50_000), variable: INR(-50_000) },
+      categories: {
+        ...dashboardFixture.categories,
+        other: INR(-50_000),
+      },
+    },
+  })
+  const split = page.getByRole('region', { name: 'Fixed vs variable spending' })
+  await expect
+    .element(split.getByText('₹500.00', { exact: true }))
+    .toBeVisible()
+  await expect
+    .element(split.getByText('-₹500.00', { exact: true }))
+    .toBeVisible()
+  const categories = page.getByRole('table', { name: /Spending by category/ })
+  await expect
+    .element(categories.getByText('-₹500.00', { exact: true }))
+    .toBeInTheDocument()
 })

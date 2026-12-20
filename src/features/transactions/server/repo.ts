@@ -3,7 +3,7 @@
  * tags, transaction_tags and entity_revisions tables (Architecture §3).
  * Every statement goes through `ownedFilter` / `ownedValues`
  * (src/db/owned.ts); there is no unscoped query here. Business rules live in
- * service.ts.
+ * service.ts. It imports only src/db and drizzle-orm, like every repository.
  */
 import {
   and,
@@ -13,6 +13,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   notInArray,
   or,
   sql,
@@ -27,9 +28,11 @@ import type { PgTransaction } from 'drizzle-orm/pg-core'
 
 import { db } from '../../../db/client'
 import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
+import { spendingMinor } from '../../../db/reporting'
 import {
   categories,
   entityRevisions,
+  paymentCards,
   recurringRules,
   tags,
   transactionTags,
@@ -51,22 +54,45 @@ export type TransactionWrite = PgTransaction<
 >
 type DbExecutor = NodePgDatabase<typeof schema> | TransactionWrite
 
-/** A transaction row joined with its category's display snapshot. */
+/** A transaction row joined with its category snapshot and card name. */
 export interface TransactionWithCategory {
+  /**
+   * The card's current name. Null for Cash & Bank rows; transfers and card
+   * purchases always have one (their card is RESTRICTed from deletion).
+   */
+  cardName: string | null
   transaction: TransactionRow
   /** Non-null in practice: category deletes are RESTRICTed while referenced. */
   category: { id: string; name: string; color: string; icon: string } | null
 }
 
-/** Shared projection: the transaction row plus its category snapshot. */
+/** The category's display snapshot carried on every read. */
+const categorySnapshot = {
+  id: categories.id,
+  name: categories.name,
+  color: categories.color,
+  icon: categories.icon,
+}
+
+/**
+ * Composite ownership joins (parent_id, user_id) — ADR-0004. A row can only
+ * name a category or a card that belongs to the same user, so neither join
+ * can ever reach another user's row.
+ */
+const joinCategory = and(
+  eq(categories.id, transactions.categoryId),
+  eq(categories.userId, transactions.userId),
+)
+const joinCard = and(
+  eq(paymentCards.id, transactions.cardId),
+  eq(paymentCards.userId, transactions.userId),
+)
+
+/** Shared projection: the transaction row, its category snapshot and card name. */
 const withCategory = {
+  cardName: paymentCards.name,
   transaction: transactions,
-  category: {
-    id: categories.id,
-    name: categories.name,
-    color: categories.color,
-    icon: categories.icon,
-  },
+  category: categorySnapshot,
 }
 
 /** One decode of the opaque page cursor (see service.ts for encoding). */
@@ -81,6 +107,16 @@ export interface ListFilters {
   /** Inclusive day bounds (Phase 8 from/to); either side may be absent. */
   dateFrom?: string
   dateTo?: string
+  /**
+   * The three method buckets partition every row (ADR-0018): `card` is an
+   * explicit method, `unknown` is an expense that was never assigned one,
+   * and `cash_bank` is everything else — including legacy income rows
+   * without a stored method, which income's database check reads as
+   * Cash & Bank.
+   */
+  paymentMethod?: 'cash_bank' | 'card' | 'unknown'
+  /** Only rows paid with, or repaying, this card. */
+  cardId?: string
   kind?: TransactionRow['kind']
   /**
    * Union IN-list of category ids (Phase 8 multi-select); the singular
@@ -89,6 +125,7 @@ export interface ListFilters {
   categoryIds?: string[]
   tags?: string[]
   q?: string
+  searchCardNames?: boolean
   /** true = generated only, false = manual only, undefined = both. */
   recurring?: boolean
   /** Trash mode: only deleted rows, newest deletion first. */
@@ -113,11 +150,11 @@ function cursorCondition(onlyDeleted: boolean, cursor: PageCursor): SQL {
 }
 
 /**
- * The live-row filter legs shared by the paginated list and the CSV export
- * (task 8.2), so the two surfaces can never drift: one place owns the
- * month/range/kind/category/search/tag/amount/recurring semantics. Ownership
- * is added by each caller through `ownedFilter`; the live-vs-trash switch
- * and the cursor stay with the callers.
+ * The filter legs shared by the paginated list, Trash and the CSV export
+ * (task 8.2), so the three surfaces can never drift: one place owns the
+ * month/range/kind/payment/category/search/tag/amount/recurring semantics.
+ * Ownership is added by each caller through `ownedFilter`; the live-vs-trash
+ * switch and the cursor stay with the callers.
  */
 function sharedFilterConditions(
   filters: ExportFilters,
@@ -135,24 +172,42 @@ function sharedFilterConditions(
       ? sql`${transactions.date} >= ${filters.dateFrom}`
       : undefined,
     filters.dateTo ? sql`${transactions.date} <= ${filters.dateTo}` : undefined,
+    filters.cardId ? eq(transactions.cardId, filters.cardId) : undefined,
+    filters.paymentMethod === 'unknown'
+      ? and(
+          isNull(transactions.paymentMethod),
+          eq(transactions.kind, 'expense'),
+        )
+      : filters.paymentMethod === 'card'
+        ? eq(transactions.paymentMethod, 'card')
+        : filters.paymentMethod === 'cash_bank'
+          ? or(
+              eq(transactions.paymentMethod, 'cash_bank'),
+              and(
+                isNull(transactions.paymentMethod),
+                ne(transactions.kind, 'expense'),
+              ),
+            )
+          : undefined,
     filters.kind ? eq(transactions.kind, filters.kind) : undefined,
     filters.categoryIds && filters.categoryIds.length > 0
       ? inArray(transactions.categoryId, filters.categoryIds)
       : undefined,
+    // AC12.2/AC12.3: one literal, case-insensitive contains across notes,
+    // the category name, the card name and tag names. NULLs (no note, no
+    // card) fall out of ILIKE harmlessly; tags need the EXISTS probe.
     filters.q
-      ? // AC12.2/AC12.3: one literal, case-insensitive contains across
-        // notes, the category snapshot name and tag names. NULLs (no note)
-        // fall out of ILIKE harmlessly; tags need the EXISTS probe.
-        sql`(
-        ${transactions.notes} ILIKE ${likeContains(filters.q)}
-        OR ${categories.name} ILIKE ${likeContains(filters.q)}
-        OR EXISTS (
-          SELECT 1 FROM ${transactionTags}
-          JOIN ${tags} ON ${tags.id} = ${transactionTags.tagId}
-          WHERE ${transactionTags.transactionId} = ${transactions.id}
-            AND ${tags.name} ILIKE ${likeContains(filters.q)}
-        )
-      )`
+      ? sql`(
+          ${transactions.notes} ILIKE ${likeContains(filters.q)}
+          OR ${categories.name} ILIKE ${likeContains(filters.q)}
+          ${filters.searchCardNames === false ? sql`` : sql`OR ${paymentCards.name} ILIKE ${likeContains(filters.q)}`}
+          OR EXISTS (
+            SELECT 1 FROM ${transactionTags}
+            JOIN ${tags} ON ${tags.id} = ${transactionTags.tagId}
+            WHERE ${transactionTags.transactionId} = ${transactions.id}
+              AND ${tags.name} ILIKE ${likeContains(filters.q)}
+          )
+        )`
       : undefined,
     filters.recurring === true
       ? isNotNull(transactions.recurringRuleId)
@@ -169,11 +224,11 @@ function sharedFilterConditions(
     // AND semantics: every listed tag must be on the transaction.
     ...(filters.tags ?? []).map(
       (tag) => sql`EXISTS (
-        SELECT 1 FROM ${transactionTags}
-        JOIN ${tags} ON ${tags.id} = ${transactionTags.tagId}
-        WHERE ${transactionTags.transactionId} = ${transactions.id}
-          AND lower(${tags.name}) = ${tag.toLowerCase()}
-      )`,
+          SELECT 1 FROM ${transactionTags}
+          JOIN ${tags} ON ${tags.id} = ${transactionTags.tagId}
+          WHERE ${transactionTags.transactionId} = ${transactions.id}
+            AND lower(${tags.name}) = ${tag.toLowerCase()}
+        )`,
     ),
   ]
 }
@@ -193,31 +248,24 @@ export async function listRows(
       ? cursorCondition(filters.onlyDeleted ?? false, filters.cursor)
       : undefined,
   ]
-  return (
-    executor
-      .select(withCategory)
-      .from(transactions)
-      // Composite ownership join: (category_id, user_id) pairs only (ADR-0004).
-      .leftJoin(
-        categories,
-        and(
-          eq(categories.id, transactions.categoryId),
-          eq(categories.userId, transactions.userId),
-        ),
-      )
-      .where(ownedFilter(transactions, scope, ...conditions))
-      .orderBy(
-        filters.onlyDeleted
-          ? desc(transactions.deletedAt)
-          : desc(transactions.date),
-        desc(transactions.id),
-      )
-      .limit(filters.limit)
-  )
+  return executor
+    .select(withCategory)
+    .from(transactions)
+    .leftJoin(paymentCards, joinCard)
+    .leftJoin(categories, joinCategory)
+    .where(ownedFilter(transactions, scope, ...conditions))
+    .orderBy(
+      filters.onlyDeleted
+        ? desc(transactions.deletedAt)
+        : desc(transactions.date),
+      desc(transactions.id),
+    )
+    .limit(filters.limit)
 }
 
-/** One exported row: the transaction, its category snapshot and rule name. */
+/** One exported row: the transaction, its category snapshot, card and rule name. */
 export interface ExportRow {
+  cardName: string | null
   transaction: TransactionRow
   /** Non-null in practice: category deletes are RESTRICTed while referenced. */
   category: { id: string; name: string; color: string; icon: string } | null
@@ -238,52 +286,41 @@ export type ExportFilters = Omit<
 /**
  * The CSV export read (task 8.2): EVERY live row matching the filters — no
  * cursor, no page size — oldest first (date ASC, then id ASC) so the file
- * is deterministic and reads chronologically. The rule title is joined in
- * SQL through the composite (rule_id, user_id) ownership join, so a
- * generated row can name its rule and no other user's rule can ever match.
+ * is deterministic and reads chronologically. The rule title and the card
+ * name are joined in SQL through composite (parent_id, user_id) ownership
+ * joins, so a generated row can name its rule and a card row its card, and
+ * no other user's row can ever match (ADR-0004).
  */
 export async function exportRows(
   scope: Scope,
   filters: ExportFilters,
 ): Promise<ExportRow[]> {
-  return (
-    db
-      .select({
-        transaction: transactions,
-        category: {
-          id: categories.id,
-          name: categories.name,
-          color: categories.color,
-          icon: categories.icon,
-        },
-        ruleTitle: recurringRules.title,
-      })
-      .from(transactions)
-      // Composite ownership joins: (parent_id, user_id) pairs only (ADR-0004).
-      .leftJoin(
-        categories,
-        and(
-          eq(categories.id, transactions.categoryId),
-          eq(categories.userId, transactions.userId),
-        ),
-      )
-      .leftJoin(
-        recurringRules,
-        and(
-          eq(recurringRules.id, transactions.recurringRuleId),
-          eq(recurringRules.userId, transactions.userId),
-        ),
-      )
-      .where(
-        ownedFilter(
-          transactions,
-          scope,
-          isNull(transactions.deletedAt),
-          ...sharedFilterConditions(filters),
-        ),
-      )
-      .orderBy(asc(transactions.date), asc(transactions.id))
-  )
+  return db
+    .select({
+      cardName: paymentCards.name,
+      transaction: transactions,
+      category: categorySnapshot,
+      ruleTitle: recurringRules.title,
+    })
+    .from(transactions)
+    .leftJoin(paymentCards, joinCard)
+    .leftJoin(categories, joinCategory)
+    .leftJoin(
+      recurringRules,
+      and(
+        eq(recurringRules.id, transactions.recurringRuleId),
+        eq(recurringRules.userId, transactions.userId),
+      ),
+    )
+    .where(
+      ownedFilter(
+        transactions,
+        scope,
+        isNull(transactions.deletedAt),
+        ...sharedFilterConditions(filters),
+      ),
+    )
+    .orderBy(asc(transactions.date), asc(transactions.id))
 }
 
 /** One owned transaction with its category snapshot, or undefined. */
@@ -295,13 +332,8 @@ export async function findById(
   const [row] = await executor
     .select(withCategory)
     .from(transactions)
-    .leftJoin(
-      categories,
-      and(
-        eq(categories.id, transactions.categoryId),
-        eq(categories.userId, transactions.userId),
-      ),
-    )
+    .leftJoin(paymentCards, joinCard)
+    .leftJoin(categories, joinCategory)
     .where(ownedFilter(transactions, scope, eq(transactions.id, id)))
     .limit(1)
   return row
@@ -557,7 +589,12 @@ export function inWriteTransaction<T>(
   return db.transaction(locked, { isolationLevel: 'read committed' })
 }
 
-// The totals cover all posted rows, independent of list filters and pagination.
+/**
+ * The home-page spending summary: every live expense row in [from, today],
+ * independent of list filters and pagination. Signed (ADR-0018): a card
+ * refund received in the window reduces the total, so it may be negative.
+ * Repayments and income are never spending.
+ */
 export async function spendingTotals(
   scope: Scope,
   from: string,
@@ -566,8 +603,8 @@ export async function spendingTotals(
 ) {
   const [totals] = await db
     .select({
-      today: sql<number>`coalesce(sum(${transactions.amountMinor}) filter (where ${transactions.date} = ${today}), 0)::bigint`,
-      lastSevenDays: sql<number>`coalesce(sum(${transactions.amountMinor}), 0)::bigint`,
+      today: sql<number>`coalesce(sum(${spendingMinor}) filter (where ${transactions.date} = ${today}), 0)::bigint`,
+      lastSevenDays: sql<number>`coalesce(sum(${spendingMinor}), 0)::bigint`,
     })
     .from(transactions)
     .where(

@@ -23,10 +23,11 @@
  * grouped per currency and never summed across. ADR-0006: the month is a
  * `YYYY-MM` parameter and windows are half-open calendar ranges.
  */
-import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm'
 
 import { db } from '../../../db/client'
 import { ownedFilter, type Scope } from '../../../db/owned'
+import { cashFlowMinor, spendingMinor } from '../../../db/reporting'
 import { monthRange, shiftMonth } from '../../../lib/dates'
 import { categories, transactions } from '../../../db/schema'
 import { budgetProgressForMonth } from '../../budgets/server/service'
@@ -56,6 +57,9 @@ const fixedExpr = sql<boolean>`(coalesce(${categories.isFixed}, false) or ${tran
 // so the month label cannot depend on the session's time zone.
 const monthExpr = sql<string>`to_char(${transactions.date}::timestamp, 'YYYY-MM')`
 
+// Only transfers can lack a category. All category queries below require expenses.
+const expenseCategory = sql<string>`${transactions.categoryId}`
+
 /** The composite ownership join (category_id, user_id) — ADR-0004. */
 const joinCategory = and(
   eq(categories.id, transactions.categoryId),
@@ -76,9 +80,10 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
       db
         .select({
           month: monthExpr,
-          kind: transactions.kind,
+          kind: sql<'income' | 'expense'>`${transactions.kind}`,
           currency: transactions.currency,
-          total: sql<number>`sum(${transactions.amountMinor})::bigint`,
+          total: sql<number>`sum(case when ${transactions.kind} = 'income'
+            then ${transactions.amountMinor} else ${spendingMinor} end)::bigint`,
         })
         .from(transactions)
         .where(
@@ -86,6 +91,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
             transactions,
             scope,
             isNull(transactions.deletedAt),
+            inArray(transactions.kind, ['income', 'expense']),
             gte(transactions.date, window.start),
             lt(transactions.date, window.endExclusive),
           ),
@@ -94,14 +100,14 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
       db
         .select({
           month: monthExpr,
-          categoryId: transactions.categoryId,
+          categoryId: expenseCategory,
           categoryName: sql<string>`coalesce(${categories.name}, '')`,
           categoryColor: sql<string>`coalesce(${categories.color}, '')`,
           categoryIcon: sql<string>`coalesce(${categories.icon}, '')`,
           isInvestment: sql<boolean>`coalesce(${categories.isInvestment}, false)`,
           currency: transactions.currency,
           txnCount: sql<number>`count(*)::int`,
-          total: sql<number>`sum(${transactions.amountMinor})::bigint`,
+          total: sql<number>`sum(${spendingMinor})::bigint`,
         })
         .from(transactions)
         .leftJoin(categories, joinCategory)
@@ -131,7 +137,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
         .select({
           fixed: fixedExpr,
           currency: transactions.currency,
-          total: sql<number>`sum(${transactions.amountMinor})::bigint`,
+          total: sql<number>`sum(${spendingMinor})::bigint`,
         })
         .from(transactions)
         .leftJoin(categories, joinCategory)
@@ -148,7 +154,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
         .groupBy(fixedExpr, transactions.currency),
       db
         .select({
-          categoryId: transactions.categoryId,
+          categoryId: expenseCategory,
           currency: transactions.currency,
           priorCount: sql<number>`count(*)::int`,
           meanMinor: sql<number>`avg(${transactions.amountMinor})::float8`,
@@ -161,6 +167,8 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
             scope,
             isNull(transactions.deletedAt),
             eq(transactions.kind, 'expense'),
+            // Compare purchases only, excluding refunds from both samples.
+            eq(transactions.isRefund, false),
             gte(transactions.date, lookbackStart),
             lt(transactions.date, range.start),
           ),
@@ -169,7 +177,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
       db
         .select({
           id: transactions.id,
-          categoryId: transactions.categoryId,
+          categoryId: expenseCategory,
           currency: transactions.currency,
           amountMinor: transactions.amountMinor,
         })
@@ -180,6 +188,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
             scope,
             isNull(transactions.deletedAt),
             eq(transactions.kind, 'expense'),
+            eq(transactions.isRefund, false),
             gte(transactions.date, range.start),
             lt(transactions.date, range.endExclusive),
           ),
@@ -209,8 +218,31 @@ export async function dashboardMonth(
   input: unknown,
 ): Promise<DashboardMonth> {
   const { month } = parseMonthInput(input)
-  const rows = await loadMonthRows(scope, month)
-  return buildDashboardMonth(rows)
+  const range = monthRange(month)
+  const [rows, cashFlow] = await Promise.all([
+    loadMonthRows(scope, month),
+    db
+      .select({
+        currency: transactions.currency,
+        amountMinor: sql<number>`sum(${cashFlowMinor})::bigint`,
+        unknownExpenseCount: sql<number>`count(*) filter (
+          where ${transactions.kind} = 'expense' and ${transactions.paymentMethod} is null
+        )::int`,
+      })
+      .from(transactions)
+      .where(
+        ownedFilter(
+          transactions,
+          scope,
+          isNull(transactions.deletedAt),
+          gte(transactions.date, range.start),
+          lt(transactions.date, range.endExclusive),
+        ),
+      )
+      .groupBy(transactions.currency)
+      .orderBy(transactions.currency),
+  ])
+  return buildDashboardMonth(rows, cashFlow)
 }
 
 /** AC7.5: the month's insight cards, rules run server-side over the read model. */

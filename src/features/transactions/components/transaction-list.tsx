@@ -119,7 +119,15 @@ export function TransactionList({
                     <CategoryIcon category={item.category} />
                     <span className="min-w-0">
                       <span className="block text-sm font-semibold wrap-anywhere">
-                        {item.category?.name ?? 'Uncategorised'}
+                        {item.kind === 'transfer'
+                          ? 'Card repayment'
+                          : (item.category?.name ?? 'Uncategorised')}
+                        {item.cardName && (
+                          <span className="ml-1 text-xs text-base-content/70">
+                            {item.kind === 'transfer' ? 'Cash & Bank → ' : ''}
+                            {item.cardName}
+                          </span>
+                        )}
                       </span>
                       {item.isRecurring && (
                         <span className="flex items-center gap-1 text-xs text-primary">
@@ -154,11 +162,11 @@ export function TransactionList({
                     )}
                   </span>
                   <span className="sr-only text-sm capitalize text-base-content/75 lg:not-sr-only">
-                    {item.kind}
+                    {item.isRefund ? 'Refund' : item.kind}
                   </span>
                   <Money
-                    value={`${item.kind === 'income' ? '+' : '−'}${formatMoney(item.amountMinor, item.currency)}`}
-                    className={`col-start-2 row-start-1 text-right font-semibold wrap-anywhere lg:col-auto lg:row-auto ${item.kind === 'income' ? 'text-success' : ''}`}
+                    value={`${item.kind === 'income' || item.isRefund ? '+' : '−'}${formatMoney(item.amountMinor, item.currency)}`}
+                    className={`col-start-2 row-start-1 text-right font-semibold wrap-anywhere lg:col-auto lg:row-auto ${item.kind === 'income' || item.isRefund ? 'text-success' : ''}`}
                   />
                 </button>
               </li>

@@ -63,11 +63,14 @@ function DashboardRoute() {
             resetScroll: false,
           })
         }}
-        onOpenTransactions={(target) => {
+        onOpenTransactions={(target, paymentMethod) => {
           void navigate({
             to: '/transactions',
             // The default month stays the URL default there too.
-            search: { month: target === currentMonth ? undefined : target },
+            search: {
+              month: target === currentMonth ? undefined : target,
+              paymentMethod,
+            },
           })
         }}
         onSeeAllBills={() => {

@@ -33,6 +33,7 @@ import {
   transactions,
   users,
 } from '../../../db/schema'
+import { spendingMinor } from '../../../db/reporting'
 import type * as schema from '../../../db/schema'
 
 export type BudgetRow = typeof budgets.$inferSelect
@@ -141,10 +142,10 @@ export async function listSpentByCategory(
 ): Promise<SpentRow[]> {
   return db
     .select({
-      categoryId: transactions.categoryId,
+      categoryId: categories.id,
       ...categorySnapshot,
       currency: transactions.currency,
-      total: sql<number>`sum(${transactions.amountMinor})::bigint`,
+      total: sql<number>`sum(${spendingMinor})::bigint`,
     })
     .from(transactions)
     .innerJoin(
@@ -166,7 +167,7 @@ export async function listSpentByCategory(
       ),
     )
     .groupBy(
-      transactions.categoryId,
+      categories.id,
       categories.name,
       categories.color,
       categories.icon,

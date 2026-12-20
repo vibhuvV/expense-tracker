@@ -210,7 +210,8 @@ function buildMcpServer(): McpServer {
       title: 'Read transactions',
       description:
         'Read saved transactions for the linked account with optional ' +
-        'filters: kind ("expense" or "income"), from/to (inclusive ISO ' +
+        'filters: kind ("expense", "income" or "transfer"), paymentMethod ' +
+        '("cash_bank", "card" or "unknown"), from/to (inclusive ISO ' +
         'YYYY-MM-DD days), category (exact name of an ACTIVE category — ' +
         'case does not matter; if the kind is omitted and two active ' +
         'categories share the name, disambiguate with kind), q (case- ' +
@@ -232,7 +233,7 @@ function buildMcpServer(): McpServer {
         logger.info(`mcp get_transactions read for user ${userId}`)
         const lines = page.items.map(
           (entry) =>
-            `${entry.dateDisplay} (${entry.date}) ${entry.kind} ${entry.amountDisplay}${entry.category ? ` in ${entry.category}` : ''}${entry.tags.length > 0 ? ` tags: ${entry.tags.join(', ')}` : ''}${entry.notes ? ` notes: ${entry.notes}` : ''} (id ${entry.id})`,
+            `${entry.dateDisplay} (${entry.date}) ${entry.isRefund ? 'refund' : entry.kind === 'transfer' ? 'card repayment' : entry.kind} ${entry.amountDisplay}${entry.category ? ` in ${entry.category}` : ''}${entry.tags.length > 0 ? ` tags: ${entry.tags.join(', ')}` : ''}${entry.notes ? ` notes: ${entry.notes}` : ''} (id ${entry.id})`,
         )
         const text =
           page.items.length === 0
@@ -253,7 +254,7 @@ function buildMcpServer(): McpServer {
       title: 'Read the dashboard summary',
       description:
         'Read the dashboard aggregates the linked account sees for one ' +
-        'month: last-seven-days spending, month income/expenses/net, budget ' +
+        'month: last-seven-days spending, month income/expenses/net, Cash & Bank flow, budget ' +
         'statuses, savings-goal progress and the financial health score. ' +
         'month is optional (YYYY-MM) and defaults to the CURRENT month in ' +
         "the user's timezone; the health score always covers the current " +
@@ -289,6 +290,10 @@ function buildMcpServer(): McpServer {
           `Month ${summary.month} (today ${summary.today}, zone ${summary.timeZone})`,
           `Spending: today ${summary.spending.today.amountDisplay}, last 7 days ${summary.spending.lastSevenDays.amountDisplay}`,
           `Income ${joinRows(summary.income)}; expenses ${joinRows(summary.expenses)}; net ${joinRows(summary.net)}`,
+          ...summary.cashFlow.map(
+            ({ amountDisplay, currency, unknownExpenseCount }) =>
+              `Cash & Bank flow (${currency}) ${amountDisplay}${unknownExpenseCount ? ` (incomplete: ${unknownExpenseCount} unassigned expenses)` : ''}`,
+          ),
           summary.budgets.length === 0
             ? 'Budgets: none this month.'
             : `Budgets:\n${summary.budgets.map((b) => `- ${b.category}: ${b.spentDisplay} of ${b.budgetDisplay} (${b.status}), ${b.remainingDisplay} left`).join('\n')}`,

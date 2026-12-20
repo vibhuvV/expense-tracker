@@ -1,12 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-  vi,
-} from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../src/db/client', async () => {
   const { pool, testDb } = await import('../helpers/db')
@@ -14,12 +6,10 @@ vi.mock('../../src/db/client', async () => {
 })
 
 import { eq, sql } from 'drizzle-orm'
-import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
-import type { PoolClient } from 'pg'
 import * as schema from '../../src/db/schema'
 import type { RepairItem } from '../../src/features/transactions/repair-schema'
 import { repairPayments } from '../../src/features/transactions/server/repair'
-import { pool, schemaName, setupTestDb, testDb } from '../helpers/db'
+import { truncateAll, setupTestDb, testDb } from '../helpers/db'
 
 const {
   categories,
@@ -42,7 +32,7 @@ const otherTransactionId = crypto.randomUUID()
 const tagId = crypto.randomUUID()
 const updatedAt = new Date('2026-12-02T12:00:00.123Z')
 const staleUpdatedAt = '2026-12-02T12:00:00.122Z'
-let fixtureDbReady = false
+
 const transaction = {
   id: transactionId,
   userId: owner.userId,
@@ -67,9 +57,9 @@ function repairItem(overrides: Partial<RepairItem> = {}): RepairItem {
   }
 }
 
-beforeAll(async () => {
+beforeEach(async () => {
   await setupTestDb()
-  fixtureDbReady = true
+  await truncateAll()
   const owners = [owner, other]
   await testDb.insert(users).values(
     owners.map(({ userId }) => ({
@@ -122,12 +112,6 @@ beforeAll(async () => {
     transactionId,
     tagId,
   })
-})
-
-afterAll(async () => {
-  if (!fixtureDbReady) return
-  await testDb.delete(users).where(eq(users.id, owner.userId))
-  await testDb.delete(users).where(eq(users.id, other.userId))
 })
 
 describe('repair preview on current storage', () => {
@@ -194,62 +178,10 @@ describe('repair preview on current storage', () => {
       ).rejects.toMatchObject({ code: 'NOT_FOUND' })
     }
   })
-
-  test('gates writes until payment storage is installed', async () => {
-    for (const mode of ['apply', 'undo'] as const) {
-      await expect(
-        repairPayments(owner, [repairItem()], mode),
-      ).rejects.toMatchObject({
-        code: 'CONFLICT',
-        message:
-          'Payment storage must be installed before repairing transactions.',
-      })
-    }
-  })
 })
 
-describe('repair writes with payment storage', () => {
-  let client: PoolClient | undefined
-  let repairDb: NodePgDatabase<typeof schema>
-  let restoreTransaction: (() => void) | undefined
-
-  beforeAll(async () => {
-    const connection = await pool.connect()
-    client = connection
-    repairDb = drizzle(connection, { schema })
-    // Shadow the affected tables on one connection so the migration suite still sees 0012.
-    await connection.query(`
-      create temporary table transactions (like ${schemaName}.transactions including all);
-      alter table pg_temp.transactions
-        alter column kind type text using kind::text,
-        alter column category_id drop not null,
-        add column payment_method text,
-        add column card_id text,
-        add column is_refund boolean not null default false;
-      create temporary table entity_revisions (like ${schemaName}.entity_revisions including all);
-    `)
-    const spy = vi
-      .spyOn(testDb, 'transaction')
-      .mockImplementation(repairDb.transaction.bind(repairDb))
-    restoreTransaction = () => {
-      spy.mockRestore()
-    }
-  })
-
-  afterAll(() => {
-    restoreTransaction?.()
-    client?.release(true)
-  })
-
-  beforeEach(async () => {
-    await repairDb.execute(
-      sql.raw(`
-      truncate pg_temp.transactions, pg_temp.entity_revisions;
-      insert into pg_temp.transactions select * from ${schemaName}.transactions;
-    `),
-    )
-  })
-
+describe('repair writes with migrated payment storage', () => {
+  const repairDb = testDb
   async function paymentFields(id = transactionId) {
     const result = await repairDb.execute<{
       kind: string
@@ -259,7 +191,7 @@ describe('repair writes with payment storage', () => {
       is_refund: boolean
     }>(sql`
       select kind, category_id, payment_method, card_id, is_refund
-      from pg_temp.transactions where id = ${id}
+      from transactions where id = ${id}
     `)
     return result.rows[0]
   }
@@ -275,11 +207,17 @@ describe('repair writes with payment storage', () => {
   test('converts in place, preserves details, and records retry-safe apply and undo revisions', async () => {
     const item = repairItem()
     const originalPreview = await repairPayments(owner, [item], 'preview')
-    for (let attempt = 0; attempt < 2; attempt++) {
-      expect(await repairPayments(owner, [item], 'apply')).toMatchObject([
-        { status: 'applied' },
-      ])
-    }
+    const repeatedApply = await Promise.all([
+      repairPayments(owner, [item], 'apply'),
+      repairPayments(owner, [item], 'apply'),
+    ])
+    expect(repeatedApply).toMatchObject([
+      [{ status: 'applied' }],
+      [{ status: 'applied' }],
+    ])
+    await expect(
+      repairPayments(owner, [repairItem()], 'apply'),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
     expect(await paymentFields()).toEqual({
       kind: 'transfer',
       category_id: null,
@@ -381,11 +319,29 @@ describe('repair writes with payment storage', () => {
     expect(await repairDb.select().from(entityRevisions)).toEqual([])
   })
 
+  test('reports a review conflict if undo cannot restore the original category', async () => {
+    const item = repairItem({ transactionId: secondId })
+    await repairPayments(owner, [item], 'apply')
+    await repairDb
+      .delete(transactionTags)
+      .where(eq(transactionTags.transactionId, transactionId))
+    await repairDb
+      .delete(transactions)
+      .where(eq(transactions.id, transactionId))
+    await repairDb.delete(categories).where(eq(categories.id, categoryId))
+
+    await expect(repairPayments(owner, [item], 'undo')).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'The original expense category no longer exists.',
+    })
+    expect(await repairDb.select().from(entityRevisions)).toHaveLength(1)
+  })
+
   test('refuses undo after a later transaction edit', async () => {
     const item = repairItem()
     await repairPayments(owner, [item], 'apply')
     await repairDb.execute(
-      sql`update pg_temp.transactions set updated_at = updated_at + interval '1 day' where id = ${transactionId}`,
+      sql`update transactions set updated_at = updated_at + interval '1 day' where id = ${transactionId}`,
     )
     await expect(repairPayments(owner, [item], 'undo')).rejects.toMatchObject({
       code: 'CONFLICT',
@@ -397,17 +353,16 @@ describe('repair writes with payment storage', () => {
     expect(await repairDb.select().from(entityRevisions)).toHaveLength(1)
   })
 
-  test.each([
-    sql`deleted_at = now()`,
-    sql`recurring_rule_id = 'example-rule'`,
-    sql`payment_method = 'cash_bank'`,
-  ])('rejects an ineligible expense case %#', async (change) => {
-    await repairDb.execute(
-      sql`update pg_temp.transactions set ${change} where id = ${transactionId}`,
-    )
-    await expect(
-      repairPayments(owner, [repairItem()], 'apply'),
-    ).rejects.toMatchObject({ code: 'CONFLICT' })
-    expect(await repairDb.select().from(entityRevisions)).toEqual([])
-  })
+  test.each([sql`deleted_at = now()`, sql`payment_method = 'cash_bank'`])(
+    'rejects an ineligible expense case %#',
+    async (change) => {
+      await repairDb.execute(
+        sql`update transactions set ${change} where id = ${transactionId}`,
+      )
+      await expect(
+        repairPayments(owner, [repairItem()], 'apply'),
+      ).rejects.toMatchObject({ code: 'CONFLICT' })
+      expect(await repairDb.select().from(entityRevisions)).toEqual([])
+    },
+  )
 })

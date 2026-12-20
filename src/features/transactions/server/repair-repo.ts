@@ -1,7 +1,12 @@
 import { eq, or, sql } from 'drizzle-orm'
 
 import { ownedFilter, type Scope } from '../../../db/owned'
-import { entityRevisions, paymentCards, transactions } from '../../../db/schema'
+import {
+  categories,
+  entityRevisions,
+  paymentCards,
+  transactions,
+} from '../../../db/schema'
 import type { TransactionWrite } from './repo'
 import type { RepairItem } from '../repair-schema'
 
@@ -17,6 +22,26 @@ export async function paymentStorage(tx: TransactionWrite) {
   if (row?.fields === 0 && !row.nullable) return 'legacy'
   if (row?.fields === 3 && row.nullable) return 'ready'
   return 'incomplete'
+}
+
+export async function lockOriginalExpenseCategory(
+  scope: Scope,
+  id: string,
+  tx: TransactionWrite,
+) {
+  const [category] = await tx
+    .select({ id: categories.id })
+    .from(categories)
+    .where(
+      ownedFilter(
+        categories,
+        scope,
+        eq(categories.id, id),
+        eq(categories.kind, 'expense'),
+      ),
+    )
+    .for('key share')
+  return category !== undefined
 }
 
 export async function lockSelection(

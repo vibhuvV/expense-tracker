@@ -10,6 +10,15 @@ import { transactionKeys } from '../../src/features/transactions/client/queries'
 // The page module transitively imports the server-function chains; the RPC
 // layer is mocked out so the Start server graph never loads (same pattern as
 // the recurring-page tests).
+vi.mock('../../src/features/payment-cards/server/functions', () => ({
+  listPaymentCards: vi.fn().mockResolvedValue({
+    asOf: '2026-06-15',
+    items: [],
+    nextCursor: null,
+    entryEnabled: false,
+  }),
+}))
+
 vi.mock('../../src/features/transactions/server/functions', () => ({
   getRecentSpending: vi.fn(async () => ({
     today: 0,

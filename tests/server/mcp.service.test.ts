@@ -57,6 +57,7 @@ import {
 import { mcpResource } from '../../src/server/auth'
 import { createGoal } from '../../src/features/goals/server/service'
 import { setBudget } from '../../src/features/budgets/server/service'
+import { createPaymentCard } from '../../src/features/payment-cards/server/service'
 import { createTransaction } from '../../src/features/transactions/server/service'
 import { AppError } from '../../src/lib/errors'
 import { setupTestDb, truncateAll } from '../helpers/db'
@@ -554,6 +555,63 @@ describe('getMcpTransactions — the read tool', () => {
 })
 
 describe('getMcpDashboardSummary — the read tool', () => {
+  test('keeps a card purchase, repayment and refund distinct in existing read tools', async () => {
+    const card = await createPaymentCard(
+      scopeA,
+      {
+        name: 'Distinctive issuer label',
+        openingDate: '2026-06-01',
+        openingAmount: '12000',
+      },
+      NOW,
+    )
+    const purchase = {
+      kind: 'expense',
+      paymentMethod: 'card',
+      cardId: card.id,
+      categoryId: coffeeA,
+      date: '2026-06-12',
+    }
+    await createTransaction(scopeA, { ...purchase, amount: '3000' }, NOW)
+    await createTransaction(
+      scopeA,
+      { ...purchase, amount: '250', isRefund: true },
+      NOW,
+    )
+    await createTransaction(
+      scopeA,
+      {
+        kind: 'transfer',
+        paymentMethod: 'cash_bank',
+        cardId: card.id,
+        amount: '10000',
+        date: '2026-06-13',
+      },
+      NOW,
+    )
+
+    const summary = await getMcpDashboardSummary(scopeA, {}, NOW)
+    expect(summary.expenses[0]?.amountMinor).toBe(275_000)
+    expect(summary.cashFlow).toMatchObject([
+      { currency: 'INR', amountMinor: -1_000_000, unknownExpenseCount: 0 },
+    ])
+    const repayments = await getMcpTransactions(scopeA, { kind: 'transfer' })
+    expect(repayments.items).toMatchObject([
+      { kind: 'transfer', paymentMethod: 'cash_bank', category: null },
+    ])
+    expect(repayments.items[0]).not.toHaveProperty('cardId')
+    expect(repayments.items[0]).not.toHaveProperty('cardName')
+    expect(
+      (await getMcpTransactions(scopeA, { q: 'Distinctive issuer label' }))
+        .items,
+    ).toEqual([])
+    const purchases = await getMcpTransactions(scopeA, {
+      paymentMethod: 'card',
+    })
+    expect(purchases.items).toHaveLength(2)
+    expect(purchases.items.some(({ isRefund }) => isRefund)).toBe(true)
+  })
+
   test('assembles the dashboard aggregates for the requested month', async () => {
     await createTransaction(
       scopeA,
@@ -609,6 +667,10 @@ describe('getMcpDashboardSummary — the read tool', () => {
     ])
     expect(summary.expenses[0]?.amountMinor).toBe(150000)
     expect(summary.net[0]?.amountMinor).toBe(6000000 - 150000)
+    expect(summary.cashFlow).toMatchObject([
+      { currency: 'INR', amountMinor: 5_850_000, unknownExpenseCount: 0 },
+    ])
+
     // Budget statuses reuse the budgets feature's typed seam.
     expect(summary.budgets).toHaveLength(1)
     expect(summary.budgets[0]?.category).toBe('Coffee')

@@ -68,6 +68,12 @@ export default defineConfig({
         // imports map declares #tanstack-start-entry (verify with
         // `node -e "console.log(require('@tanstack/start-server-core/package.json').imports)"`).
         optimizeDeps: {
+          include: [
+            'react',
+            'react/jsx-runtime',
+            'react/jsx-dev-runtime',
+            'react-dom/client',
+          ],
           exclude: ['@tanstack/react-start', '@tanstack/start-server-core'],
         },
       }),

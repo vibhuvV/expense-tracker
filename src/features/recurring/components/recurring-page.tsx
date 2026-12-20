@@ -384,6 +384,7 @@ export function RecurringPage({
 
       <RuleDialog
         ref={dialog}
+        userId={userId}
         today={today}
         onOpenChange={handleDialogClose}
         categories={categories}

@@ -19,6 +19,15 @@ import {
 
 // Same rationale as the recurring-page tests: keep the Start server graph
 // out of the browser bundle under test.
+vi.mock('../../src/features/payment-cards/server/functions', () => ({
+  listPaymentCards: vi.fn().mockResolvedValue({
+    asOf: '2026-06-15',
+    items: [],
+    nextCursor: null,
+    entryEnabled: false,
+  }),
+}))
+
 vi.mock('../../src/features/recurring/server/functions', () => ({
   listRuleTrash: vi.fn(),
   restoreRule: vi.fn(),

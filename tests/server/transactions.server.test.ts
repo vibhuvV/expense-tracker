@@ -146,6 +146,10 @@ describe('createTransaction (AC3.1)', () => {
     })
 
     expect(created).toEqual({
+      cardId: null,
+      cardName: null,
+      paymentMethod: 'cash_bank',
+      isRefund: false,
       id: expect.any(String),
       kind: 'expense',
       amountMinor: 12_000_050,
@@ -1177,6 +1181,9 @@ describe('revisions: exact persisted diffs (AC3.5, ADR-0015)', () => {
 
     const create = rows.find((row) => row.action === 'create')
     expect(create?.diff).toEqual({
+      cardId: { before: null, after: null },
+      paymentMethod: { before: null, after: 'cash_bank' },
+      isRefund: { before: null, after: false },
       kind: { before: null, after: 'expense' },
       amountMinor: { before: null, after: 10_000 },
       currency: { before: null, after: 'INR' },

@@ -3,7 +3,7 @@
  * meaningful size and record EXPLAIN (ANALYZE, BUFFERS) for the aggregate
  * statements of src/features/insights/server/queries.ts (five since Phase 5;
  * Phase 6's AC8.4 wiring adds the budgets feature's per-category spend
- * aggregate to monthInsights — six in total, per `FROM "transactions"`).
+ * aggregate to monthInsights and card reporting adds cash flow — seven in total, per `FROM "transactions"`).
  *
  * The fixture: 10 users × 24 months × (8 expense categories × 3 rows + 1
  * income row) ≈ 6,300 transactions, formulaic paise amounts, ~8 % of them
@@ -86,12 +86,24 @@ interface SeededRow {
 const seededRows: SeededRow[] = []
 
 /** Deterministic paise amount: 10,000 … 49,999 (₹100 … ₹499.99). */
-function expenseAmount(userIdx: number, catIdx: number, rowIdx: number, monthIdx: number): number {
-  return 10_000 + ((catIdx * 7 + rowIdx * 13 + monthIdx * 17 + userIdx * 29) % 40_000)
+function expenseAmount(
+  userIdx: number,
+  catIdx: number,
+  rowIdx: number,
+  monthIdx: number,
+): number {
+  return (
+    10_000 +
+    ((catIdx * 7 + rowIdx * 13 + monthIdx * 17 + userIdx * 29) % 40_000)
+  )
 }
 
 /** The reference aggregate the SQL must reproduce, per (kind, currency). */
-function referenceTotal(month: string, kind: 'expense' | 'income', currency: string): number {
+function referenceTotal(
+  month: string,
+  kind: 'expense' | 'income',
+  currency: string,
+): number {
   const monthIdx = SEED_MONTHS.indexOf(month)
   return seededRows
     .filter(
@@ -127,14 +139,12 @@ beforeAll(async () => {
   for (let userIdx = 0; userIdx < 1 + OTHER_USERS; userIdx++) {
     const userId = crypto.randomUUID()
     if (userIdx === 0) userAId = userId
-    await db
-      .insert(users)
-      .values({
-        id: userId,
-        name: `Bulk ${userIdx}`,
-        email: `bulk-${userIdx}@example.test`,
-        emailVerified: true,
-      })
+    await db.insert(users).values({
+      id: userId,
+      name: `Bulk ${userIdx}`,
+      email: `bulk-${userIdx}@example.test`,
+      emailVerified: true,
+    })
     const ids: string[] = []
     for (let c = 0; c < EXPENSE_CATEGORIES; c++) {
       const id = crypto.randomUUID()
@@ -335,9 +345,17 @@ describe('insights read models at scale (≈6,300 transactions)', () => {
     const march = '2026-03'
     expect(dashboardView.series.months[7]).toEqual({
       month: march,
-      income: [{ currency: 'INR', amountMinor: referenceTotal(march, 'income', 'INR') }],
+      income: [
+        {
+          currency: 'INR',
+          amountMinor: referenceTotal(march, 'income', 'INR'),
+        },
+      ],
       expenses: [
-        { currency: 'INR', amountMinor: referenceTotal(march, 'expense', 'INR') },
+        {
+          currency: 'INR',
+          amountMinor: referenceTotal(march, 'expense', 'INR'),
+        },
       ],
     })
 
@@ -365,14 +383,14 @@ describe('insights read models at scale (≈6,300 transactions)', () => {
   })
 })
 
-describe('EXPLAIN of the six read-model statements', () => {
+describe('EXPLAIN of the seven read-model statements', () => {
   test('each statement is served by transactions_user_date_idx in < 500 ms', async () => {
     // dashboardMonth and monthInsights run the SAME five aggregate
     // statements; Phase 6 (AC8.4) adds the budgets feature's per-category
     // spend aggregate for the month (its budget-row query reads FROM
-    // "budgets" and is not captured here). Dedupe by SQL text → six.
+    // "budgets" and is not captured here). Dedupe by SQL text → seven.
     const distinct = [...new Map(captured.map((s) => [s.text, s])).values()]
-    expect(distinct).toHaveLength(6)
+    expect(distinct).toHaveLength(7)
 
     const summaries: string[] = []
     for (const [i, statement] of distinct.entries()) {
@@ -389,12 +407,16 @@ describe('EXPLAIN of the six read-model statements', () => {
       summaries.push(
         `#${i + 1}: ${ms.toFixed(3)} ms — ${text
           .split('\n')
-          .filter((line) => /Index Scan|Bitmap|Seq Scan|Sort|HashAggregate|rows=/i.test(line))
+          .filter((line) =>
+            /Index Scan|Bitmap|Seq Scan|Sort|HashAggregate|rows=/i.test(line),
+          )
           .slice(0, 4)
           .map((line) => line.trim())
           .join(' | ')}`,
       )
-      console.log(`\n===== EXPLAIN statement ${i + 1} (exec ${ms} ms) =====\n${text}\n`)
+      console.log(
+        `\n===== EXPLAIN statement ${i + 1} (exec ${ms} ms) =====\n${text}\n`,
+      )
       // The backend's claim under test: the (user_id, date) index serves
       // every per-user, per-month aggregate.
       expect(text).toContain('transactions_user_date_idx')

@@ -135,6 +135,11 @@ export type SpendingByCategory = z.infer<typeof spendingByCategoryDto>
 /** The full dashboard payload for one month (server fn getDashboardMonth). */
 export const dashboardMonthDto = z.object({
   month: monthInput,
+  cashFlow: z.array(
+    currencyTotalDto.extend({
+      unknownExpenseCount: z.int().nonnegative(),
+    }),
+  ),
   kpis: monthKpisDto,
   investments: z.array(currencyTotalDto),
   deltas: monthDeltasDto,

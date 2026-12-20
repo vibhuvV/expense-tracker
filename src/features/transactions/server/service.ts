@@ -4,8 +4,13 @@
  * caller. Every mutation and its revision row commit in ONE transaction
  * (ADR-0015); every `now` is injected so tests time-travel.
  *
- * Cross-feature reads go through the categories service (getCategory),
- * never its repo (Architecture §3).
+ * Cross-feature reads go through the categories service (getCategory) and
+ * the payment-cards service (requireActiveCard), never a foreign repo.
+ *
+ * Payment invariants (ADR-0018) are judged by the shared `paymentIssues`
+ * rule. The Zod contract runs it for inline field messages; this layer runs
+ * it AGAIN on every create and edit, because the service — not the form —
+ * is the boundary that MCP and any future caller go through.
  */
 import { z } from 'zod'
 
@@ -15,11 +20,13 @@ import { addDays, isIsoDate, monthRange } from '../../../lib/dates'
 import { AppError } from '../../../lib/errors'
 import { formatMinorAsDecimal, MAX_AMOUNT_MINOR } from '../../../lib/money'
 import { getCategory } from '../../categories/server/service'
+import { requireActiveCard } from '../../payment-cards/server/service'
 import { clearTransactionLink } from '../../recurring/server/service'
+import { paymentIssues } from '../payment-rules'
 import {
-  spendingSummary,
-  createTransactionInput,
+  createPaymentTransactionInput,
   listQuery,
+  spendingSummary,
   transactionIdInput,
   trashQuery,
   updateTransactionInput,
@@ -70,10 +77,21 @@ function assertAmount(amountMinor: number): void {
   }
 }
 
+/**
+ * The stored payment method as readers present it. A legacy expense with no
+ * stored method is `null` — "unknown" — until the user assigns one. Income
+ * is always Cash & Bank (ADR-0018; the database check reads a NULL there as
+ * cash_bank), so it is presented as such rather than as unknown.
+ */
+function paymentMethodOf(row: TransactionRow) {
+  return row.paymentMethod ?? (row.kind === 'income' ? 'cash_bank' : null)
+}
+
 function toDto(
   row: TransactionRow,
   category: TransactionWithCategory['category'],
   tagNames: string[],
+  cardName: string | null = null,
 ): TransactionDto {
   return {
     id: row.id,
@@ -82,6 +100,10 @@ function toDto(
     currency: row.currency,
     date: row.date,
     categoryId: row.categoryId,
+    paymentMethod: paymentMethodOf(row),
+    cardId: row.cardId,
+    cardName,
+    isRefund: row.isRefund,
     category: category
       ? {
           id: category.id,
@@ -99,7 +121,8 @@ function toDto(
   }
 }
 
-/** Full DTO (category snapshot + tags) for a freshly loaded row. */
+/** Full DTO (category snapshot, tags and card name) for a freshly loaded row. */
+
 async function toDtoWithRelations(
   scope: Scope,
   row: TransactionWithCategory | undefined,
@@ -115,6 +138,7 @@ async function toDtoWithRelations(
     loaded.transaction,
     loaded.category,
     tagMap.get(loaded.transaction.id) ?? [],
+    loaded.cardName,
   )
 }
 
@@ -164,6 +188,9 @@ function createDiff(row: TransactionRow, tags: string[]): FieldDiff {
     currency: row.currency,
     date: row.date,
     categoryId: row.categoryId,
+    paymentMethod: row.paymentMethod,
+    cardId: row.cardId,
+    isRefund: row.isRefund,
     notes: row.notes,
     tags,
   }
@@ -248,21 +275,38 @@ async function requireOwnedCategory(
 }
 
 /**
- * The values the shared write core needs, fully resolved: parsing,
- * ownership, category kind/ownership checks and tag normalisation happen in
- * the CALLER (the browser path and the MCP path validate differently);
- * what is shared is the write itself.
+ * The values the shared write core needs: integer paise, a resolved
+ * category id (null for a repayment) and the payment facts. Parsing and tag
+ * normalisation happen in the CALLER (the browser path and the MCP path
+ * validate differently); ownership, the payment matrix and the write itself
+ * are shared, so no caller can bypass them.
  */
 export interface CreateTransactionValues {
   kind: TransactionRow['kind']
   amountMinor: number
   currency: string
   date: string
-  categoryId: string
+  categoryId: string | null
+  /** Absent means Cash & Bank — new rows are never left with an unknown method. */
+  paymentMethod?: 'cash_bank' | 'card'
+  cardId?: string | null
+  isRefund?: boolean
   notes: string | null
   tags: string[]
-  /** Already-checked owned category snapshot (id/name/color/icon). */
-  category: CategorySnapshot
+}
+
+/** Turns the payment matrix's findings into one VALIDATION error with field messages. */
+function invalidPayment(issues: ReturnType<typeof paymentIssues>): AppError {
+  const [first] = issues
+  return new AppError(
+    'VALIDATION',
+    first?.message ?? 'Choose a valid payment method.',
+    {
+      fieldErrors: Object.fromEntries(
+        issues.map(({ field, message }) => [field, message]),
+      ),
+    },
+  )
 }
 
 /**
@@ -270,7 +314,15 @@ export interface CreateTransactionValues {
  * tags and write the create revision — ALL inside the caller's transaction
  * (`tx`), so the browser path (createTransaction's own inWriteTransaction)
  * and the MCP path (claim + write + store in ONE transaction) can never
- * drift. Returns the DTO from the freshly inserted row.
+ * drift.
+ *
+ * Re-checks every ADR-0018 invariant here, whatever the caller validated:
+ * the amount is positive paise, the payment combination is one of the
+ * matrix's rows, an income/expense has an OWNED category of the matching
+ * kind while a repayment has none, and a card that is used is the caller's
+ * own, ACTIVE and of the same currency — checked through requireActiveCard
+ * INSIDE this transaction, so the row lock it takes keeps archival from
+ * racing the write. Returns the DTO from a fresh load of the inserted row.
  */
 export async function createTransactionCore(
   scope: Scope,
@@ -278,6 +330,25 @@ export async function createTransactionCore(
   now: Date,
   tx: repo.TransactionWrite,
 ): Promise<TransactionDto> {
+  assertAmount(values.amountMinor)
+  const paymentMethod = values.paymentMethod ?? 'cash_bank'
+  const cardId = values.cardId ?? null
+  const issues = paymentIssues({
+    kind: values.kind,
+    categoryId: values.categoryId,
+    paymentMethod,
+    cardId,
+    isRefund: values.isRefund,
+  })
+  if (issues.length > 0) throw invalidPayment(issues)
+  // An income or expense needs an OWNED category of the matching kind; a
+  // repayment must not have one. A missing or foreign id is the same
+  // NOT_FOUND, never a leak.
+  if (values.categoryId !== null) {
+    await requireOwnedCategory(scope, values.categoryId, values.kind)
+  }
+  if (cardId) await requireActiveCard(scope, cardId, values.currency, tx)
+
   const row = await repo.insertTransaction(
     scope,
     {
@@ -287,6 +358,9 @@ export async function createTransactionCore(
       currency: values.currency,
       date: values.date,
       categoryId: values.categoryId,
+      paymentMethod,
+      cardId,
+      isRefund: values.isRefund ?? false,
       notes: values.notes,
       createdAt: now,
       updatedAt: now,
@@ -297,21 +371,29 @@ export async function createTransactionCore(
     values.tags.length > 0
       ? await repo.findOrCreateTagsByName(scope, values.tags, tx)
       : []
-  const tagIds = tagRows.map((tag) => tag.id)
-  await repo.setTransactionTags(scope, row.id, tagIds, tx)
-  const tagNames = tagRows.map((tag) => tag.name)
+  await repo.setTransactionTags(
+    scope,
+    row.id,
+    tagRows.map((tag) => tag.id),
+    tx,
+  )
   await repo.writeRevision(
     scope,
     {
       entityType: TRANSACTION_ENTITY,
       entityId: row.id,
       action: 'create',
-      diff: createDiff(row, tagNames),
+      diff: createDiff(
+        row,
+        tagRows.map((tag) => tag.name),
+      ),
       createdAt: now,
     },
     tx,
   )
-  return toDto(row, values.category, tagNames)
+  // Fresh load so the DTO carries the joined category snapshot, the tags
+  // and the card's name — the same shape every later read returns.
+  return toDtoWithRelations(scope, await repo.findById(scope, row.id, tx), tx)
 }
 
 /** Creates a transaction (AC3.1) with its create revision. */
@@ -320,11 +402,7 @@ export async function createTransaction(
   input: unknown,
   now: Date,
 ): Promise<TransactionDto> {
-  const data = parseTransactionInput(createTransactionInput, input)
-  assertAmount(data.amount)
-  const category = await requireOwnedCategory(scope, data.categoryId, data.kind)
-  const tags = normalizeTags(data.tags)
-
+  const data = parseTransactionInput(createPaymentTransactionInput, input)
   return repo.inWriteTransaction(scope, (tx) =>
     createTransactionCore(
       scope,
@@ -333,10 +411,12 @@ export async function createTransaction(
         amountMinor: data.amount,
         currency: DEFAULT_CURRENCY,
         date: data.date,
-        categoryId: data.categoryId,
+        categoryId: data.categoryId ?? null,
+        paymentMethod: data.paymentMethod,
+        cardId: data.cardId,
+        isRefund: data.isRefund,
         notes: data.notes ?? null,
-        tags,
-        category,
+        tags: normalizeTags(data.tags),
       },
       now,
       tx,
@@ -344,7 +424,42 @@ export async function createTransaction(
   )
 }
 
-/** Edits a transaction (AC3.3) with a field-level update revision. */
+/**
+ * The payment state an edit resolves to: an omitted field keeps its STORED
+ * value, so an unrelated edit of a legacy row leaves its method unknown
+ * (never converted by the side of a notes or tag change).
+ */
+interface PaymentState {
+  paymentMethod: TransactionRow['paymentMethod']
+  cardId: string | null
+  isRefund: boolean
+}
+
+/**
+ * Archived cards (ADR-0018): only a change that can move debt needs an
+ * active card — the amount, the date, the payment method, the card or the
+ * refund flag. A card named on EITHER side of a card change is affected.
+ * Notes-, tags- and category-only edits of a historical row stay possible.
+ */
+function movesDebt(
+  existing: TransactionRow,
+  data: { amount?: number; date?: string },
+  payment: PaymentState,
+): boolean {
+  return (
+    (data.amount !== undefined && data.amount !== existing.amountMinor) ||
+    (data.date !== undefined && data.date !== existing.date) ||
+    payment.paymentMethod !== existing.paymentMethod ||
+    payment.cardId !== existing.cardId ||
+    payment.isRefund !== existing.isRefund
+  )
+}
+
+/**
+ * Edits a transaction (AC3.3) with a field-level update revision. Kind is
+ * immutable (the schema has no kind field), so the payment matrix is judged
+ * for the STORED kind against the state the patch resolves to.
+ */
 export async function updateTransaction(
   scope: Scope,
   input: unknown,
@@ -363,33 +478,66 @@ export async function updateTransaction(
       )
     }
 
+    const payment: PaymentState = {
+      paymentMethod: data.paymentMethod ?? existing.paymentMethod,
+      cardId: data.cardId === undefined ? existing.cardId : data.cardId,
+      isRefund: data.isRefund ?? existing.isRefund,
+    }
+    const categoryId = data.categoryId ?? existing.categoryId
+    const issues = paymentIssues({
+      kind: existing.kind,
+      categoryId,
+      ...payment,
+    })
+    if (issues.length > 0) throw invalidPayment(issues)
+    // A new category must be the user's own and match the (immutable) kind.
     if (
       data.categoryId !== undefined &&
       data.categoryId !== existing.categoryId
     ) {
       await requireOwnedCategory(scope, data.categoryId, existing.kind)
     }
+    // The check runs INSIDE the write transaction: requireActiveCard takes a
+    // shared lock on the card until commit, so archiving cannot race it.
+    if (movesDebt(existing, data, payment)) {
+      for (const cardId of new Set([existing.cardId, payment.cardId])) {
+        if (cardId)
+          await requireActiveCard(scope, cardId, existing.currency, tx)
+      }
+    }
 
     const changes: Partial<NewTransaction> = {}
     const diff: FieldDiff = {}
+    /** Records one changed column: the write and its revision stay in step. */
+    const track = <TField extends keyof NewTransaction & string>(
+      field: TField,
+      before: RevisionValue,
+      after: NewTransaction[TField],
+    ): void => {
+      changes[field] = after
+      diff[field] = { before, after: after as RevisionValue }
+    }
+
+    if (payment.paymentMethod !== existing.paymentMethod) {
+      track('paymentMethod', existing.paymentMethod, payment.paymentMethod)
+    }
+    if (payment.cardId !== existing.cardId) {
+      track('cardId', existing.cardId, payment.cardId)
+    }
+    if (payment.isRefund !== existing.isRefund) {
+      track('isRefund', existing.isRefund, payment.isRefund)
+    }
     if (data.amount !== undefined && data.amount !== existing.amountMinor) {
-      changes.amountMinor = data.amount
-      diff.amountMinor = { before: existing.amountMinor, after: data.amount }
+      track('amountMinor', existing.amountMinor, data.amount)
     }
     if (data.date !== undefined && data.date !== existing.date) {
-      changes.date = data.date
-      diff.date = { before: existing.date, after: data.date }
+      track('date', existing.date, data.date)
     }
-    if (
-      data.categoryId !== undefined &&
-      data.categoryId !== existing.categoryId
-    ) {
-      changes.categoryId = data.categoryId
-      diff.categoryId = { before: existing.categoryId, after: data.categoryId }
+    if (categoryId !== existing.categoryId) {
+      track('categoryId', existing.categoryId, categoryId)
     }
     if (data.notes !== undefined && data.notes !== existing.notes) {
-      changes.notes = data.notes
-      diff.notes = { before: existing.notes, after: data.notes }
+      track('notes', existing.notes, data.notes)
     }
 
     // Tags replace the whole set when provided (omitted = keep as is).
@@ -440,7 +588,8 @@ export async function updateTransaction(
       },
       tx,
     )
-    // Fresh load so the DTO carries the joined category snapshot and tags.
+    // Fresh load so the DTO carries the joined category snapshot, the tags
+    // and the card's name.
     return toDtoWithRelations(
       scope,
       await repo.findById(scope, data.id, tx),
@@ -461,6 +610,10 @@ export async function softDeleteTransaction(
     if (!existing) throw new AppError('NOT_FOUND', 'Transaction not found.')
     if (existing.deletedAt) {
       throw new AppError('CONFLICT', 'This transaction is already in Trash.')
+    }
+    // Deleting moves debt off the card, so the card must be active (ADR-0018).
+    if (existing.cardId) {
+      await requireActiveCard(scope, existing.cardId, existing.currency, tx)
     }
     await repo.updateById(scope, id, { deletedAt: now, updatedAt: now }, tx)
     await repo.writeRevision(
@@ -490,6 +643,10 @@ export async function restoreTransaction(
     if (!existing) throw new AppError('NOT_FOUND', 'Transaction not found.')
     if (!existing.deletedAt) {
       throw new AppError('CONFLICT', 'This transaction is not in Trash.')
+    }
+    // Restoring moves debt back onto the card, so the card must be active.
+    if (existing.cardId) {
+      await requireActiveCard(scope, existing.cardId, existing.currency, tx)
     }
     await repo.updateById(scope, id, { deletedAt: null, updatedAt: now }, tx)
     await repo.writeRevision(
@@ -582,8 +739,9 @@ export async function emptyTrash(scope: Scope): Promise<{ count: number }> {
 export async function listTransactions(
   scope: Scope,
   input: unknown,
+  searchOptions?: { searchCardNames: boolean },
 ): Promise<{ items: TransactionDto[]; nextCursor: string | null }> {
-  return readPage(scope, parseListFilters(input), false)
+  return readPage(scope, parseListFilters(input), false, searchOptions)
 }
 
 /**
@@ -597,40 +755,24 @@ export function parseListFilters(input: unknown): ParsedListFilters {
   return parseTransactionInput(listQuery, input)
 }
 
-/** Trash page: only deleted rows, newest deletion first (AC3.4). */
+/**
+ * Trash page: only deleted rows, newest deletion first (AC3.4), behind the
+ * SAME filters as the live list — the wire shape is `listQuery` too.
+ */
 export async function listTrash(
   scope: Scope,
   input: unknown,
 ): Promise<{ items: TransactionDto[]; nextCursor: string | null }> {
-  const query = parseTransactionInput(trashQuery, input)
-  return readPage(
-    scope,
-    { cursor: query.cursor, pageSize: query.pageSize },
-    true,
-  )
+  return readPage(scope, parseTransactionInput(trashQuery, input), true)
 }
 
-/** The filters both pages share (post-parse); list-only fields stay optional. */
-type PageQuery = Pick<
-  ParsedListFilters,
-  | 'cursor'
-  | 'pageSize'
-  | 'month'
-  | 'kind'
-  | 'categoryId'
-  | 'categoryIds'
-  | 'tags'
-  | 'q'
-  | 'recurring'
-  | 'amountMin'
-  | 'amountMax'
-  | 'from'
-  | 'to'
->
+/** Every field of the parsed list filters (the whole contract, post-parse). */
+type PageQuery = ParsedListFilters
 
 /**
- * The one list→repo filter mapping for BOTH surfaces that read rows with
- * the list semantics (task 8.2): the paginated list and the CSV export.
+ * The one list→repo filter mapping for every surface that reads rows with
+ * the list semantics (task 8.2): the paginated list, Trash and the CSV
+ * export.
  * The singular deep-link `categoryId` folds into the same IN-list as a
  * union — alone it means exactly what it always meant; with both present
  * the filter widens rather than silently intersecting. An empty `q` means
@@ -647,6 +789,8 @@ function listFiltersOf(query: PageQuery): repo.ExportFilters {
     dateFrom: query.from,
     dateTo: query.to,
     kind: query.kind,
+    paymentMethod: query.paymentMethod,
+    cardId: query.cardId,
     categoryIds: categoryIds.length > 0 ? categoryIds : undefined,
     tags: query.tags,
     q: query.q === '' ? undefined : query.q,
@@ -660,11 +804,13 @@ async function readPage(
   scope: Scope,
   query: PageQuery,
   onlyDeleted: boolean,
+  searchOptions?: { searchCardNames: boolean },
 ): Promise<{ items: TransactionDto[]; nextCursor: string | null }> {
   const filters: repo.ListFilters = {
     onlyDeleted,
     limit: query.pageSize + 1, // one extra row detects the next page
     ...listFiltersOf(query),
+    ...searchOptions,
     cursor:
       query.cursor === undefined
         ? undefined
@@ -679,7 +825,12 @@ async function readPage(
     pageRows.map((row) => row.transaction.id),
   )
   const items = pageRows.map((row) =>
-    toDto(row.transaction, row.category, tagMap.get(row.transaction.id) ?? []),
+    toDto(
+      row.transaction,
+      row.category,
+      tagMap.get(row.transaction.id) ?? [],
+      row.cardName,
+    ),
   )
   const last = pageRows.at(-1)?.transaction
   return {
@@ -739,7 +890,13 @@ export interface TransactionsCsvExport {
   filename: string
 }
 
-/** Header row exactly as the PRD names the columns (AC13.2). */
+/**
+ * Header row exactly as the PRD names the columns (AC13.2), followed by the
+ * ADR-0018 payment columns: `Payment method` (cash_bank, card or unknown —
+ * a legacy expense not yet assigned), `Card` (the card's name) and `Refund`
+ * (yes/no). A repayment therefore reads at once as money that left Cash &
+ * Bank for the named card, and never as spending.
+ */
 const EXPORT_HEADER: string[] = [
   'Date',
   'Type',
@@ -749,6 +906,9 @@ const EXPORT_HEADER: string[] = [
   'Tags',
   'Notes',
   'Recurring rule',
+  'Payment method',
+  'Card',
+  'Refund',
 ]
 
 export async function exportTransactionsCsv(
@@ -773,6 +933,10 @@ export async function exportTransactionsCsv(
     (tagMap.get(row.transaction.id) ?? []).join(', '),
     row.transaction.notes ?? '',
     row.ruleTitle ?? '',
+    paymentMethodOf(row.transaction) ?? 'unknown',
+    // A repayment names its destination card; purchases name the card paid.
+    row.cardName ?? '',
+    row.transaction.isRefund ? 'yes' : 'no',
   ])
   return {
     csv: csvDocument([EXPORT_HEADER, ...lines]),

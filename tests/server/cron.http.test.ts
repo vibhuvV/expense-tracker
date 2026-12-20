@@ -28,7 +28,7 @@ import { env } from '../../src/lib/env' // FIRST: loads .env for the children
 import { existsSync } from 'node:fs'
 import { inArray, like } from 'drizzle-orm'
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import { migrate } from '../../src/db/run-migrations'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import {

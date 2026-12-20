@@ -21,6 +21,7 @@ interface TransactionsEmptyStateProps {
 }
 
 const COPY = {
+  transfer: { title: 'No card repayments yet', noun: 'card repayment' },
   all: { title: 'No transactions yet', noun: 'transaction' },
   expense: { title: 'No expenses yet', noun: 'expense' },
   income: { title: 'No income yet', noun: 'income' },

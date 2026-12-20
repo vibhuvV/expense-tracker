@@ -4,6 +4,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 
+import { invalidatePaymentCards } from '../../payment-cards/client/queries'
 import { budgetsKeys } from '../../budgets/client/keys'
 import { goalsKeys } from '../../goals/client/keys'
 import { invalidateHealthScore } from '../../health-score/client/keys'
@@ -72,6 +73,7 @@ export function invalidateTransactions(client: QueryClient, userId: string) {
     client.invalidateQueries({ queryKey: calendarKeys.root(userId) }),
     client.invalidateQueries({ queryKey: calendarDayKeys.root(userId) }),
     invalidateHealthScore(client, userId),
+    invalidatePaymentCards(client, userId),
   ])
 }
 

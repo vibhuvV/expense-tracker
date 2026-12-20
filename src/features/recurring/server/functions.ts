@@ -10,6 +10,7 @@
  * file holds none. "Today" is computed HERE, server-side, in the signed-in
  * user's time zone (ADR-0006) — the browser never derives a calendar day.
  */
+import { requireCardEntryEnabled } from '../../payment-cards/server/write-gate'
 import { createServerFn } from '@tanstack/react-start'
 
 import { todayIn } from '../../../lib/dates'
@@ -131,18 +132,20 @@ export const createRule = createServerFn({ method: 'POST' })
   .middleware([sessionMiddleware])
   .validator(recurringValidator(createRuleInput))
   .handler(({ data, context }) =>
-    runProtected(context.requestId, () =>
-      createRuleService(context.scope, data, new Date()),
-    ),
+    runProtected(context.requestId, () => {
+      if (data.cardId !== undefined) requireCardEntryEnabled()
+      return createRuleService(context.scope, data, new Date())
+    }),
   )
 
 export const updateRule = createServerFn({ method: 'POST' })
   .middleware([sessionMiddleware])
   .validator(recurringValidator(updateRuleInput))
   .handler(({ data, context }) =>
-    runProtected(context.requestId, () =>
-      updateRuleService(context.scope, data, new Date()),
-    ),
+    runProtected(context.requestId, () => {
+      if (data.cardId !== undefined) requireCardEntryEnabled()
+      return updateRuleService(context.scope, data, new Date())
+    }),
   )
 
 export const pauseRule = createServerFn({ method: 'POST' })

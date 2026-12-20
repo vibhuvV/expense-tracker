@@ -260,23 +260,17 @@ async function saveClaimedTransaction(
       categoryId: category.id,
       notes: args.notes ?? null,
       tags: args.tags ?? [],
-      category: {
-        id: category.id,
-        name: category.name,
-        color: category.color,
-        icon: category.icon,
-      },
     },
     now,
     tx,
   )
   const receipt: McpReceipt = {
     savedId: dto.id,
-    kind: dto.kind,
+    kind: args.kind,
     amountMinor: dto.amountMinor,
     amountDisplay: formatMoney(dto.amountMinor, dto.currency),
     currency: 'INR',
-    categoryId: dto.categoryId,
+    categoryId: category.id,
     category: category.name,
     date: dto.date,
     dateDisplay: formatDay(dto.date, prefs.dateFormat),
@@ -358,29 +352,43 @@ export async function getMcpTransactions(
   input: unknown,
 ): Promise<McpTransactionsPage> {
   const args = parseMcpInput(getTransactionsInput, input)
+  if (args.kind === 'transfer' && args.category !== undefined) {
+    throw new AppError('VALIDATION', 'Card repayments do not have a category.')
+  }
   const prefs = await loadPrefs(scope)
   const category =
     args.category !== undefined
-      ? await matchActiveCategory(scope, args.category, args.kind)
+      ? await matchActiveCategory(
+          scope,
+          args.category,
+          args.kind === 'transfer' ? undefined : args.kind,
+        )
       : undefined
 
-  const page = await listTransactions(scope, {
-    kind: args.kind,
-    from: args.from,
-    to: args.to,
-    categoryId: category?.id,
-    q: args.q,
-    amountMin: args.amountMin,
-    amountMax: args.amountMax,
-    cursor: args.cursor,
-    pageSize: args.limit,
-  })
+  const page = await listTransactions(
+    scope,
+    {
+      kind: args.kind,
+      paymentMethod: args.paymentMethod,
+      from: args.from,
+      to: args.to,
+      categoryId: category?.id,
+      q: args.q,
+      amountMin: args.amountMin,
+      amountMax: args.amountMax,
+      cursor: args.cursor,
+      pageSize: args.limit,
+    },
+    { searchCardNames: false },
+  )
 
   const items: McpTransactionEntry[] = page.items.map((dto) => ({
     id: dto.id,
     date: dto.date,
     dateDisplay: formatDay(dto.date, prefs.dateFormat),
     kind: dto.kind,
+    paymentMethod: dto.paymentMethod,
+    isRefund: dto.isRefund,
     amountMinor: dto.amountMinor,
     amountDisplay: formatMoney(dto.amountMinor, dto.currency),
     currency: dto.currency,
@@ -451,6 +459,10 @@ export async function getMcpDashboardSummary(
     income: dashboard.kpis.income.map(moneyRow),
     expenses: dashboard.kpis.expenses.map(moneyRow),
     net: dashboard.kpis.savings.map(moneyRow),
+    cashFlow: dashboard.cashFlow.map((total) => ({
+      ...moneyRow(total),
+      unknownExpenseCount: total.unknownExpenseCount,
+    })),
     budgets: budgets.map((budget) => ({
       category: budget.categoryName,
       status: budget.status,

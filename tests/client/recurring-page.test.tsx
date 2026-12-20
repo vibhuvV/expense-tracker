@@ -17,6 +17,15 @@ import {
 // The page module transitively imports server-function chains (and through
 // them the Start server graph); these tests exercise the cached-query UI,
 // so the RPC layer is mocked out and never loads.
+vi.mock('../../src/features/payment-cards/server/functions', () => ({
+  listPaymentCards: vi.fn().mockResolvedValue({
+    asOf: '2026-06-15',
+    items: [],
+    nextCursor: null,
+    entryEnabled: false,
+  }),
+}))
+
 vi.mock('../../src/features/recurring/server/functions', () => ({
   listRuleTrash: vi.fn(),
   restoreRule: vi.fn(),

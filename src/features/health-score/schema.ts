@@ -62,6 +62,8 @@ export const healthMonthTotalsDto = z.object({
   month: monthInput,
   incomeMinor: safeAmount,
   expenseMinor: safeAmount,
+  /** Purchases and refunds can cancel to zero without an empty month. */
+  hasExpenses: z.boolean().optional(),
 })
 export type HealthMonthTotals = z.infer<typeof healthMonthTotalsDto>
 

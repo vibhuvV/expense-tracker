@@ -6,7 +6,7 @@ _Status: accepted (2026-12-11)_
 Relational data that needs constraints (ownership, uniqueness) and aggregate reporting (sum by month and category), hosted on managed platforms later.
 
 ## Decision
-PostgreSQL 18 (Docker Compose locally) + Drizzle ORM 0.45.x. Schema is written in TypeScript; `drizzle-kit generate` produces SQL migrations that are reviewed, committed and applied with the Drizzle migrator. Code-first with migration files (Drizzle's option 3).
+PostgreSQL 18 (Docker Compose locally) + Drizzle ORM 0.45.x. Schema is written in TypeScript; `drizzle-kit generate` produces SQL migrations that are reviewed, committed and applied with `pnpm db:migrate`. The runner uses Drizzle's journal and ledger and commits each file separately with its ledger row. This lets PostgreSQL commit an enum addition before a later migration uses the value. Code-first with migration files (Drizzle's option 3).
 
 ## Why
 SQL is the right tool for "sum by month and category", and database constraints are the last line of defence for money data. Drizzle is a thin layer over SQL you can read, with no query engine binary.

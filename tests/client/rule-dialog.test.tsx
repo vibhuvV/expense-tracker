@@ -14,6 +14,15 @@ import type {
   RuleDraft,
 } from '../../src/features/recurring/schema'
 
+vi.mock('../../src/features/payment-cards/server/functions', () => ({
+  listPaymentCards: vi.fn().mockResolvedValue({
+    asOf: '2026-06-15',
+    items: [],
+    nextCursor: null,
+    entryEnabled: false,
+  }),
+}))
+
 // Mirror the transaction-dialog test setup: without the app stylesheet a
 // modal re-centres when content grows, shifting fields under the pointer.
 document.head.insertAdjacentHTML(

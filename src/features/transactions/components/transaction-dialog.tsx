@@ -10,20 +10,28 @@ import {
 import { useForm } from '@tanstack/react-form'
 import { z } from 'zod'
 
-import { TooltipButton } from '../../../components/tooltip-button'
-import { getCategoryIcon } from '../../categories/client/appearance'
-import type { CategoryDto } from '../../categories/schema'
-import { addDays } from '../../../lib/dates'
 import { DatePicker } from '../../../components/date-picker'
 import { Money } from '../../../components/money'
 import { Modal } from '../../../components/modal'
+import { rawTextInput } from '../../../components/raw-text'
+import { TooltipButton } from '../../../components/tooltip-button'
+import { addDays } from '../../../lib/dates'
 import { formatMoney, parseAmount } from '../../../lib/money'
+import { useDateFormat } from '../../../hooks/use-date-format'
+import { formatDay } from '../../../components/format'
+import { getCategoryIcon } from '../../categories/client/appearance'
+import type { CategoryDto } from '../../categories/schema'
 import {
+  CASH_BANK,
+  UNASSIGNED,
   formValuesFor,
+  isCardId,
   parseTagText,
+  paymentChanges,
   recentCategoryIds,
   sameTags,
   type CreateTransactionPayload,
+  type TransactionFormValues,
   type UpdateTransactionChanges,
 } from '../client/draft'
 import { readTransactionError } from '../client/request-error'
@@ -33,25 +41,52 @@ import {
   type TransactionKind,
 } from '../schema'
 
-const KIND_OPTIONS = ['expense', 'income'] as const
+const KIND_OPTIONS = ['expense', 'income', 'transfer'] as const
+
+/** Fields the server may report inline; anything else becomes a form-level alert. */
 const VISIBLE_FIELDS = ['amount', 'date', 'categoryId', 'notes', 'tags']
 
 /**
  * The dialog validates the RAW draft (the amount is still the user's string)
  * against the feature contract's own field schemas — one source of truth,
- * no duplicated messages. The `.in` half of each pipe keeps the contract's
- * checks and messages but drops the TRANSFORMS: a standard-schema validator
- * whose parse produces a different shape would let TanStack Form replace the
- * form values with parsed output (the amount would reach the server as a
- * number — the server's schema would then rightly refuse it).
+ * no duplicated messages. `rawTextInput` keeps the contract's checks while
+ * the parsed value stays out of the form: the amount reaches the server as
+ * the user typed it, and the server's schema is the one parse (ADR-0005).
  */
-const draftSchema = z.strictObject({
-  amount: createTransactionInput.shape.amount.in,
-  date: createTransactionInput.shape.date,
-  categoryId: createTransactionInput.shape.categoryId,
-  notes: createTransactionInput.shape.notes.unwrap().in,
-  tags: createTransactionInput.shape.tags.unwrap(),
+const amountField = rawTextInput(createTransactionInput.shape.amount)
+const dateField = createTransactionInput.shape.date
+const notesField = rawTextInput(createTransactionInput.shape.notes.unwrap())
+const tagsField = createTransactionInput.shape.tags.unwrap()
+
+/**
+ * One schema per visible mode. The form-level validator picks the schema
+ * that matches what is on screen, so an error can only ever point at a
+ * control the user can see — a repayment has no category, and its card is
+ * the required destination.
+ */
+const ordinaryDraftSchema = z.object({
+  amount: amountField,
+  date: dateField,
+  categoryId: z.uuid('Choose a category.'),
+  // Any selection is valid for an expense (Cash & Bank, a card or, on a
+  // legacy row, Unassigned); income does not show the control at all.
+  method: z.string(),
+  notes: notesField,
+  tags: tagsField,
 })
+const repaymentDraftSchema = z.object({
+  amount: amountField,
+  date: dateField,
+  method: z.uuid('Choose the card you paid.'),
+  notes: notesField,
+  tags: tagsField,
+})
+
+/** The select's option shape; the page passes its active cards. */
+export interface PaymentCardOption {
+  id: string
+  name: string
+}
 
 interface TransactionDialogProps {
   userId?: string
@@ -61,11 +96,18 @@ interface TransactionDialogProps {
    * The user's active categories per kind (the page owns the query — this
    * component stays a pure view). Archived categories never appear.
    */
-  categories: Record<TransactionKind, CategoryDto[]>
+  categories: Record<'expense' | 'income', CategoryDto[]>
+  /** The user's active cards, for the payment picker and repayments. */
+  cards?: PaymentCardOption[]
+  cardEntryEnabled?: boolean
+  onMoreCards?: () => void
+  cardsPending?: boolean
+  cardsError?: string
+  onCardsRetry?: () => void
   categoriesPending?: boolean
   categoriesError?: string
   onCategoriesRetry?: () => void
-  /** Cached recent transactions, newest first — feeds the recent-categories group. */
+  /** Cached recent transactions, newest first — feeds the recent-categories group and the duplicate check. */
   recentTransactions?: TransactionDto[]
   /** Existing tag names for type-ahead. */
   tagSuggestions?: string[]
@@ -76,9 +118,12 @@ interface TransactionDialogProps {
 }
 
 export interface TransactionDialogHandle {
-  /** Opens blank-create; `kind` preselects the kind radio (URL filter — the
-   * empty state's "Add your first expense/income" opens the matching kind). */
-  openCreate: (options?: { kind?: TransactionKind }) => void
+  /**
+   * Opens blank-create; `kind` preselects the kind radio (URL filter — the
+   * empty state's "Add your first expense/income" opens the matching kind)
+   * and `cardId` preselects a repayment's destination (Settings → Pay card).
+   */
+  openCreate: (options?: { kind?: TransactionKind; cardId?: string }) => void
   openEdit: (transaction: TransactionDto) => void
 }
 
@@ -138,16 +183,23 @@ function CategorySwatch({ category }: { category: CategoryDto }) {
 type Mode = 'closed' | 'create' | 'edit'
 
 /**
- * Add/edit transaction dialog (AC3.1, AC3.3, AC4.1–AC4.4). The page opens it
- * imperatively (`openCreate` / `openEdit`) from the `n` shortcut, the mobile
- * floating button, the header button and the detail panel. `showModal` runs
- * SYNCHRONOUSLY inside those handlers on purpose: probes (tmp tests, this
- * branch) showed that a modal opened from an effect breaks subsequent
- * trusted radio clicks in Chromium — a synchronous call inside the user
- * gesture is the pattern the categories dialog uses. The native <dialog>
- * provides the focus trap and Escape-to-close; focus returns to the opener.
- * The amount travels as the RAW user string — only the server's schema
- * parses it into paise.
+ * Add/edit transaction dialog (AC3.1, AC3.3, AC4.1–AC4.4, ADR-0018). The
+ * page opens it imperatively (`openCreate` / `openEdit`) from the `n`
+ * shortcut, the mobile floating button, the header button and the detail
+ * panel. `showModal` runs SYNCHRONOUSLY inside those handlers on purpose:
+ * probes (tmp tests, this branch) showed that a modal opened from an effect
+ * breaks subsequent trusted radio clicks in Chromium — a synchronous call
+ * inside the user gesture is the pattern the categories dialog uses. The
+ * native <dialog> provides the focus trap and Escape-to-close; focus returns
+ * to the opener. The amount travels as the RAW user string — only the
+ * server's schema parses it into paise.
+ *
+ * Three kinds. Expense and income need a category; an expense also picks a
+ * payment method (Cash & Bank by default, or one of the user's cards, with
+ * an optional "refund" flag). "Pay card" records a repayment: the source is
+ * always Cash & Bank, the destination card is required and there is no
+ * category. Partial, repeated and early repayments are all allowed — the
+ * only guard is a non-blocking warning for a likely duplicate.
  */
 export const TransactionDialog = forwardRef<
   TransactionDialogHandle,
@@ -157,6 +209,12 @@ export const TransactionDialog = forwardRef<
     today,
     userId,
     categories,
+    cards = [],
+    cardEntryEnabled = true,
+    onMoreCards,
+    cardsPending = false,
+    cardsError,
+    onCardsRetry,
     categoriesPending = false,
     categoriesError,
     onCategoriesRetry,
@@ -169,6 +227,7 @@ export const TransactionDialog = forwardRef<
   ref,
 ) {
   const id = useId()
+  const style = useDateFormat()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const amountRef = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<Mode>('closed')
@@ -177,14 +236,27 @@ export const TransactionDialog = forwardRef<
   const [fields, setFields] = useState<Record<string, string>>({})
   const [tagDraft, setTagDraft] = useState('')
   const [kind, setKind] = useState<TransactionKind>('expense')
-  const categoryKey = userId
-    ? `expense-tracker:last-category:${userId}:${kind}`
-    : undefined
+  // A refund is a flagged card expense: it reduces spending and card debt.
+  const [refund, setRefund] = useState(false)
+  const transfer = kind === 'transfer'
   const editing = mode === 'edit'
+  // Only a legacy expense whose method was never recorded offers
+  // "Unassigned"; new entries always get a method.
+  const unassigned =
+    editing &&
+    editTarget?.kind === 'expense' &&
+    (editTarget.paymentMethod ?? null) === null
+  const categoryKey =
+    userId && !transfer
+      ? `expense-tracker:last-category:${userId}:${kind}`
+      : undefined
   const initialDraft = useMemo(
     () => formValuesFor(editTarget ?? undefined, today),
     [editTarget, today],
   )
+
+  /** The draft as it looked when the dialog opened — the diff base for edits. */
+  const openedWith = useRef<TransactionFormValues>(initialDraft)
 
   const form = useForm({
     defaultValues: initialDraft,
@@ -196,40 +268,95 @@ export const TransactionDialog = forwardRef<
     // validation; onSubmit still only fires when the draft is valid.
     canSubmitWhenInvalid: true,
     validators: {
-      // Validates the RAW draft minus kind (kind lives in dialog state);
-      // parsing happens on the server, where the transform runs exactly once.
-      onSubmit: draftSchema,
+      // Validates the RAW draft minus kind (kind lives in dialog state)
+      // against the schema that matches the visible fields; parsing happens
+      // on the server, where the transform runs exactly once.
+      onSubmit: ({ value }) => {
+        const schema = transfer ? repaymentDraftSchema : ordinaryDraftSchema
+        const parsed = schema.safeParse(value)
+        if (parsed.success) return
+        const errors: Partial<Record<keyof TransactionFormValues, string[]>> =
+          {}
+        for (const [name, list] of Object.entries(
+          z.flattenError(parsed.error).fieldErrors,
+        )) {
+          if (list.length > 0) {
+            errors[name as keyof TransactionFormValues] = list
+          }
+        }
+        return errors
+      },
     },
     onSubmit: async ({ value }) => {
       setMessage(undefined)
       setFields({})
-      const original = formValuesFor(editTarget ?? undefined, today)
       try {
         if (editing && editTarget) {
           const changes: UpdateTransactionChanges = {}
-          if (value.amount !== original.amount) changes.amount = value.amount
+          if (value.amount !== openedWith.current.amount) {
+            changes.amount = value.amount
+          }
           if (value.date !== editTarget.date) changes.date = value.date
-          if (value.categoryId !== editTarget.categoryId)
-            changes.categoryId = value.categoryId
-          if (value.notes.trim() !== (editTarget.notes ?? ''))
+          if (transfer) {
+            // A repayment's source is always Cash & Bank: only its
+            // destination can change.
+            if (value.method !== openedWith.current.method) {
+              changes.cardId = value.method
+            }
+          } else {
+            if (value.categoryId !== (editTarget.categoryId ?? '')) {
+              changes.categoryId = value.categoryId
+            }
+            // Payment fields travel only when the selection really changed,
+            // so an unassigned expense edited for another reason keeps its
+            // unknown method (the server preserves what is omitted).
+            const payment = paymentChanges({
+              originalMethod: openedWith.current.method,
+              method: value.method,
+              refund,
+              wasRefund: editTarget.isRefund === true,
+            })
+            if (payment) Object.assign(changes, payment)
+          }
+          if (value.notes.trim() !== (editTarget.notes ?? '')) {
             changes.notes = value.notes
+          }
           if (!sameTags(value.tags, editTarget.tags)) changes.tags = value.tags
           // A no-op save just closes; otherwise close only after success.
-          if (Object.keys(changes).length > 0)
+          if (Object.keys(changes).length > 0) {
             await onUpdate(editTarget.id, changes)
-        } else {
-          const payload: CreateTransactionPayload = {
-            kind,
-            amount: value.amount,
-            date: value.date,
-            categoryId: value.categoryId,
-            tags: value.tags,
           }
+        } else {
+          // Built one shape per kind so every payload matches one contract
+          // variant exactly: ordinary entries send no payment fields (the
+          // server defaults them), a card purchase names its card, and a
+          // repayment is a transfer from Cash & Bank to the chosen card.
+          const common = { amount: value.amount, date: value.date }
+          const cardId = isCardId(value.method) ? value.method : ''
+          const payload: CreateTransactionPayload = transfer
+            ? {
+                ...common,
+                kind: 'transfer',
+                paymentMethod: CASH_BANK,
+                cardId: value.method,
+              }
+            : kind === 'expense' && cardId !== ''
+              ? {
+                  ...common,
+                  kind,
+                  categoryId: value.categoryId,
+                  paymentMethod: 'card',
+                  cardId,
+                  isRefund: refund,
+                }
+              : { ...common, kind, categoryId: value.categoryId }
+          payload.tags = value.tags
           if (value.notes.trim() !== '') payload.notes = value.notes
           await onCreate(payload)
           try {
-            if (categoryKey)
-              sessionStorage.setItem(categoryKey, payload.categoryId)
+            if (categoryKey) {
+              sessionStorage.setItem(categoryKey, value.categoryId)
+            }
           } catch {
             // Storage can be disabled. The transaction has already saved.
           }
@@ -240,11 +367,16 @@ export const TransactionDialog = forwardRef<
           error,
           'Could not save the transaction. Try again.',
         )
+        // The wire calls the select's field `cardId`; the dialog calls it `method`.
         const reported = Object.keys(details.fields)
-        setFields(details.fields)
+        const inline: Record<string, string> = { ...details.fields }
+        if (details.fields.cardId) inline.method = details.fields.cardId
+        setFields(inline)
         if (
           reported.length === 0 ||
-          reported.some((field) => !VISIBLE_FIELDS.includes(field))
+          reported.some(
+            (field) => !VISIBLE_FIELDS.includes(field) && field !== 'cardId',
+          )
         ) {
           setMessage(details.message)
         }
@@ -256,7 +388,8 @@ export const TransactionDialog = forwardRef<
       }
     },
   })
-  const categoryList = categories[kind]
+  // Repayments have no category, so nothing loads for them.
+  const categoryList = kind === 'transfer' ? [] : categories[kind]
   // Category data can arrive after quick-add opens. Keep the user's own
   // selection, and never restore an archived or foreign category.
   useEffect(() => {
@@ -300,19 +433,67 @@ export const TransactionDialog = forwardRef<
     (category) => !recentIds.includes(category.id),
   )
 
+  /**
+   * The cards the select offers. A saved row whose card has since been
+   * archived keeps it as an option (named as the row remembers it), so the
+   * current selection can still be shown and left unchanged.
+   */
+  const cardOptions = useMemo(() => {
+    const savedId = editTarget?.cardId ?? null
+    if (!savedId || cards.some((card) => card.id === savedId)) return cards
+    return [
+      ...cards,
+      { id: savedId, name: editTarget?.cardName ?? 'Saved card' },
+    ]
+  }, [cards, editTarget])
+
   const clearField = (name: string) => {
-    if (fields[name]) setFields((previous) => ({ ...previous, [name]: '' }))
+    if (fields[name]) {
+      setFields((previous) => {
+        const next = { ...previous }
+        delete next[name]
+        return next
+      })
+    }
     if (message) setMessage(undefined)
+  }
+
+  /** Switching kind drops what cannot carry over to the new kind's fields. */
+  const switchKind = (next: TransactionKind) => {
+    clearField('categoryId')
+    clearField('method')
+    if (form.getFieldValue('categoryId')) {
+      form.setFieldValue('categoryId', '', { dontUpdateMeta: true })
+    }
+    // A chosen card is a sensible default in every kind that uses cards;
+    // Cash & Bank and "Unassigned" are not, and a repayment must pick one.
+    const current = form.getFieldValue('method')
+    const keepCard = isCardId(current) ? current : ''
+    form.setFieldValue(
+      'method',
+      next === 'transfer'
+        ? keepCard
+        : next === 'income'
+          ? CASH_BANK
+          : keepCard || CASH_BANK,
+      { dontUpdateMeta: true },
+    )
+    setRefund(false)
+    setKind(next)
   }
 
   // MUST stay synchronous so callers can invoke it from their own event
   // handlers (see the component comment for the Chromium radio quirk).
   const openDialog = (
     target: TransactionDto | null,
-    initialKind: TransactionKind = 'expense',
+    options?: { kind?: TransactionKind; cardId?: string },
   ) => {
-    form.reset(formValuesFor(target ?? undefined, today))
-    setKind(target?.kind ?? initialKind)
+    const values = formValuesFor(target ?? undefined, today)
+    if (!target && options?.cardId) values.method = options.cardId
+    openedWith.current = values
+    form.reset(values)
+    setKind(target?.kind ?? options?.kind ?? 'expense')
+    setRefund(target?.isRefund === true)
     setTagDraft('')
     setFields({})
     setMessage(undefined)
@@ -330,7 +511,12 @@ export const TransactionDialog = forwardRef<
         setEditTarget(null)
         // Preselect the URL's kind filter so the picker starts consistent
         // with what the user is looking at; blank-create resets the category.
-        openDialog(null, options?.kind)
+        openDialog(
+          null,
+          cardEntryEnabled || options?.kind !== 'transfer'
+            ? options
+            : undefined,
+        )
       },
       openEdit(transaction) {
         setEditTarget(transaction)
@@ -339,7 +525,7 @@ export const TransactionDialog = forwardRef<
     }),
     // openDialog only closes over stable setters and the `today`/`onOpenChange`
     // props listed here, so the handle can always call the latest behaviour.
-    [form, today, onOpenChange],
+    [form, today, onOpenChange, cardEntryEnabled],
   )
 
   const close = () => dialogRef.current?.close()
@@ -350,6 +536,8 @@ export const TransactionDialog = forwardRef<
     setEditTarget(null)
     onOpenChange?.(false)
   }
+
+  const methodHintId = `${id}-method-hint`
 
   return (
     <Modal
@@ -408,10 +596,13 @@ export const TransactionDialog = forwardRef<
               <fieldset className="space-y-1">
                 <legend className="block text-sm font-medium">Type</legend>
                 <div className="flex gap-2">
-                  {KIND_OPTIONS.map((option) => (
+                  {KIND_OPTIONS.filter(
+                    (option) =>
+                      option !== 'transfer' || cardEntryEnabled || transfer,
+                  ).map((option) => (
                     <label
                       key={option}
-                      className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-field border px-3 text-sm capitalize ${
+                      className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-field border px-2 text-sm capitalize ${
                         kind === option
                           ? 'border-primary bg-primary/10 font-medium'
                           : 'border-base-300'
@@ -424,19 +615,9 @@ export const TransactionDialog = forwardRef<
                         className="radio radio-xs radio-primary"
                         checked={kind === option}
                         disabled={editing}
-                        onChange={() => {
-                          // Category IDs belong to one kind; a kind switch
-                          // must not keep a foreign selection.
-                          clearField('categoryId')
-                          if (form.getFieldValue('categoryId')) {
-                            form.setFieldValue('categoryId', '', {
-                              dontUpdateMeta: true,
-                            })
-                          }
-                          setKind(option)
-                        }}
+                        onChange={() => switchKind(option)}
                       />
-                      {option}
+                      {option === 'transfer' ? 'Pay card' : option}
                     </label>
                   ))}
                 </div>
@@ -469,6 +650,10 @@ export const TransactionDialog = forwardRef<
                               form.setFieldValue('categoryId', draft.categoryId)
                               form.setFieldValue('tags', [...draft.tags])
                               form.setFieldValue('notes', draft.notes)
+                              // Repeating a card purchase starts on the same card.
+                              if (isCardId(draft.method)) {
+                                form.setFieldValue('method', draft.method)
+                              }
                               setFields({})
                               setMessage(undefined)
                               requestAnimationFrame(() =>
@@ -493,12 +678,7 @@ export const TransactionDialog = forwardRef<
                 </form.Subscribe>
               )}
 
-              <form.Field
-                name="amount"
-                validators={{
-                  onBlur: createTransactionInput.shape.amount.in,
-                }}
-              >
+              <form.Field name="amount" validators={{ onBlur: amountField }}>
                 {(field) => {
                   const error =
                     fields.amount || fieldError(field.state.meta.errors)
@@ -554,10 +734,7 @@ export const TransactionDialog = forwardRef<
                 }}
               </form.Field>
 
-              <form.Field
-                name="date"
-                validators={{ onBlur: createTransactionInput.shape.date }}
-              >
+              <form.Field name="date" validators={{ onBlur: dateField }}>
                 {(field) => {
                   const error =
                     fields.date || fieldError(field.state.meta.errors)
@@ -602,87 +779,248 @@ export const TransactionDialog = forwardRef<
                 }}
               </form.Field>
 
-              <form.Field
-                name="categoryId"
-                validators={{ onBlur: z.uuid('Choose a category.') }}
-              >
-                {(field) => {
-                  const error =
-                    fields.categoryId || fieldError(field.state.meta.errors)
-                  const selected = categoryList.find(
-                    (category) => category.id === field.state.value,
-                  )
-                  return (
-                    <div className="space-y-1">
-                      <label
-                        htmlFor={`${id}-category`}
-                        className="block text-sm font-medium"
-                      >
-                        Category
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <select
-                          id={`${id}-category`}
-                          className="select w-full min-w-0"
-                          value={field.state.value}
-                          disabled={categoriesPending}
-                          aria-invalid={!!error}
-                          aria-describedby={
-                            error ? `${id}-category-error` : undefined
-                          }
-                          onBlur={field.handleBlur}
-                          onChange={(event) => {
-                            clearField('categoryId')
-                            field.handleChange(event.target.value)
-                          }}
-                        >
-                          <option value="" disabled>
-                            {categoriesPending
-                              ? 'Loading categories…'
-                              : 'Choose a category…'}
-                          </option>
-                          {recentCategories.length > 0 && (
-                            <optgroup label="Recently used">
-                              {recentCategories.map((category) => (
-                                <option key={category.id} value={category.id}>
-                                  {category.name}
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                          {otherCategories.length > 0 && (
-                            <optgroup label="All categories">
-                              {otherCategories.map((category) => (
-                                <option key={category.id} value={category.id}>
-                                  {category.name}
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                        </select>
-                        {selected && <CategorySwatch category={selected} />}
-                      </div>
-                      {categoriesError && (
-                        <div className="flex items-center justify-between gap-2 text-sm">
-                          <p role="alert" className="text-error">
-                            {categoriesError}
-                          </p>
-                          {onCategoriesRetry && (
-                            <button
-                              type="button"
-                              className="btn btn-xs"
-                              onClick={onCategoriesRetry}
-                            >
-                              Try again
-                            </button>
-                          )}
+              {kind !== 'income' && cardEntryEnabled && (
+                <form.Field name="method">
+                  {(field) => {
+                    const error =
+                      fields.method || fieldError(field.state.meta.errors)
+                    // A repayment's destination, or the card behind an
+                    // expense. Cash & Bank and Unassigned are not cards.
+                    const cardId = isCardId(field.state.value)
+                      ? field.state.value
+                      : ''
+                    const card = cardOptions.find(
+                      (option) => option.id === cardId,
+                    )
+                    const describedBy = [
+                      error && `${id}-method-error`,
+                      methodHintId,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
+                    return (
+                      <div className="space-y-2">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={`${id}-method`}
+                            className="block text-sm font-medium"
+                          >
+                            {transfer ? 'Card to pay' : 'Payment method'}
+                          </label>
+                          <select
+                            id={`${id}-method`}
+                            className="select w-full min-w-0"
+                            value={field.state.value}
+                            aria-invalid={!!error}
+                            aria-describedby={describedBy || undefined}
+                            onChange={(event) => {
+                              // A different method is never a refund of the
+                              // previous one: the flag restarts with the card.
+                              clearField('method')
+                              setRefund(false)
+                              field.handleChange(event.target.value)
+                            }}
+                          >
+                            {transfer && (
+                              <option value="" disabled>
+                                {cardsPending
+                                  ? 'Loading cards…'
+                                  : 'Choose a card…'}
+                              </option>
+                            )}
+                            {!transfer && (
+                              <option value={CASH_BANK}>Cash &amp; Bank</option>
+                            )}
+                            {!transfer && unassigned && (
+                              <option value={UNASSIGNED}>Unassigned</option>
+                            )}
+                            {cardOptions.map((option) => (
+                              <option key={option.id} value={option.id}>
+                                {option.name}
+                              </option>
+                            ))}
+                          </select>
+                          <ErrorText
+                            id={`${id}-method-error`}
+                            message={error}
+                          />
                         </div>
-                      )}
-                      <ErrorText id={`${id}-category-error`} message={error} />
-                    </div>
-                  )
-                }}
-              </form.Field>
+                        {cardsError && (
+                          <div className="flex items-center justify-between gap-2 text-sm">
+                            <p role="alert" className="text-error">
+                              {cardsError}
+                            </p>
+                            {onCardsRetry && (
+                              <button
+                                type="button"
+                                className="btn btn-xs"
+                                onClick={onCardsRetry}
+                              >
+                                Try again
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {onMoreCards && (
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            onClick={onMoreCards}
+                          >
+                            Load more cards
+                          </button>
+                        )}
+                        {/* Kept in the DOM (also for assistive tech): the
+                            hints are essential on touch, where nothing is
+                            explained on hover. */}
+                        <p
+                          id={methodHintId}
+                          className="text-xs text-base-content/70"
+                        >
+                          {transfer
+                            ? 'Pays this card from Cash & Bank. It lowers your cash and the card’s balance — it is not spending. Partial, repeated and early payments are fine.'
+                            : card
+                              ? refund
+                                ? 'A refund reduces this month’s spending and the card’s balance.'
+                                : 'A card purchase counts as spending now. Pay the card back later with Pay card.'
+                              : field.state.value === UNASSIGNED
+                                ? 'This expense has no payment method yet. Choose Cash & Bank or a card so your cash flow is complete.'
+                                : cards.length === 0 &&
+                                    !cardsPending &&
+                                    !cardOptions.length
+                                  ? 'No cards yet — add one under Settings → Payment methods.'
+                                  : ''}
+                        </p>
+                        {transfer && card && (
+                          <form.Subscribe selector={(state) => state.values}>
+                            {(values) => {
+                              const duplicate = likelyDuplicate(
+                                recentTransactions ?? [],
+                                {
+                                  cardId,
+                                  amount: values.amount,
+                                  date: values.date,
+                                  today,
+                                  style,
+                                  excludeId: editTarget?.id,
+                                },
+                              )
+                              return duplicate ? (
+                                <p
+                                  role="status"
+                                  className="text-sm text-warning wrap-anywhere"
+                                >
+                                  {duplicate}
+                                </p>
+                              ) : null
+                            }}
+                          </form.Subscribe>
+                        )}
+                        {!transfer && card && (
+                          <label className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              className="checkbox checkbox-sm"
+                              checked={refund}
+                              onChange={(event) =>
+                                setRefund(event.target.checked)
+                              }
+                            />
+                            Refund to this card
+                          </label>
+                        )}
+                      </div>
+                    )
+                  }}
+                </form.Field>
+              )}
+
+              {!transfer && (
+                <form.Field
+                  name="categoryId"
+                  validators={{ onBlur: z.uuid('Choose a category.') }}
+                >
+                  {(field) => {
+                    const error =
+                      fields.categoryId || fieldError(field.state.meta.errors)
+                    const selected = categoryList.find(
+                      (category) => category.id === field.state.value,
+                    )
+                    return (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`${id}-category`}
+                          className="block text-sm font-medium"
+                        >
+                          Category
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <select
+                            id={`${id}-category`}
+                            className="select w-full min-w-0"
+                            value={field.state.value}
+                            disabled={categoriesPending}
+                            aria-invalid={!!error}
+                            aria-describedby={
+                              error ? `${id}-category-error` : undefined
+                            }
+                            onBlur={field.handleBlur}
+                            onChange={(event) => {
+                              clearField('categoryId')
+                              field.handleChange(event.target.value)
+                            }}
+                          >
+                            <option value="" disabled>
+                              {categoriesPending
+                                ? 'Loading categories…'
+                                : 'Choose a category…'}
+                            </option>
+                            {recentCategories.length > 0 && (
+                              <optgroup label="Recently used">
+                                {recentCategories.map((category) => (
+                                  <option key={category.id} value={category.id}>
+                                    {category.name}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {otherCategories.length > 0 && (
+                              <optgroup label="All categories">
+                                {otherCategories.map((category) => (
+                                  <option key={category.id} value={category.id}>
+                                    {category.name}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                          </select>
+                          {selected && <CategorySwatch category={selected} />}
+                        </div>
+                        {categoriesError && (
+                          <div className="flex items-center justify-between gap-2 text-sm">
+                            <p role="alert" className="text-error">
+                              {categoriesError}
+                            </p>
+                            {onCategoriesRetry && (
+                              <button
+                                type="button"
+                                className="btn btn-xs"
+                                onClick={onCategoriesRetry}
+                              >
+                                Try again
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        <ErrorText
+                          id={`${id}-category-error`}
+                          message={error}
+                        />
+                      </div>
+                    )
+                  }}
+                </form.Field>
+              )}
 
               <form.Field name="tags">
                 {(field) => {
@@ -833,3 +1171,38 @@ export const TransactionDialog = forwardRef<
     </Modal>
   )
 })
+
+/**
+ * A likely duplicate repayment (ADR-0018): the same card, the same day and
+ * the same amount as a repayment already in the cached recent rows. It is a
+ * warning, never a block — repeated payments are legitimate.
+ */
+function likelyDuplicate(
+  recent: readonly TransactionDto[],
+  options: {
+    cardId: string
+    amount: string
+    date: string
+    today: string
+    style: ReturnType<typeof useDateFormat>
+    excludeId: string | undefined
+  },
+): string | undefined {
+  let amountMinor: number
+  try {
+    amountMinor = parseAmount(options.amount)
+  } catch {
+    return undefined
+  }
+  const match = recent.find(
+    (item) =>
+      item.id !== options.excludeId &&
+      item.kind === 'transfer' &&
+      (item.cardId ?? null) === options.cardId &&
+      item.date === options.date &&
+      item.amountMinor === amountMinor &&
+      !item.deletedAt,
+  )
+  if (!match) return undefined
+  return `A repayment of ${formatMoney(match.amountMinor, match.currency)} to this card is already recorded on ${formatDay(match.date, options.style)}. Check before saving.`
+}

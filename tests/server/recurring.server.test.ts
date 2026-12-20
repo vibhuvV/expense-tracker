@@ -1110,6 +1110,7 @@ describe('rules service: draft from transaction (AC5.9)', () => {
       await getRuleDraftFromTransaction(scopeA, { transactionId: txn.id }),
     ).toEqual({
       transactionId: txn.id,
+      cardId: null,
       kind: 'expense',
       amountMinor: 125_050,
       currency: 'INR',

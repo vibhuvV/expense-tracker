@@ -31,7 +31,7 @@ interface TransactionFilterBarProps {
   /** Existing tag names for type-ahead (from the transaction cache). */
   tagSuggestions: string[]
   /** The user's categories per kind for the multi-select (page-owned query). */
-  categories: Record<TransactionKind, CategoryDto[]>
+  categories: Record<Exclude<TransactionKind, 'transfer'>, CategoryDto[]>
   categoriesPending?: boolean
   categoriesError?: string
   onCategoriesRetry?: () => void

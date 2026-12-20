@@ -86,19 +86,28 @@ function generatedNotes(rule: RecurringRuleRow): string {
 /** Create-revision diff: the same field shape every other create writes. */
 function createRevisionDiff(
   values: NewTransaction,
-): Record<string, { before: null; after: string | number | string[] | null }> {
-  const snapshot: Record<string, string | number | string[] | null> = {
-    kind: values.kind,
-    amountMinor: values.amountMinor,
-    currency: values.currency,
-    date: values.date,
-    categoryId: values.categoryId,
-    notes: values.notes ?? null,
-    tags: [],
-  }
+): Record<
+  string,
+  { before: null; after: string | number | boolean | string[] | null }
+> {
+  const snapshot: Record<string, string | number | boolean | string[] | null> =
+    {
+      kind: values.kind,
+      amountMinor: values.amountMinor,
+      currency: values.currency,
+      date: values.date,
+      categoryId: values.categoryId ?? null,
+      // The rule's payment facts, exactly as this occurrence stored them; a
+      // legacy rule without a method posts as an unknown-method expense.
+      paymentMethod: values.paymentMethod ?? null,
+      cardId: values.cardId ?? null,
+      isRefund: values.isRefund ?? false,
+      notes: values.notes ?? null,
+      tags: [],
+    }
   const diff: Record<
     string,
-    { before: null; after: string | number | string[] | null }
+    { before: null; after: string | number | boolean | string[] | null }
   > = {}
   for (const [field, after] of Object.entries(snapshot)) {
     diff[field] = { before: null, after }
@@ -139,17 +148,20 @@ export async function materializeForUser(
   let transactionsCreated = 0
   let failedRules = 0
 
-  for (const rule of rules) {
-    const dueDates = dueDatesForRule(toRuleWindow(rule), today)
-    if (dueDates.length === 0) continue
+  for (const candidate of rules) {
+    if (dueDatesForRule(toRuleWindow(candidate), today).length === 0) continue
     try {
       // One database transaction PER RULE (Architecture §6): ledger rows,
       // transactions, revisions and links commit or roll back together.
       transactionsCreated += await txnRepo.inWriteTransaction(
         scope,
         async (tx) => {
+          // The rule may have changed since the discovery query. Post from
+          // the locked rule so a concurrent reassignment cannot use the old card.
+          const rule = await repo.lockRuleById(scope, candidate.id, tx)
+          if (!rule || rule.deletedAt || rule.status !== 'active') return 0
           let posted = 0
-          for (const dueDate of dueDates) {
+          for (const dueDate of dueDatesForRule(toRuleWindow(rule), today)) {
             const occurrence = await repo.insertOccurrence(
               scope,
               {
@@ -170,6 +182,11 @@ export async function materializeForUser(
               currency: rule.currency,
               date: dueDate,
               categoryId: rule.categoryId,
+              // The occurrence carries the rule's payment facts as they are
+              // today; a generated row is a snapshot (ADR-0007). The ledger's
+              // unique (rule, due date) key posts each occurrence exactly once.
+              paymentMethod: rule.paymentMethod,
+              cardId: rule.cardId,
               notes: generatedNotes(rule),
               recurringRuleId: rule.id,
               recurringOccurrenceId: occurrence.id,
@@ -202,7 +219,7 @@ export async function materializeForUser(
     } catch (error) {
       // Rule id + error class ONLY — amounts, titles and emails never log.
       failedRules += 1
-      logger.error(`recurring materialisation skipped rule ${rule.id}`, {
+      logger.error(`recurring materialisation skipped rule ${candidate.id}`, {
         errorClass: errorClassOf(error),
       })
     }

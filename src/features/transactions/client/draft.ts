@@ -1,4 +1,11 @@
-import type { TransactionDto, TransactionKind } from '../schema'
+import type { z } from 'zod'
+
+import type {
+  createPaymentTransactionInput,
+  TransactionDto,
+  TransactionKind,
+  updateTransactionInput,
+} from '../schema'
 
 /**
  * Quick-add recency heuristic (AC4.2): the five most recently used category
@@ -6,7 +13,7 @@ import type { TransactionDto, TransactionKind } from '../schema'
  * transaction slice (see collectRecentTransactions for how the page builds
  * it from the query cache). The dialog keeps only those that still exist in
  * the user's active categories (a since-renamed or since-archived category
- * drops out).
+ * drops out). Repayments carry no category, so they never feed this.
  */
 export function recentCategoryIds(
   recent: readonly TransactionDto[],
@@ -16,7 +23,7 @@ export function recentCategoryIds(
   const seen = new Set<string>()
   for (const transaction of recent) {
     if (transaction.kind !== kind || !transaction.category) continue
-    seen.add(transaction.categoryId)
+    seen.add(transaction.category.id)
     if (seen.size === limit) break
   }
   return [...seen]
@@ -29,27 +36,44 @@ export function recentCategoryIds(
  * schema is not round-trip safe — a parsed number would fail it again).
  */
 
-/** The dialog's draft: exactly the create input's shape, all fields present. */
+/** The select's values for a row with no card: Cash & Bank, or a legacy expense whose method is unknown. */
+export const CASH_BANK = 'cash_bank'
+export const UNASSIGNED = 'unknown'
+
+/**
+ * True when the payment-method select holds a card: anything that is
+ * neither the Cash & Bank built-in nor the "Unassigned" placeholder.
+ */
+export function isCardId(method: string): boolean {
+  return method !== '' && method !== CASH_BANK && method !== UNASSIGNED
+}
+
+/** The dialog's draft: raw text end to end, plus the selected card (or a built-in marker). */
 export type TransactionDraft = {
   kind: TransactionKind
   amount: string
   date: string
   categoryId: string
+  /** A card id, CASH_BANK, UNASSIGNED, or '' until a repayment picks a card. */
+  method: string
   notes: string
   tags: string[]
 }
 
-/** What create sends: the raw draft, amount un-parsed. Notes optional ('' = none). */
-export type CreateTransactionPayload = Omit<TransactionDraft, 'notes'> & {
-  notes?: string
-}
+/** What create sends: the raw draft shaped for the contract's input, amount un-parsed. */
+export type CreateTransactionPayload = z.input<
+  typeof createPaymentTransactionInput
+>
 
-/** What edit sends: only the changed fields (kind is immutable). */
-export type UpdateTransactionChanges = Partial<Omit<TransactionDraft, 'kind'>>
+/** The edit contract's own input (every field optional; kind is immutable). */
+export type UpdateTransactionInput = z.input<typeof updateTransactionInput>
+
+/** What edit sends: only the changed fields. */
+export type UpdateTransactionChanges = Omit<UpdateTransactionInput, 'id'>
 
 /**
  * The form values: the draft WITHOUT kind — the kind lives in dialog state
- * because it decides which categories load (and is immutable when editing).
+ * because it decides which fields are visible (and is immutable when editing).
  */
 export type TransactionFormValues = Omit<TransactionDraft, 'kind'>
 
@@ -64,6 +88,14 @@ export function amountInputValue(amountMinor: number): string {
   return paise === '00' ? String(rupees) : `${rupees}.${paise}`
 }
 
+/** The payment-method select's value for a saved row. */
+function methodFor(transaction: TransactionDto): string {
+  const cardId = transaction.cardId ?? null
+  if (cardId !== null) return cardId
+  // Only a legacy expense has no method; it keeps its "Unassigned" option.
+  return (transaction.paymentMethod ?? null) === null ? UNASSIGNED : CASH_BANK
+}
+
 /** The values the form opens with (a blank create or the saved edit target). */
 export function formValuesFor(
   transaction: TransactionDto | undefined,
@@ -74,6 +106,7 @@ export function formValuesFor(
       amount: '',
       date: today,
       categoryId: '',
+      method: CASH_BANK,
       notes: '',
       tags: [],
     }
@@ -81,7 +114,8 @@ export function formValuesFor(
   return {
     amount: amountInputValue(transaction.amountMinor),
     date: transaction.date,
-    categoryId: transaction.categoryId,
+    categoryId: transaction.categoryId ?? '',
+    method: methodFor(transaction),
     notes: transaction.notes ?? '',
     tags: transaction.tags,
   }
@@ -106,4 +140,35 @@ export function sameTags(a: readonly string[], b: readonly string[]): boolean {
       b.some((other) => other.toLowerCase() === tag.toLowerCase()),
     )
   )
+}
+
+/**
+ * The payment fields an edit sends when the selection really changed —
+ * always as one consistent triple, because the service re-checks the
+ * combination (a card needs method 'card'; Cash & Bank needs no card).
+ * Returns undefined when nothing about the payment changed, so an unassigned
+ * legacy expense edited for another reason keeps its unknown method.
+ */
+export function paymentChanges({
+  originalMethod,
+  method,
+  refund,
+  wasRefund,
+}: {
+  /** The select's value when the dialog opened. */
+  originalMethod: string
+  method: string
+  refund: boolean
+  wasRefund: boolean
+}): UpdateTransactionChanges | undefined {
+  if (method === originalMethod && refund === wasRefund) return undefined
+  // A refund flag only exists on a card purchase.
+  const isRefund = isCardId(method) && refund
+  if (method === originalMethod) return { isRefund }
+  const cardId = isCardId(method) ? method : null
+  return {
+    paymentMethod: cardId === null ? 'cash_bank' : 'card',
+    cardId,
+    isRefund,
+  }
 }

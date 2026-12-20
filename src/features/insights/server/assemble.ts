@@ -236,7 +236,7 @@ export function buildSpendingByCategory(
     }
     const topSum = top.reduce((sum, row) => sumMinor(sum, row.total), 0)
     const rest = sumMinor(grandTotal, -topSum)
-    if (rest > 0) {
+    if (ranked.length > TOP_CATEGORY_COUNT && rest !== 0) {
       other.push({ currency, amountMinor: rest })
     }
   }
@@ -298,7 +298,10 @@ export function buildReadModel(
 }
 
 /** The full dashboard payload for one month (server fn getDashboardMonth). */
-export function buildDashboardMonth(rows: MonthRows): DashboardMonth {
+export function buildDashboardMonth(
+  rows: MonthRows,
+  cashFlow: DashboardMonth['cashFlow'] = [],
+): DashboardMonth {
   const months: string[] = []
   for (let back = 11; back >= 0; back--) {
     months.push(shiftMonth(rows.month, -back))
@@ -316,6 +319,10 @@ export function buildDashboardMonth(rows: MonthRows): DashboardMonth {
   return {
     month: rows.month,
     kpis,
+    cashFlow: cashFlow.map((total) => ({
+      ...total,
+      amountMinor: sumMinor(0, total.amountMinor),
+    })),
     investments: totalsByCurrency(
       Array.from(investments, ([currency, total]) => ({ currency, total })),
     ),

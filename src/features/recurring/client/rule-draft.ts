@@ -46,6 +46,7 @@ export type RuleFormValues = {
   title: string
   amount: string
   categoryId: string
+  cardId: string
   frequency: RecurringRuleFrequency
   startDate: string
   /** '' = no end date (the inclusive last due date, AC5.5). */
@@ -77,6 +78,7 @@ export function createDraftValues(
       title: '',
       amount: '',
       categoryId: '',
+      cardId: '',
       frequency: 'monthly',
       startDate: today,
       endDate: '',
@@ -87,6 +89,7 @@ export function createDraftValues(
     title: draft.title,
     amount: amountInputValue(draft.amountMinor),
     categoryId: draft.categoryId,
+    cardId: draft.cardId ?? '',
     frequency: 'monthly',
     startDate: today,
     endDate: '',
@@ -100,6 +103,7 @@ export function editDraftValues(rule: RecurringRuleDto): RuleFormValues {
     title: rule.title,
     amount: amountInputValue(rule.amountMinor),
     categoryId: rule.categoryId,
+    cardId: rule.cardId ?? '',
     frequency: rule.frequency,
     startDate: rule.startDate,
     endDate: rule.endDate ?? '',
@@ -121,6 +125,7 @@ export function buildCreatePayload(
     frequency: values.frequency,
     startDate: values.startDate,
   }
+  if (kind === 'expense' && values.cardId) payload.cardId = values.cardId
   if (values.endDate !== '') payload.endDate = values.endDate
   if (values.notes.trim() !== '') payload.notes = values.notes
   return payload
@@ -150,11 +155,14 @@ export function buildUpdatePayload(
   if (values.notes.trim() !== (rule.notes ?? '')) {
     changes.notes = values.notes
   }
+  if (values.cardId !== (rule.cardId ?? ''))
+    changes.cardId = values.cardId || null
   const touched =
     changes.title !== undefined ||
     changes.notes !== undefined ||
     changes.amountMinor !== undefined ||
     changes.categoryId !== undefined ||
+    changes.cardId !== undefined ||
     changes.frequency !== undefined ||
     changes.startDate !== undefined ||
     changes.endDate !== undefined

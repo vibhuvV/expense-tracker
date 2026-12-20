@@ -191,3 +191,56 @@ test('quick-add, edit, trash and restore a transaction without a full reload', a
     await expect(restored.getByText(action)).toBeVisible()
   }
 })
+
+test('card purchase, partial repayment and refund produce separate debt and cash flow', async ({
+  page,
+}) => {
+  await signUpVerifyAndOpenTransactions(page)
+  await page.goto('/settings')
+  await page.getByRole('tab', { name: 'Payment methods' }).click()
+  await page.getByRole('button', { name: 'Add credit card' }).click()
+  const setup = page.getByRole('dialog', { name: 'Add credit card' })
+  await setup.getByLabel('Card name').fill('Everyday card')
+  await setup.getByLabel('Opening amount owed in INR').fill('1200')
+  await setup.getByRole('button', { name: 'Save card' }).click()
+  const card = page.getByRole('article', { name: 'Everyday card' })
+  await expect(card.getByText('₹1,200.00', { exact: true })).toBeVisible()
+
+  await page.goto('/transactions')
+  const dialog = page.getByRole('dialog', { name: 'Add transaction' })
+  const save = async () => {
+    await dialog
+      .getByRole('button', { name: 'Add transaction', exact: true })
+      .click()
+    await expect(dialog).toBeHidden()
+  }
+  const recordExpense = async (amount: string, refund = false) => {
+    await page
+      .getByRole('button', { name: 'Add transaction', exact: true })
+      .click()
+    await dialog.getByLabel('Amount', { exact: true }).fill(amount)
+    await dialog.getByLabel('Category').selectOption({ label: 'Groceries' })
+    await dialog
+      .getByLabel('Payment method')
+      .selectOption({ label: 'Everyday card' })
+    if (refund) await dialog.getByLabel('Refund to this card').check()
+    await save()
+  }
+  await recordExpense('300')
+  await page.getByRole('button', { name: 'Pay card', exact: true }).click()
+  await dialog.getByLabel('Amount', { exact: true }).fill('1000')
+  await dialog
+    .getByLabel('Card to pay')
+    .selectOption({ label: 'Everyday card' })
+  await save()
+  await recordExpense('25', true)
+
+  await page.goto('/dashboard')
+  const cashFlow = page.getByRole('region', { name: 'Cash & Bank flow' })
+  await expect(cashFlow.getByText('-₹1,000.00', { exact: true })).toBeVisible()
+  await expect(page.getByText('₹275.00', { exact: true }).first()).toBeVisible()
+
+  await page.goto('/settings')
+  await page.getByRole('tab', { name: 'Payment methods' }).click()
+  await expect(card.getByText('₹475.00', { exact: true })).toBeVisible()
+})

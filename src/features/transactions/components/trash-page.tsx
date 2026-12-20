@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
+import { isMoneyIn, paymentLabel, transactionTitle } from '../client/display'
 import type { ReactNode } from 'react'
 
 import { ConfirmDialog } from '../../../components/confirm-dialog'
@@ -450,11 +451,11 @@ function TransactionRow({
             </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">
-                {item.category?.name ?? 'Uncategorised'}
+                {transactionTitle(item)}
                 {item.notes ? ` · ${item.notes}` : ''}
               </p>
               <p className="text-xs text-base-content/60 tabular-nums">
-                {formatDay(item.date, style)} · deleted{' '}
+                {paymentLabel(item)} · {formatDay(item.date, style)} · deleted{' '}
                 {formatTimestamp(row.deletedAt, USER_TIME_ZONE)}
               </p>
             </div>
@@ -462,8 +463,8 @@ function TransactionRow({
         </div>
         <div className="flex items-center gap-1">
           <Money
-            value={`${item.kind === 'income' ? '+' : ''}${formatMoney(item.amountMinor, item.currency)}`}
-            className={`text-sm font-medium ${item.kind === 'income' ? 'text-success' : ''}`}
+            value={`${isMoneyIn(item) ? '+' : ''}${formatMoney(item.amountMinor, item.currency)}`}
+            className={`text-sm font-medium ${isMoneyIn(item) ? 'text-success' : ''}`}
           />
           <button
             type="button"

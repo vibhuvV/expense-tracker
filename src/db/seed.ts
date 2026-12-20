@@ -611,7 +611,7 @@ function createRevisionDiff(
     amountMinor: values.amountMinor,
     currency: values.currency,
     date: values.date,
-    categoryId: values.categoryId,
+    categoryId: values.categoryId ?? null,
     notes: values.notes ?? null,
     tags: tagNames,
   }
@@ -800,15 +800,13 @@ function goalPlans(currentMonth: string): GoalPlan[] {
       targetMinor: rupees(240_000),
       targetDate: monthAt(-18),
       entries: [
-        ...[5, 4, 3, 2, 1, 0].map(
-          (monthsBack): GoalEntryPlan => ({
-            monthsBack,
-            day: 10,
-            kind: 'add',
-            amountMinor: rupees(5_000),
-            note: 'Monthly top-up',
-          }),
-        ),
+        ...[5, 4, 3, 2, 1, 0].map((monthsBack): GoalEntryPlan => ({
+          monthsBack,
+          day: 10,
+          kind: 'add',
+          amountMinor: rupees(5_000),
+          note: 'Monthly top-up',
+        })),
         {
           monthsBack: 2,
           day: 22,
@@ -826,10 +824,34 @@ function goalPlans(currentMonth: string): GoalPlan[] {
       targetMinor: rupees(800_000),
       targetDate: monthAt(-4),
       entries: [
-        { monthsBack: 4, day: 12, kind: 'add', amountMinor: rupees(60_000), note: 'Initial lump sum' },
-        { monthsBack: 3, day: 10, kind: 'add', amountMinor: rupees(45_000), note: 'Monthly saving' },
-        { monthsBack: 2, day: 10, kind: 'add', amountMinor: rupees(30_000), note: 'Monthly saving' },
-        { monthsBack: 1, day: 10, kind: 'add', amountMinor: rupees(15_000), note: 'Monthly saving' },
+        {
+          monthsBack: 4,
+          day: 12,
+          kind: 'add',
+          amountMinor: rupees(60_000),
+          note: 'Initial lump sum',
+        },
+        {
+          monthsBack: 3,
+          day: 10,
+          kind: 'add',
+          amountMinor: rupees(45_000),
+          note: 'Monthly saving',
+        },
+        {
+          monthsBack: 2,
+          day: 10,
+          kind: 'add',
+          amountMinor: rupees(30_000),
+          note: 'Monthly saving',
+        },
+        {
+          monthsBack: 1,
+          day: 10,
+          kind: 'add',
+          amountMinor: rupees(15_000),
+          note: 'Monthly saving',
+        },
       ],
       achieve: false,
     },
@@ -840,8 +862,20 @@ function goalPlans(currentMonth: string): GoalPlan[] {
       targetMinor: rupees(40_000),
       targetDate: addDays(monthAt(-1), -1),
       entries: [
-        { monthsBack: 5, day: 15, kind: 'add', amountMinor: rupees(25_000), note: 'Flights booked' },
-        { monthsBack: 2, day: 15, kind: 'add', amountMinor: rupees(15_000), note: 'Final top-up' },
+        {
+          monthsBack: 5,
+          day: 15,
+          kind: 'add',
+          amountMinor: rupees(25_000),
+          note: 'Flights booked',
+        },
+        {
+          monthsBack: 2,
+          day: 15,
+          kind: 'add',
+          amountMinor: rupees(15_000),
+          note: 'Final top-up',
+        },
       ],
       achieve: true,
     },

@@ -9,6 +9,7 @@ import {
 import { TRANSACTION_ENTITY } from './service'
 import { repairManifest, type RepairItem } from '../repair-schema'
 import {
+  lockOriginalExpenseCategory,
   lockSelection,
   paymentStorage,
   reclassify,
@@ -116,6 +117,12 @@ async function repairOne(
   // Keep even an immediate undo distinguishable at JS millisecond precision.
   const now = new Date(Math.max(Date.now(), row.updatedAt.getTime() + 1))
   const restored = undo ? categoryId : null
+  if (restored && !(await lockOriginalExpenseCategory(scope, restored, tx))) {
+    throw new AppError(
+      'CONFLICT',
+      'The original expense category no longer exists.',
+    )
+  }
   if (!(await reclassify(scope, item, restored, now, tx))) conflict()
   await writeRevision(
     scope,

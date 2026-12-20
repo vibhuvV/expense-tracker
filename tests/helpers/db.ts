@@ -16,7 +16,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import { migrate } from '../../src/db/run-migrations'
 import pg from 'pg'
 
 // The schema barrel only (never src/db/client — ADR-0013): importing it adds
@@ -31,7 +31,9 @@ function swapDatabaseName(url: string, database: string): string {
   return parsed.toString()
 }
 
-const testDatabaseUrl =
+/** The test database every server suite must use (never the dev one). Exported
+ *  for suites that run the migrator against a schema of their own. */
+export const testDatabaseUrl =
   env.testDatabaseUrl ??
   swapDatabaseName(env.databaseUrl, 'expense_tracker_test')
 
