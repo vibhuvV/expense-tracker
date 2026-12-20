@@ -43,6 +43,7 @@ import {
 import { materializeForUser } from '../../src/features/recurring/server/materialize'
 import {
   dashboardMonth,
+  previewInvestmentMonth,
   monthInsights,
 } from '../../src/features/insights/server/queries'
 import { AppError } from '../../src/lib/errors'
@@ -270,6 +271,18 @@ describe('dashboardMonth: KPIs and splits (AC7.2, AC7.3, AC7.4)', () => {
     expect(
       (await dashboardMonth(scopeB, { month: MONTH, today: TODAY })).cashFlow,
     ).toEqual([])
+    await updateCategory(scopeA, { id: food, isInvestment: true }, NOW)
+    const preview = await previewInvestmentMonth(scopeA, {
+      month: MONTH,
+      today: TODAY,
+    })
+    expect(preview.contributions).toMatchObject([
+      { categoryId: food, total: -100000 },
+    ])
+    expect(preview.kpis.expenses).toEqual([
+      { currency: 'INR', amountMinor: 30000 },
+    ])
+    expect(preview.cashFlow).toEqual(view.cashFlow)
     const august = await dashboardMonth(scopeA, {
       month: '2026-08',
       today: TODAY,
@@ -588,4 +601,34 @@ test('monthly investments follow expense category settings across renames', asyn
   await expect(
     updateCategory(scopeA, { id: salary, isInvestment: true }, NOW),
   ).rejects.toMatchObject({ code: 'VALIDATION' })
+})
+
+test('investment preview separates contributions without changing live reports', async () => {
+  await updateCategory(scopeA, { id: rent, isInvestment: true }, NOW)
+  await addTxn(scopeA, salary, { kind: 'income', amount: '100000' })
+  await addTxn(scopeA, food, { amount: '40000', paymentMethod: 'cash_bank' })
+  for (const amount of ['25000', '5000']) {
+    await addTxn(scopeA, rent, { amount, paymentMethod: 'cash_bank' })
+  }
+  await addTxn(scopeA, rent, { date: '2026-08-01' })
+  const input = { month: MONTH, today: TODAY }
+  const view = await previewInvestmentMonth(scopeA, input)
+  expect(view.kpis).toEqual({
+    income: [{ currency: 'INR', amountMinor: 10_000_000 }],
+    expenses: [{ currency: 'INR', amountMinor: 4_000_000 }],
+    savings: [{ currency: 'INR', amountMinor: 6_000_000 }],
+    savingsRate: [{ currency: 'INR', rate: 0.6 }],
+  })
+  expect(view.contributions).toMatchObject([
+    { categoryId: rent, currency: 'INR', total: 3_000_000, txnCount: 2 },
+  ])
+  expect(view.cashFlow).toEqual([
+    { currency: 'INR', amountMinor: 3_000_000, unknownExpenseCount: 0 },
+  ])
+  expect((await previewInvestmentMonth(scopeB, input)).contributions).toEqual(
+    [],
+  )
+  expect((await dashboardMonth(scopeA, input)).kpis.expenses).toEqual([
+    { currency: 'INR', amountMinor: 7_000_000 },
+  ])
 })

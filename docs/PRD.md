@@ -44,7 +44,7 @@ See the [delivery plan](CREDIT_CARD_IMPLEMENTATION_PLAN.md) and [ADR-0018](DECIS
 | A4 | Recurring rules auto-post real transactions on their due date. |
 | A5 | No automatic backfill: a new rule with a past start date generates from today; resume after a pause never backfills. |
 | A6 | Month-end policy: a rule on the 29th–31st runs on the last day of a shorter month, then returns to the original day. |
-| A7 | Investment outflows (SIPs) count as spending. Savings rate = (income − expenses) / income. |
+| A7 | Until opt-in, investment outflows count as spending. After opt-in, savings equal income minus consumption spending. Savings include contributions. Divide savings by income for the savings rate, leaving it undefined at zero income. |
 | A8 | Transactions are not linked to net-worth accounts in iteration 1. |
 | A9 | Budgets are monthly, per expense category; changes apply from the current month on. |
 | A10 | A transaction has a calendar day, not a time. Days are interpreted in the user's timezone (default Asia/Kolkata). |
@@ -128,7 +128,9 @@ sign in with Google · keep a public deployment closed to strangers.
 
 - **AC7.1** Month selector defaults to the current month (user timezone) with previous/next and "Today".
 - **AC7.2** KPIs — Income, Expenses, Savings, Savings rate — equal the sums of that month's transactions.
-- Monthly investments show the selected month’s expenses in categories marked Investment expense. These amounts also count toward total expenses.
+- Before opt-in, monthly investments show expenses in flagged categories and remain in expenses. Preview changes by month and category and allow exclusions before confirmation.
+- After opt-in, monthly investments count posted contributions once, less refunds in their receipt month. Exclude these rows from consumption spending. Keep the original expense kind and ID. The Investment flag defaults new entries only. Record reviewed changes with revisions.
+- Calculate each currency separately. Cash & Bank deducts cash contributions and card repayments. Card purchases and refunds have no immediate cash effect. Unknown expense payment methods leave cash flow incomplete.
 - **AC7.3** Charts: income vs expenses vs savings (12 months), spending by category (top 8 + Other), month-over-month trend, fixed vs variable split.
 - **AC7.4** Soft-deleted rows are excluded; generated recurring transactions are included.
 - **AC7.5** Insight cards are rule-based and plain-language, each with "Why am I seeing this?" and a link. Minimum set: category spike, budget warning, unusually large transaction, fastest-growing categories, savings-rate drop.

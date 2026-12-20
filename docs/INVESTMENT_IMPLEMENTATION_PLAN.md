@@ -7,8 +7,8 @@ Leave manual net worth accounts unchanged.
 
 ## 1. Separate investing from spending
 
-- [ ] Amend [PRD](PRD.md) A7 and AC7 before enabling the new reports.
-  Preserve existing rows and IDs. Keep the expense category flag as the input for classifying contributions.
+- [x] Amend [PRD](PRD.md) A7 and AC7 before enabling the new reports.
+- [ ] Preserve existing rows and IDs. Keep the expense category flag as the input for classifying contributions.
   Give users an **Investment** filter and badge across manual, recurring and MCP records.
   Do not overload the credit card repayment transfer type.
 - [ ] Preview historical changes by month and category before opt-in. Show affected budgets, recurring rules,

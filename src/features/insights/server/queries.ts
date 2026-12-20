@@ -33,7 +33,13 @@ import { categories, transactions } from '../../../db/schema'
 import { budgetProgressForMonth } from '../../budgets/server/service'
 import type { DashboardMonth, MonthInsights, RuleBudget } from '../schema'
 import { Z_LOOKBACK_MONTHS } from '../rules/thresholds'
-import { buildDashboardMonth, buildReadModel, type MonthRows } from './assemble'
+import { sumMinor } from '../../../lib/money'
+import {
+  buildKpis,
+  buildDashboardMonth,
+  buildReadModel,
+  type MonthRows,
+} from './assemble'
 import { runInsightRules } from '../rules/run'
 import { parseInsightsInput } from './validation'
 import { insightsMonthQuery } from '../schema'
@@ -218,6 +224,11 @@ export async function dashboardMonth(
   input: unknown,
 ): Promise<DashboardMonth> {
   const { month } = parseMonthInput(input)
+  const { rows, cashFlow } = await loadDashboard(scope, month)
+  return buildDashboardMonth(rows, cashFlow)
+}
+
+async function loadDashboard(scope: Scope, month: string) {
   const range = monthRange(month)
   const [rows, cashFlow] = await Promise.all([
     loadMonthRows(scope, month),
@@ -242,7 +253,7 @@ export async function dashboardMonth(
       .groupBy(transactions.currency)
       .orderBy(transactions.currency),
   ])
-  return buildDashboardMonth(rows, cashFlow)
+  return { rows, cashFlow }
 }
 
 /** AC7.5: the month's insight cards, rules run server-side over the read model. */
@@ -266,4 +277,35 @@ export async function monthInsights(
     spentMinor: budget.spentMinor,
   }))
   return { month, cards: runInsightRules(buildReadModel(rows, budgets)) }
+}
+
+/** Before opt-in only. Current flags propose candidates, never a historical decision. */
+export async function previewInvestmentMonth(scope: Scope, input: unknown) {
+  const { month } = parseMonthInput(input)
+  const { rows, cashFlow } = await loadDashboard(scope, month)
+  const contributions = rows.categoryRows.filter(
+    (row) => row.month === month && row.isInvestment,
+  )
+  const byCurrency = new Map<string, number>()
+  for (const { currency, total } of contributions) {
+    byCurrency.set(currency, sumMinor(byCurrency.get(currency) ?? 0, total))
+  }
+  const projected = rows.monthKindRows
+    .filter((row) => row.month === month)
+    .map((row) => ({
+      ...row,
+      total: sumMinor(
+        row.total,
+        row.kind === 'expense' ? -(byCurrency.get(row.currency) ?? 0) : 0,
+      ),
+    }))
+  return {
+    month,
+    kpis: buildKpis(projected, month),
+    cashFlow: cashFlow.map((row) => ({
+      ...row,
+      amountMinor: sumMinor(0, row.amountMinor),
+    })),
+    contributions,
+  }
 }
