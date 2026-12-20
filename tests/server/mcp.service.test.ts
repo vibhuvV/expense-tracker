@@ -48,6 +48,11 @@ import {
 } from '../../src/features/mcp/server/gate'
 import {
   disconnectMcpClient,
+  getMcpPaymentAccounts,
+  updateMcpTransactionPayment,
+  updateMcpTransactionPaymentsBulk,
+  previewMcpPaymentRepair,
+  applyMcpPaymentRepair,
   getMcpDashboardSummary,
   getMcpTransactions,
   mcpLinkedClientIds,
@@ -551,6 +556,198 @@ describe('getMcpTransactions — the read tool', () => {
     // The pages partition the rows without overlap.
     const ids = [...pageOne.items, ...pageTwo.items].map((entry) => entry.id)
     expect(new Set(ids).size).toBe(4)
+  })
+})
+
+describe('MCP payment corrections', () => {
+  const cardInput = {
+    name: 'Everyday',
+    openingDate: '2026-06-01',
+    openingAmount: '0',
+    lastFour: '0012',
+  }
+  function purchase() {
+    return createTransaction(
+      scopeA,
+      {
+        kind: 'expense',
+        amount: '350',
+        categoryId: coffeeA,
+        date: '2026-06-13',
+      },
+      NOW,
+    )
+  }
+
+  test('lists owned accounts and discloses assignments only to card-scoped readers', async () => {
+    const card = await createPaymentCard(scopeA, cardInput, NOW)
+    const foreign = await createPaymentCard(
+      scopeB,
+      { ...cardInput, name: 'Foreign card' },
+      NOW,
+    )
+    const accounts = await getMcpPaymentAccounts(scopeA, {}, NOW)
+    expect(accounts.cards).toMatchObject([
+      { id: card.id, lastFour: '0012', outstandingMinor: 0 },
+    ])
+    expect(accounts.cards.some((row) => row.id === foreign.id)).toBe(false)
+    const txn = await purchase()
+    const input = {
+      transactionId: txn.id,
+      expectedUpdatedAt: txn.updatedAt,
+      requestId: crypto.randomUUID(),
+      paymentMethod: 'card',
+      cardId: card.id,
+      confirmed: true,
+    }
+    const [first, second] = await Promise.all([
+      updateMcpTransactionPayment(scopeA, input, LATER),
+      updateMcpTransactionPayment(scopeA, input, LATER),
+    ])
+    expect([first.duplicated, second.duplicated].filter(Boolean)).toHaveLength(
+      1,
+    )
+    expect(first).toMatchObject({
+      id: txn.id,
+      cardId: card.id,
+      paymentMethod: 'card',
+    })
+    expect((await getMcpTransactions(scopeA, {})).items[0]).not.toHaveProperty(
+      'cardId',
+    )
+    expect((await getMcpTransactions(scopeA, {}, true)).items[0]).toMatchObject(
+      { cardId: card.id, updatedAt: first.updatedAt },
+    )
+    await expect(
+      updateMcpTransactionPayment(scopeA, { ...input, isRefund: true }, LATER),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(
+      updateMcpTransactionPayment(
+        scopeA,
+        { ...input, requestId: crypto.randomUUID() },
+        LATER,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(
+      updateMcpTransactionPayment(
+        scopeB,
+        { ...input, requestId: crypto.randomUUID() },
+        LATER,
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(
+      updateMcpTransactionPayment(
+        scopeA,
+        {
+          ...input,
+          expectedUpdatedAt: first.updatedAt,
+          cardId: foreign.id,
+          requestId: crypto.randomUUID(),
+        },
+        LATER,
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    expect(
+      (await getMcpPaymentAccounts(scopeA, {}, LATER)).cards[0]
+        ?.outstandingMinor,
+    ).toBe(35_000)
+  })
+
+  test('rolls back a payment batch if a later row is stale and replays an accepted batch', async () => {
+    const card = await createPaymentCard(scopeA, cardInput, NOW)
+    const [one, two] = [await purchase(), await purchase()]
+    const updates = [one, two].map((txn) => ({
+      transactionId: txn.id,
+      expectedUpdatedAt: txn.updatedAt,
+      paymentMethod: 'card',
+      cardId: card.id,
+    }))
+    const request = { confirmed: true, requestId: crypto.randomUUID(), updates }
+    await expect(
+      updateMcpTransactionPaymentsBulk(
+        scopeA,
+        {
+          ...request,
+          updates: [
+            updates[0],
+            { ...updates[1], expectedUpdatedAt: LATER.toISOString() },
+          ],
+        },
+        LATER,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(
+      (await getMcpTransactions(scopeA, { paymentMethod: 'card' })).items,
+    ).toEqual([])
+    expect(
+      await updateMcpTransactionPaymentsBulk(scopeA, request, LATER),
+    ).toMatchObject({
+      duplicated: false,
+      updates: [{ id: one.id }, { id: two.id }],
+    })
+    expect(
+      await updateMcpTransactionPaymentsBulk(scopeA, request, LATER),
+    ).toMatchObject({ duplicated: true })
+  })
+
+  test('requires a reviewed conversion and can undo it without adding another entry', async () => {
+    const card = await createPaymentCard(scopeA, cardInput, NOW)
+    const txn = await purchase()
+    await db
+      .update(transactionsTable)
+      .set({ paymentMethod: null })
+      .where(eq(transactionsTable.id, txn.id))
+    const item = {
+      transactionId: txn.id,
+      cardId: card.id,
+      expectedUpdatedAt: txn.updatedAt,
+      expectedCardRevision: card.revision,
+      revisionId: crypto.randomUUID(),
+    }
+    const conversion = { ...item, action: 'apply' }
+    const preview = await previewMcpPaymentRepair(scopeA, conversion)
+    const request = {
+      ...conversion,
+      confirmed: true,
+      requestId: crypto.randomUUID(),
+      reviewDigest: preview.reviewDigest,
+    }
+    await expect(
+      applyMcpPaymentRepair(
+        scopeA,
+        { ...request, reviewDigest: '0'.repeat(64) },
+        LATER,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(await applyMcpPaymentRepair(scopeA, request, LATER)).toMatchObject({
+      transactionId: txn.id,
+      revisionId: item.revisionId,
+      action: 'apply',
+      duplicated: false,
+    })
+    expect(await applyMcpPaymentRepair(scopeA, request, LATER)).toMatchObject({
+      duplicated: true,
+    })
+    expect(
+      (await getMcpTransactions(scopeA, { kind: 'transfer' }, true)).items,
+    ).toMatchObject([{ id: txn.id, amountMinor: 35_000, cardId: card.id }])
+    const undo = { ...item, action: 'undo' }
+    const undoPreview = await previewMcpPaymentRepair(scopeA, undo)
+    expect(
+      await applyMcpPaymentRepair(
+        scopeA,
+        {
+          ...undo,
+          confirmed: true,
+          requestId: crypto.randomUUID(),
+          reviewDigest: undoPreview.reviewDigest,
+        },
+        LATER,
+      ),
+    ).toMatchObject({ action: 'undo', duplicated: false })
+    expect((await getMcpTransactions(scopeA, {}, true)).items).toMatchObject([
+      { id: txn.id, kind: 'expense', paymentMethod: null, cardId: null },
+    ])
   })
 })
 

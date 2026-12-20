@@ -97,11 +97,11 @@ one file at a time so PostgreSQL can use the enum value in the later constraints
       from a due day. Record refunds on receipt against the original card and category, including
       partial refunds. Allow prior-period purchases without requiring a historical purchase row.
 - [ ] Extend MCP account discovery, single and bulk writes, filters, output and dashboard.
-      Existing MCP read tools now classify repayments and refunds, filter by kind and payment method, and show cash flow.
-      Card IDs, names and card-name search require the planned card grant.
-      Include method, card, refund and transfer fields in validation and idempotency digests.
-      Preserve old request retries. Reject ambiguous or foreign cards. Require explicit
-      repayment intent and destination. Keep existing income and expense requests working.
+      MCP can list payment accounts, assign payment methods in reviewed batches, and preview,
+      apply or undo a historical repayment conversion. Existing read tools filter by kind
+      and payment method and show cash flow. Card IDs are visible only with a card grant.
+      Card-aware creation and statement setup remain to be implemented. Existing income
+      and expense creation requests keep their original behavior.
 
 ### 4. Review historical payments and release
 
@@ -153,7 +153,8 @@ be able to complete setup and corrections in a connected agent without opening t
 | `set_card_archived` | Archive or reactivate with the same safeguards as the UI | `cards:manage` |
 | `get_transactions`, `get_dashboard_summary` | Filter by card, method, date and kind. Include transfers and distinguish spending from cash flow | `transactions:read` |
 | `add_transaction`, `add_transactions_bulk` | Support purchases, fees, refunds and actual repayments with card IDs | `transactions:create` |
-| `update_transaction_payment` | Assign a card, convert a reviewed expense into a repayment or undo that conversion by revision | `transactions:edit` |
+| `update_transaction_payment`, `update_transaction_payments_bulk` | Correct payment methods and refund status on existing expenses. Submit up to 25 confirmed assignments per batch. | `transactions:edit` and `cards:read` |
+| `preview_transaction_payment_repair`, `apply_transaction_payment_repair` | Preview and apply a reviewed conversion or undo of a historical repayment. | `transactions:edit` and `cards:read` |
 
 - [ ] Extend the MCP registry, validation, gate, consent UI, discovery metadata and receipts.
       Require card read permission when exposing card details. Enforce ownership and active grants
@@ -163,6 +164,25 @@ be able to complete setup and corrections in a connected agent without opening t
       payload digests for retries, reject changed payloads under reused keys, and reject stale
       revisions. Return stable IDs, changed fields and the resulting balance. Never expose SQL,
       unrestricted edits or hard deletion through these tools.
+
+### Correct existing transactions through MCP
+
+1. Set up each card in Settings with its verified opening amount and date. Authorize
+   the connector for `transactions:read`, `cards:read` and `transactions:edit`.
+2. List unassigned expenses for the intended dates and page through the results.
+   Compare them with the user's records. Identify principal-only bill payments before
+   assigning purchase methods. Leave ambiguous or mixed entries pending review.
+3. For a bill payment, use the repair preview and show the resulting changes in
+   spending, cash flow and debt. Apply the exact reviewed preview after the user
+   confirms. For ordinary purchases, submit the confirmed assignments or refunds in
+   a single call or batches of up to 25. A stale row rolls back a batch.
+4. Read back the affected records. The migration leaves existing transaction IDs and
+   legacy payment classifications intact. A user can review any subset of their records.
+
+`MCP_WRITES_ENABLED` and `CARD_ENTRY_ENABLED` both gate payment assignment.
+`MCP_WRITES_ENABLED` and `CARD_REPAYMENT_WRITES_ENABLED` both gate conversion and undo.
+Each write uses a request ID for retries. A client with card read scope can verify balances
+at the current cutoff through `list_payment_accounts`.
 
 ### Statement workflow
 

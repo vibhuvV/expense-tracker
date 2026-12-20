@@ -14,6 +14,7 @@
  * BEFORE relative dates or category names are resolved, so a cross-midnight
  * retry returns the original receipt unchanged.
  */
+import type { z } from 'zod'
 import type { Scope } from '../../../db/owned'
 import {
   addDays,
@@ -35,7 +36,11 @@ import {
   createTransactionCore,
   getSpendingSummary,
   listTransactions,
+  updateTransaction,
 } from '../../transactions/server/service'
+import { listPaymentCards } from '../../payment-cards/server/service'
+import { paymentReview } from '../../transactions/payment-review'
+import { repairPayments } from '../../transactions/server/repair'
 import { dashboardMonth } from '../../insights/server/queries'
 import { budgetProgressForMonth } from '../../budgets/server/service'
 import { listGoals } from '../../goals/server/service'
@@ -49,6 +54,16 @@ import {
   disconnectMcpInput,
   getTransactionsInput,
   mcpReceiptDto,
+  listPaymentAccountsInput,
+  paymentAccountCardDto,
+  updateTransactionPaymentInput,
+  updateTransactionPaymentsBulkInput,
+  mcpBulkPaymentUpdateReceipt,
+  type paymentAssignmentInput,
+  mcpPaymentUpdateReceipt,
+  previewPaymentRepairInput,
+  applyPaymentRepairInput,
+  mcpPaymentRepairReceipt,
   type DashboardSummary,
   type DisconnectResult,
   type McpReceipt,
@@ -280,6 +295,200 @@ async function saveClaimedTransaction(
   return receipt
 }
 
+export async function getMcpPaymentAccounts(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+) {
+  const filters = parseMcpInput(listPaymentAccountsInput, input)
+  const page = await listPaymentCards(scope, filters, now)
+  return {
+    cashBank: { name: 'Cash & Bank', paymentMethod: 'cash_bank' as const },
+    asOf: page.asOf,
+    cards: page.items.map(
+      ({
+        id,
+        name,
+        issuer,
+        lastFour,
+        currency,
+        revision,
+        archivedAt,
+        outstandingMinor,
+      }) =>
+        paymentAccountCardDto.parse({
+          id,
+          name,
+          issuer,
+          lastFour,
+          currency,
+          revision,
+          archivedAt,
+          outstandingMinor,
+        }),
+    ),
+    nextCursor: page.nextCursor,
+  }
+}
+
+async function savePaymentChange<T extends { duplicated: boolean }>(
+  scope: Scope,
+  operation: string,
+  args: { requestId: string },
+  receiptSchema: z.ZodType<T>,
+  now: Date,
+  save: (tx: McpTransactionWrite) => Promise<T>,
+): Promise<T> {
+  // Keep legacy add-transaction digests intact and distinguish payment actions
+  // even when they share the same request ID space.
+  const digest = argsDigest({ operation, args })
+  return repo.inMcpTransaction(scope, async (tx) => {
+    const claimed = await repo.insertClaim(
+      scope,
+      { requestId: args.requestId, argsDigest: digest },
+      tx,
+    )
+    if (!claimed) {
+      const committed = await repo.findClaim(scope, args.requestId, tx)
+      if (committed?.argsDigest !== digest) {
+        throw new AppError(
+          'CONFLICT',
+          'This request ID was already used. Use a new ID for a different change.',
+        )
+      }
+      const original = parseMcpInput(receiptSchema, committed.result)
+      return { ...original, duplicated: true }
+    }
+    const receipt = await save(tx)
+    await repo.storeClaimResult(scope, args.requestId, receipt, now, tx)
+    return receipt
+  })
+}
+
+async function applyPaymentAssignment(
+  scope: Scope,
+  args: z.infer<typeof paymentAssignmentInput>,
+  now: Date,
+  tx: McpTransactionWrite,
+) {
+  const dto = await updateTransaction(
+    scope,
+    {
+      id: args.transactionId,
+      paymentMethod: args.paymentMethod,
+      cardId: args.cardId ?? null,
+      isRefund: args.isRefund,
+    },
+    now,
+    { tx, expectedUpdatedAt: args.expectedUpdatedAt, kind: 'expense' },
+  )
+  return {
+    id: dto.id,
+    paymentMethod: dto.paymentMethod,
+    cardId: dto.cardId,
+    isRefund: dto.isRefund,
+    updatedAt: dto.updatedAt,
+  }
+}
+
+export async function updateMcpTransactionPayment(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+) {
+  const args = parseMcpInput(updateTransactionPaymentInput, input)
+  return savePaymentChange(
+    scope,
+    'update_transaction_payment',
+    args,
+    mcpPaymentUpdateReceipt,
+    now,
+    async (tx) =>
+      mcpPaymentUpdateReceipt.parse({
+        ...(await applyPaymentAssignment(scope, args, now, tx)),
+        duplicated: false,
+      }),
+  )
+}
+
+export async function updateMcpTransactionPaymentsBulk(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+) {
+  const args = parseMcpInput(updateTransactionPaymentsBulkInput, input)
+  return savePaymentChange(
+    scope,
+    'update_transaction_payments_bulk',
+    args,
+    mcpBulkPaymentUpdateReceipt,
+    now,
+    async (tx) => {
+      const updates = []
+      for (const [index, assignment] of args.updates.entries()) {
+        try {
+          updates.push(await applyPaymentAssignment(scope, assignment, now, tx))
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error
+          throw new AppError(
+            error.code,
+            `Payment change ${index + 1}: ${error.message} The batch was rolled back.`,
+          )
+        }
+      }
+      return mcpBulkPaymentUpdateReceipt.parse({ updates, duplicated: false })
+    },
+  )
+}
+
+export async function previewMcpPaymentRepair(scope: Scope, input: unknown) {
+  const { action, ...item } = parseMcpInput(previewPaymentRepairInput, input)
+  const rows = await repairPayments(scope, [item], 'preview')
+  const review = paymentReview(rows, action)
+  return { review, reviewDigest: argsDigest({ item, review }) }
+}
+
+export async function applyMcpPaymentRepair(
+  scope: Scope,
+  input: unknown,
+  now: Date,
+) {
+  const args = parseMcpInput(applyPaymentRepairInput, input)
+  const {
+    action,
+    requestId: _requestId,
+    confirmed: _confirmed,
+    reviewDigest,
+    ...item
+  } = args
+  return savePaymentChange(
+    scope,
+    'apply_transaction_payment_repair',
+    args,
+    mcpPaymentRepairReceipt,
+    now,
+    async (tx) => {
+      // Hold the selection locks through both the review check and the write.
+      const rows = await repairPayments(scope, [item], 'preview', tx)
+      const review = paymentReview(rows, action)
+      if (argsDigest({ item, review }) !== reviewDigest) {
+        throw new AppError(
+          'CONFLICT',
+          'The review changed. Generate a fresh preview.',
+        )
+      }
+      await repairPayments(scope, [item], action, tx)
+      return {
+        transactionId: item.transactionId,
+        cardId: item.cardId,
+        revisionId: item.revisionId,
+        action,
+        duplicated: false,
+      }
+    },
+  )
+}
+
 /**
  * Display name per OAuth client id (unknown ids map to null — shown as
  * claims). The functions file reaches data only through this service
@@ -350,6 +559,7 @@ export async function disconnectMcpClient(
 export async function getMcpTransactions(
   scope: Scope,
   input: unknown,
+  includeCardIds = false,
 ): Promise<McpTransactionsPage> {
   const args = parseMcpInput(getTransactionsInput, input)
   if (args.kind === 'transfer' && args.category !== undefined) {
@@ -388,6 +598,8 @@ export async function getMcpTransactions(
     dateDisplay: formatDay(dto.date, prefs.dateFormat),
     kind: dto.kind,
     paymentMethod: dto.paymentMethod,
+    updatedAt: dto.updatedAt,
+    ...(includeCardIds ? { cardId: dto.cardId } : {}),
     isRefund: dto.isRefund,
     amountMinor: dto.amountMinor,
     amountDisplay: formatMoney(dto.amountMinor, dto.currency),

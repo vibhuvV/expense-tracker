@@ -137,22 +137,48 @@ export async function findUserDisplayPrefs(
  * answers 401, and the provider's own token store no longer has anything
  * to mint or honour for that client.
  */
-export async function hasActiveGrant(
+export async function findGrantScopes(
   scope: Scope,
   clientId: string,
-): Promise<boolean> {
-  if (clientId === '') return false
+  resource?: string,
+): Promise<string[] | undefined> {
+  if (clientId === '') return undefined
+  const resourceMatch =
+    resource === undefined
+      ? undefined
+      : sql`${resource} = any(${oauthConsents.resources})`
   const [row] = await db
-    .select({ id: oauthConsents.id })
+    .select({
+      scopes: oauthConsents.scopes,
+      resources: oauthConsents.resources,
+    })
     .from(oauthConsents)
     .where(
       and(
         eq(oauthConsents.userId, scope.userId),
         eq(oauthConsents.clientId, clientId),
+        resourceMatch === undefined
+          ? undefined
+          : sql`(coalesce(cardinality(${oauthConsents.resources}), 0) = 0 or ${resourceMatch})`,
       ),
     )
+    .orderBy(
+      ...(resourceMatch === undefined
+        ? []
+        : [sql`(${resourceMatch}) desc nulls last`]),
+      sql`${oauthConsents.updatedAt} desc nulls last`,
+      sql`${oauthConsents.createdAt} desc nulls last`,
+    )
     .limit(1)
-  return row !== undefined
+  // Older grants can lack a resource array. Preserve their original tools
+  // and require resource-bound consent for the new card privileges.
+  if (resource !== undefined && row && !row.resources?.includes(resource)) {
+    return row.scopes.filter(
+      (permission) =>
+        permission !== 'cards:read' && permission !== 'transactions:edit',
+    )
+  }
+  return row?.scopes
 }
 
 /** The user's own consent row, narrowed to the Disconnect's needs. */

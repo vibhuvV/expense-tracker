@@ -579,6 +579,7 @@ export async function listRevisions(
 export function inWriteTransaction<T>(
   scope: Scope,
   run: (tx: TransactionWrite) => Promise<T>,
+  existingTx?: TransactionWrite,
 ): Promise<T> {
   async function locked(tx: TransactionWrite): Promise<T> {
     await tx.execute(
@@ -586,7 +587,9 @@ export function inWriteTransaction<T>(
     )
     return run(tx)
   }
-  return db.transaction(locked, { isolationLevel: 'read committed' })
+  return existingTx
+    ? locked(existingTx)
+    : db.transaction(locked, { isolationLevel: 'read committed' })
 }
 
 /**

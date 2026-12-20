@@ -18,6 +18,16 @@ const DESCRIPTIONS: Record<string, ScopeCopy> = {
     description:
       'Add expense and income transactions to your account (one entry per message).',
   },
+  'cards:read': {
+    title: 'Read payment accounts',
+    description:
+      'Read your card names, issuers, last four digits, recorded balances and transaction card assignments.',
+  },
+  'transactions:edit': {
+    title: 'Correct transaction payments',
+    description:
+      'Assign payment methods, correct refund status, and convert or undo reviewed card repayments.',
+  },
   'transactions:read': {
     title: 'Read transactions and summaries',
     description:

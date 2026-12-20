@@ -464,17 +464,38 @@ export async function updateTransaction(
   scope: Scope,
   input: unknown,
   now: Date,
+  options?: {
+    tx: repo.TransactionWrite
+    expectedUpdatedAt: string
+    kind: 'expense'
+  },
 ): Promise<TransactionDto> {
   const data = parseTransactionInput(updateTransactionInput, input)
   if (data.amount !== undefined) assertAmount(data.amount)
 
-  return repo.inWriteTransaction(scope, async (tx) => {
+  async function update(tx: repo.TransactionWrite) {
     const existing = await repo.lockById(scope, data.id, tx)
     if (!existing) throw new AppError('NOT_FOUND', 'Transaction not found.')
     if (existing.deletedAt) {
       throw new AppError(
         'CONFLICT',
         'Restore the transaction from Trash before editing it.',
+      )
+    }
+
+    if (
+      options &&
+      existing.updatedAt.toISOString() !== options.expectedUpdatedAt
+    ) {
+      throw new AppError(
+        'CONFLICT',
+        'The transaction changed. Read it again before editing.',
+      )
+    }
+    if (options && existing.kind !== options.kind) {
+      throw new AppError(
+        'VALIDATION',
+        'Choose an expense to update its payment method.',
       )
     }
 
@@ -570,10 +591,13 @@ export async function updateTransaction(
       )
     }
 
+    const updatedAt = new Date(
+      Math.max(now.getTime(), existing.updatedAt.getTime() + 1),
+    )
     const updated = await repo.updateById(
       scope,
       data.id,
-      { ...changes, updatedAt: now },
+      { ...changes, updatedAt },
       tx,
     )
     if (!updated) throw new AppError('NOT_FOUND', 'Transaction not found.')
@@ -584,7 +608,7 @@ export async function updateTransaction(
         entityId: data.id,
         action: 'update',
         diff,
-        createdAt: now,
+        createdAt: updatedAt,
       },
       tx,
     )
@@ -595,7 +619,8 @@ export async function updateTransaction(
       await repo.findById(scope, data.id, tx),
       tx,
     )
-  })
+  }
+  return repo.inWriteTransaction(scope, update, options?.tx)
 }
 
 /** Soft delete (AC3.4): the row moves to Trash and leaves every list. */

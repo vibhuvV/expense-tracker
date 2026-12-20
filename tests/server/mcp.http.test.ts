@@ -31,6 +31,8 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import {
+  categories,
+  paymentCards,
   oauthClientResources,
   mcpRateLimits,
   oauthClients,
@@ -60,7 +62,7 @@ const PREVIEW_DB_URL = (() => {
 const CLIENT_ID = 'mcp-http-test-static-client'
 const REDIRECT_URI = 'http://127.0.0.1/loopback-callback'
 const ALL_SCOPES =
-  'openid profile offline_access transactions:create transactions:read'
+  'openid profile offline_access transactions:create transactions:read cards:read transactions:edit'
 const READ_ONLY_SCOPES = 'openid profile offline_access transactions:read'
 const CREATE_ONLY_SCOPES = 'openid profile offline_access transactions:create'
 const NO_TRANSACTION_SCOPES = 'openid profile offline_access'
@@ -364,6 +366,7 @@ async function grantToken(
       clientId: CLIENT_ID,
       userId: user.userId,
       scopes: scope.split(' '),
+      resources: [resource],
     })
     .onConflictDoNothing()
   return mintToken(user, scope, resource, baseUrl)
@@ -651,6 +654,51 @@ test('a create-only token can call the write (scope-wise) but never the reads', 
   )
 })
 
+test('payment corrections need explicit scopes and respect narrowed consent and disabled writes', async () => {
+  const user = await createUserWithSession()
+  await ensureStaticClient()
+  const token = await grantToken(user)
+  const cardCall = { name: 'list_payment_accounts', arguments: {} }
+  const accounts = await mcpRequest('tools/call', cardCall, 2, token)
+  expect(accounts.status).toBe(200)
+  expect(await accounts.text()).toContain('Cash & Bank')
+
+  const updateCall = {
+    name: 'update_transaction_payment',
+    arguments: {
+      transactionId: crypto.randomUUID(),
+      requestId: crypto.randomUUID(),
+      expectedUpdatedAt: new Date().toISOString(),
+      paymentMethod: 'cash_bank',
+      confirmed: true,
+    },
+  }
+  const blocked = await mcpRequest('tools/call', updateCall, 3, token)
+  expect(blocked.status).toBe(200)
+  expect(await blocked.text()).toContain(
+    'Payment method editing is currently disabled',
+  )
+
+  await testDb
+    .update(oauthConsents)
+    .set({ scopes: READ_ONLY_SCOPES.split(' ') })
+    .where(eq(oauthConsents.userId, user.userId))
+  const narrowed = await mcpRequest('tools/call', updateCall, 4, token)
+  expect(narrowed.status).toBe(403)
+  expect(narrowed.headers.get('www-authenticate')).toContain(
+    'scope="cards:read offline_access openid profile transactions:edit transactions:read"',
+  )
+  const denied = await mcpRequest('tools/call', cardCall, 5, token)
+  expect(denied.status).toBe(403)
+  const stillReadable = await mcpRequest(
+    'tools/call',
+    { name: 'get_transactions', arguments: {} },
+    6,
+    token,
+  )
+  expect(stillReadable.status).toBe(200)
+})
+
 test('a properly scoped token discovers all tools with the right write hints', async () => {
   const userA = await createUserWithSession()
   const userB = await createUserWithSession()
@@ -683,8 +731,13 @@ test('a properly scoped token discovers all tools with the right write hints', a
   expect(tools.map((tool) => tool.name).sort()).toEqual([
     'add_transaction',
     'add_transactions_bulk',
+    'apply_transaction_payment_repair',
     'get_dashboard_summary',
     'get_transactions',
+    'list_payment_accounts',
+    'preview_transaction_payment_repair',
+    'update_transaction_payment',
+    'update_transaction_payments_bulk',
   ])
   const byName = new Map(tools.map((tool) => [tool.name, tool]))
   expect(byName.get('add_transaction')?.annotations?.readOnlyHint).toBe(false)
@@ -780,12 +833,82 @@ describe('MCP_WRITES_ENABLED=true (the real write path)', () => {
       MAIL_OUTBOX_FILE: OUTBOX,
       SIGNUPS_ENABLED: 'true',
       MCP_WRITES_ENABLED: 'true',
+      CARD_ENTRY_ENABLED: 'true',
     })
   })
 
   beforeEach(async () => {
     if (!enabledServer) throw new Error('Writes-enabled preview is unavailable')
     await ensureStaticClient(enabledServer.baseUrl)
+  })
+
+  test('a scoped agent can assign a card to a saved expense through MCP', async () => {
+    if (!enabledServer) throw new Error('Writes-enabled preview is unavailable')
+    const baseUrl = enabledServer.baseUrl
+    const user = await createUserWithSession(baseUrl)
+    const token = await grantToken(
+      user,
+      ALL_SCOPES,
+      mcpResource(baseUrl),
+      baseUrl,
+    )
+    const seeded = await testDb
+      .select()
+      .from(categories)
+      .where(eq(categories.userId, user.userId))
+    const expense = seeded.find((entry) => entry.kind === 'expense')
+    if (!expense) throw new Error('Seeded expense category unavailable')
+    const cardId = crypto.randomUUID()
+    const transactionId = crypto.randomUUID()
+    const now = new Date()
+    await testDb.insert(paymentCards).values({
+      id: cardId,
+      userId: user.userId,
+      name: 'Everyday card',
+      currency: 'INR',
+      openingDate: '2026-06-01',
+      openingAmountMinor: 0,
+    })
+    await testDb.insert(transactions).values({
+      id: transactionId,
+      userId: user.userId,
+      categoryId: expense.id,
+      kind: 'expense',
+      amountMinor: 5000,
+      currency: 'INR',
+      date: '2026-06-13',
+      updatedAt: now,
+    })
+    const update = await mcpRequest(
+      'tools/call',
+      {
+        name: 'update_transaction_payment',
+        arguments: {
+          transactionId,
+          expectedUpdatedAt: now.toISOString(),
+          paymentMethod: 'card',
+          cardId,
+          requestId: crypto.randomUUID(),
+          confirmed: true,
+        },
+      },
+      2,
+      token,
+      undefined,
+      baseUrl,
+    )
+    expect(update.status).toBe(200)
+    expect(await update.json()).toMatchObject({
+      result: {
+        structuredContent: { id: transactionId, cardId, paymentMethod: 'card' },
+      },
+    })
+    expect(
+      await testDb
+        .select()
+        .from(transactions)
+        .where(eq(transactions.id, transactionId)),
+    ).toMatchObject([{ cardId, kind: 'expense', amountMinor: 5000 }])
   })
 
   test('tools/call add_transaction saves the entry exactly once over HTTP', async () => {

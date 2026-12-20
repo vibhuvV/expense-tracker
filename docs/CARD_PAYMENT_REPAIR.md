@@ -7,11 +7,19 @@ entries untouched. This command never creates a card or infers an opening balanc
 
 ## Release requirements
 
-Scan works on the original transaction schema. Preview needs migration 0012 and an active
-owned card. This branch blocks apply and undo even with the environment flag enabled.
-Before enabling writes, deploy the transfer schema, composite ownership constraints and
-compatible reports, clients, workers and MCP. Rehearse on a disposable copy with the real
-migration and verify a recoverable database backup. Keep the write flag off elsewhere.
+Run the current operator CLI against a database with migrations 0012–0014 and preview with
+an active owned card. Before enabling writes, deploy compatible reports, clients, workers
+and MCP. Rehearse on a disposable copy and verify a recoverable database backup. Keep the
+write flag off elsewhere.
+
+The repair accepts unassigned legacy expenses. Use it for confirmed principal-only bill
+payments before assigning payment methods to ordinary purchases. The web app and MCP
+payment-method editors handle the purchase assignments.
+
+MCP clients with `cards:read` and `transactions:edit` can use
+`preview_transaction_payment_repair` and `apply_transaction_payment_repair` in place of
+the operator commands. Applying a preview through MCP requires both `MCP_WRITES_ENABLED`
+and `CARD_REPAYMENT_WRITES_ENABLED`.
 
 Use Node 26 and a trusted operator shell with the intended database configuration.
 Check the target before running. Keep files outside the repository in a private directory.

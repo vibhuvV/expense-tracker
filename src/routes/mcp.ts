@@ -155,15 +155,20 @@ export const Route = createFileRoute('/mcp')({
 
             // 2. Grant check — reads and writes alike stop the moment the
             // consent row (the Disconnect target) is gone.
-            if (!(await gate.isGrantActive({ userId }, clientId))) {
-              return revokedGrantResponse(mcpResource)
-            }
+            const activeScopes = await gate.readGrantScopes(
+              { userId },
+              clientId,
+              mcpResource,
+            )
+            if (!activeScopes) return revokedGrantResponse(mcpResource)
 
             const rpc = await peekRpc(req)
             const scopeClaim =
               typeof claims.scope === 'string' ? claims.scope : ''
+            // An unexpired token cannot retain privileges after consent narrows.
+            const current = new Set(activeScopes)
             const granted = new Set(
-              scopeClaim === '' ? [] : scopeClaim.split(' '),
+              scopeClaim.split(' ').filter((scope) => current.has(scope)),
             )
 
             if (rpc?.method === 'tools/call') {
@@ -191,7 +196,12 @@ export const Route = createFileRoute('/mcp')({
                 !required.every((scope) => granted.has(scope))
               ) {
                 const challenge = gate.insufficientScopeChallenge(
-                  [...required],
+                  required.some(
+                    (scope) =>
+                      scope === 'cards:read' || scope === 'transactions:edit',
+                  )
+                    ? [...granted, ...required]
+                    : [...required],
                   mcpResource,
                 )
                 if (challenge) return challenge
@@ -202,7 +212,7 @@ export const Route = createFileRoute('/mcp')({
               authInfo: {
                 token: '',
                 clientId,
-                scopes: scopeClaim === '' ? [] : scopeClaim.split(' '),
+                scopes: [...granted],
                 extra: { sub: claims.sub },
               },
             })

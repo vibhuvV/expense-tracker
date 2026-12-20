@@ -213,15 +213,15 @@ export const auth = betterAuth({
       loginPage: '/login',
       consentPage: '/consent',
       resource: mcpResource,
-      // transactions:create writes (add_transaction); transactions:read
-      // covers the two read tools (get_transactions, get_dashboard_summary)
-      // — enforced per tool at the /mcp route (plan step 3, amended).
+      // Card discovery and payment corrections require separate consent.
       scopes: [
         'openid',
         'profile',
         'offline_access',
         'transactions:create',
         'transactions:read',
+        'cards:read',
+        'transactions:edit',
       ],
       refreshTokenReuseInterval: 0,
     }),

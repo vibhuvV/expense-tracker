@@ -30,7 +30,16 @@ export async function isGrantActive(
   clientId: string,
 ): Promise<boolean> {
   if (scope.userId === '' || clientId === '') return false
-  return repo.hasActiveGrant(scope, clientId)
+  return (await readGrantScopes(scope, clientId)) !== undefined
+}
+
+export function readGrantScopes(
+  scope: Scope,
+  clientId: string,
+  resource?: string,
+) {
+  if (scope.userId === '' || clientId === '') return Promise.resolve(undefined)
+  return repo.findGrantScopes(scope, clientId, resource)
 }
 
 export interface RateLimitDecision {

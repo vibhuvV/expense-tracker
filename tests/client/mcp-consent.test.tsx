@@ -66,6 +66,16 @@ test('each requested scope renders its own plain-language description', async ()
     .toBeVisible()
 })
 
+test('card discovery and payment corrections have distinct consent copy', async () => {
+  decision(baseRequest({ scopes: ['cards:read', 'transactions:edit'] }))
+  await expect
+    .element(page.getByText('Read payment accounts', { exact: true }))
+    .toBeVisible()
+  await expect
+    .element(page.getByText('Correct transaction payments', { exact: true }))
+    .toBeVisible()
+})
+
 test('an unknown scope is shown raw, never skipped', async () => {
   decision(baseRequest({ scopes: ['transactions:export'] }))
 

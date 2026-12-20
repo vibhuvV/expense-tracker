@@ -16,6 +16,8 @@
 import { z } from 'zod'
 
 import { listQuery, transactionKindSchema } from '../transactions/schema'
+import { listPaymentCardsInput, paymentCardDto } from '../payment-cards/schema'
+import { repairItem } from '../transactions/repair-schema'
 import { isIsoDate } from '../../lib/dates'
 
 export const mcpKindSchema = z.enum(['expense', 'income'])
@@ -81,7 +83,100 @@ export const addTransactionInput = z.strictObject({
 })
 export type AddTransactionInput = z.infer<typeof addTransactionInput>
 
+export const listPaymentAccountsInput = listPaymentCardsInput.pick({
+  includeArchived: true,
+  cursor: true,
+})
+
+export const paymentAccountCardDto = paymentCardDto.pick({
+  id: true,
+  name: true,
+  issuer: true,
+  lastFour: true,
+  currency: true,
+  revision: true,
+  archivedAt: true,
+  outstandingMinor: true,
+})
+
+export const paymentAssignmentInput = z
+  .strictObject({
+    transactionId: z.uuid(),
+    expectedUpdatedAt: z.iso.datetime({ precision: 3 }),
+    paymentMethod: z.enum(['cash_bank', 'card']),
+    cardId: z.uuid().optional(),
+    isRefund: z.boolean().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if ((value.paymentMethod === 'card') !== (value.cardId !== undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cardId'],
+        message: 'Provide a card ID only for a card payment.',
+      })
+    }
+    if (value.paymentMethod === 'cash_bank' && value.isRefund) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['isRefund'],
+        message: 'Only card expenses can be marked as refunds.',
+      })
+    }
+  })
+
+export const updateTransactionPaymentInput = paymentAssignmentInput.safeExtend({
+  confirmed: z.literal(true),
+  requestId: z.uuid(),
+})
+
+export const mcpPaymentUpdateReceipt = z.object({
+  id: z.string(),
+  paymentMethod: z.enum(['cash_bank', 'card']),
+  cardId: z.string().nullable(),
+  isRefund: z.boolean(),
+  updatedAt: z.iso.datetime(),
+  duplicated: z.boolean(),
+})
+
+export const previewPaymentRepairInput = repairItem.extend({
+  action: z.enum(['apply', 'undo']),
+})
+
+export const applyPaymentRepairInput = previewPaymentRepairInput.extend({
+  requestId: z.uuid(),
+  confirmed: z.literal(true),
+  reviewDigest: z.string().regex(/^[0-9a-f]{64}$/),
+})
+
+export const mcpPaymentRepairReceipt = z.object({
+  transactionId: z.string(),
+  cardId: z.string(),
+  revisionId: z.string(),
+  action: z.enum(['apply', 'undo']),
+  duplicated: z.boolean(),
+})
+
 export const MAX_MCP_BATCH_SIZE = 25
+
+export const updateTransactionPaymentsBulkInput = z.strictObject({
+  confirmed: z.literal(true),
+  requestId: z.uuid(),
+  updates: z
+    .array(paymentAssignmentInput)
+    .min(1)
+    .max(MAX_MCP_BATCH_SIZE)
+    .refine(
+      (updates) =>
+        new Set(updates.map(({ transactionId }) => transactionId.toLowerCase()))
+          .size === updates.length,
+      'Use a distinct transaction ID for each change.',
+    ),
+})
+
+export const mcpBulkPaymentUpdateReceipt = z.object({
+  updates: z.array(mcpPaymentUpdateReceipt.omit({ duplicated: true })),
+  duplicated: z.boolean(),
+})
 
 export const addTransactionsBulkInput = z.strictObject({
   transactions: z
@@ -173,6 +268,8 @@ export const mcpTransactionEntryDto = z.object({
   dateDisplay: z.string(),
   kind: transactionKindSchema,
   paymentMethod: z.enum(['cash_bank', 'card']).nullable(),
+  updatedAt: z.iso.datetime(),
+  cardId: z.string().nullable().optional(),
   isRefund: z.boolean().optional(),
   amountMinor: z
     .number()

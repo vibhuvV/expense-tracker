@@ -26,10 +26,11 @@ and payment-card table are in `f8040f4`. The reviewed historical repair workflow
 
 ## Verification
 
-- `pnpm check` passed type checking, lint and all 1,147 unit and PostgreSQL tests.
+- `pnpm check` passed type checking, lint and all 1,152 unit and PostgreSQL tests.
 - `pnpm exec drizzle-kit check` passed.
-- The Chromium component suite passed all 183 tests. It covers hidden controls with
-  card entry disabled, repayment entry, cash-flow review and signed refund charts.
+- The Chromium component suite passed all 185 tests. It covers hidden controls with
+  card entry disabled, repayment entry, cash-flow review, signed refund charts and
+  the new MCP consent descriptions.
 - All 19 Playwright journeys passed, including the purchase, partial repayment and
   refund flow and its spending, cash-flow and debt totals.
 - The isolated repair suite passed all 10 tests, including concurrent apply retries
@@ -38,9 +39,10 @@ and payment-card table are in `f8040f4`. The reviewed historical repair workflow
 
 ## Remaining work
 
-1. Obtain owner approval for the proposed MCP OAuth grants. Implement consent, card
-   discovery and management, statement preview, card-aware single and bulk writes,
-   and reviewed transaction payment corrections through the shared services.
+1. The branch adds MCP card discovery, single and bulk payment assignment, and
+   reviewed conversion and undo with separate `cards:read` and `transactions:edit`
+   grants. Reconnect or step up the linked client after deployment.
+   Statement preview, card management, and card-aware creation remain open.
 2. Verify the full statement workflow and old-grant compatibility in staging.
    Verify storage and readers before enabling entry. Review selected historical rows
    after card setup and compare balances to the issuer at the same cutoff.

@@ -158,12 +158,14 @@ export async function repairPayments(
   scope: Scope,
   items: RepairItem[],
   mode: Mode,
+  existingTx?: TransactionWrite,
 ) {
   const manifest = repairManifest.safeParse({ userId: scope.userId, items })
   if (!manifest.success || !['preview', 'apply', 'undo'].includes(mode)) {
     throw new AppError('VALIDATION', 'Review the payment selection and action.')
   }
-  return inWriteTransaction(scope, async (tx) => {
+  const selection = manifest.data.items
+  async function update(tx: TransactionWrite) {
     const storage = await paymentStorage(tx)
     if (
       storage === 'incomplete' ||
@@ -175,9 +177,10 @@ export async function repairPayments(
       )
     }
     const results = []
-    for (const item of manifest.data.items) {
+    for (const item of selection) {
       results.push(await repairOne(scope, item, mode, storage === 'legacy', tx))
     }
     return results
-  })
+  }
+  return inWriteTransaction(scope, update, existingTx)
 }

@@ -28,6 +28,11 @@ import {
   MAX_MCP_BATCH_SIZE,
   dashboardSummaryInput,
   getTransactionsInput,
+  listPaymentAccountsInput,
+  updateTransactionPaymentInput,
+  updateTransactionPaymentsBulkInput,
+  previewPaymentRepairInput,
+  applyPaymentRepairInput,
 } from '../schema'
 
 const SERVER_INFO = { name: 'expense-tracker', version: '1.0.0' } as const
@@ -36,14 +41,19 @@ const SERVER_INFO = { name: 'expense-tracker', version: '1.0.0' } as const
  * The scope each tool needs (plan step 3, amended). The ROUTE enforces this
  * against the verified token's scope claim and raises the RFC 6750
  * step-up challenge; the handlers below re-check defensively so a wiring
- * regression can never expose account data. A token holding BOTH scopes can
- * call everything; a read-only token never writes and vice versa.
+ * regression can never expose account data. Card details and edits require
+ * separate grants from the original transaction read and create grants.
  */
 export const TOOL_REQUIRED_SCOPES = {
   add_transaction: ['transactions:create'],
   add_transactions_bulk: ['transactions:create'],
   get_transactions: ['transactions:read'],
   get_dashboard_summary: ['transactions:read'],
+  list_payment_accounts: ['cards:read'],
+  update_transaction_payment: ['transactions:edit', 'cards:read'],
+  update_transaction_payments_bulk: ['transactions:edit', 'cards:read'],
+  preview_transaction_payment_repair: ['transactions:edit', 'cards:read'],
+  apply_transaction_payment_repair: ['transactions:edit', 'cards:read'],
 } as const satisfies Record<string, readonly string[]>
 
 /** A tool result that reports an error to the model (SDK v2 semantics). */
@@ -229,7 +239,11 @@ function buildMcpServer(): McpServer {
       }
       try {
         const { getMcpTransactions } = await import('./service')
-        const page = await getMcpTransactions({ userId }, args)
+        const page = await getMcpTransactions(
+          { userId },
+          args,
+          scopesOf(ctx).includes('cards:read'),
+        )
         logger.info(`mcp get_transactions read for user ${userId}`)
         const lines = page.items.map(
           (entry) =>
@@ -308,6 +322,227 @@ function buildMcpServer(): McpServer {
         }
       } catch (error) {
         return errorResult(error, userId, 'get_dashboard_summary')
+      }
+    },
+  )
+  server.registerTool(
+    'list_payment_accounts',
+    {
+      title: 'List payment accounts',
+      description:
+        'List Cash & Bank and your credit cards. Match a card against its issuer and last four digits, and ask the user to resolve ambiguous matches. Use nextCursor to load another page.',
+      inputSchema: listPaymentAccountsInput,
+      annotations: { readOnlyHint: true },
+    },
+    async (args, ctx) => {
+      const userId = subjectOf(ctx)
+      if (!userId || !handlerHasScope(ctx, 'list_payment_accounts')) {
+        return toolError(
+          'This call is not authorized to read payment accounts.',
+        )
+      }
+      try {
+        const { getMcpPaymentAccounts } = await import('./service')
+        const page = await getMcpPaymentAccounts({ userId }, args, new Date())
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Cash & Bank and ${page.cards.length} cards returned.`,
+            },
+          ],
+          structuredContent: page,
+        }
+      } catch (error) {
+        return errorResult(error, userId, 'list_payment_accounts')
+      }
+    },
+  )
+  server.registerTool(
+    'update_transaction_payment',
+    {
+      title: 'Correct an expense payment method',
+      description:
+        'Assign Cash & Bank or an owned card to an existing expense, or correct its refund status. Use the transaction ID and updatedAt from get_transactions, and a card ID from list_payment_accounts. Ask the user to confirm the match before saving. Reuse the same requestId on retry.',
+      inputSchema: updateTransactionPaymentInput,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+    },
+    async (args, ctx) => {
+      const userId = subjectOf(ctx)
+      if (!userId || !handlerHasScope(ctx, 'update_transaction_payment')) {
+        return toolError(
+          'This call is not authorized to edit transaction payments.',
+        )
+      }
+      const { env } = await import('../../../lib/env')
+      if (!env.mcpWritesEnabled || !env.cardEntryEnabled) {
+        return toolError('Payment method editing is currently disabled.')
+      }
+      try {
+        const { updateMcpTransactionPayment } = await import('./service')
+        const receipt = await updateMcpTransactionPayment(
+          { userId },
+          args,
+          new Date(),
+        )
+        logger.info(
+          `mcp update_transaction_payment completed for user ${userId}`,
+        )
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Payment method saved for transaction ${receipt.id}.`,
+            },
+          ],
+          structuredContent: receipt,
+        }
+      } catch (error) {
+        return errorResult(error, userId, 'update_transaction_payment')
+      }
+    },
+  )
+  server.registerTool(
+    'update_transaction_payments_bulk',
+    {
+      title: 'Correct multiple expense payment methods',
+      description:
+        'Assign verified payment methods or correct card refund status on up to 25 existing expenses. Use ID and updatedAt from get_transactions. Submit only the matches the user confirmed. The whole batch rolls back on error. Reuse the same requestId on retry.',
+      inputSchema: updateTransactionPaymentsBulkInput,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+    },
+    async (args, ctx) => {
+      const userId = subjectOf(ctx)
+      if (
+        !userId ||
+        !handlerHasScope(ctx, 'update_transaction_payments_bulk')
+      ) {
+        return toolError(
+          'This call is not authorized to edit transaction payments.',
+        )
+      }
+      const { env } = await import('../../../lib/env')
+      if (!env.mcpWritesEnabled || !env.cardEntryEnabled) {
+        return toolError('Payment method editing is currently disabled.')
+      }
+      try {
+        const { updateMcpTransactionPaymentsBulk } = await import('./service')
+        const receipt = await updateMcpTransactionPaymentsBulk(
+          { userId },
+          args,
+          new Date(),
+        )
+        logger.info(
+          `mcp update_transaction_payments_bulk completed for user ${userId}`,
+        )
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Payment methods verified for ${receipt.updates.length} transactions.`,
+            },
+          ],
+          structuredContent: receipt,
+        }
+      } catch (error) {
+        return errorResult(error, userId, 'update_transaction_payments_bulk')
+      }
+    },
+  )
+  server.registerTool(
+    'preview_transaction_payment_repair',
+    {
+      title: 'Preview a repayment conversion or undo',
+      description:
+        'Preview converting a confirmed, principal-only bill expense into a card repayment. Use the saved transaction ID and timestamp, the selected card ID and revision, and a new revisionId. To preview undo, use the original conversion details and revision ID. Show the review to the user before applying.',
+      inputSchema: previewPaymentRepairInput,
+      annotations: { readOnlyHint: true },
+    },
+    async (args, ctx) => {
+      const userId = subjectOf(ctx)
+      if (
+        !userId ||
+        !handlerHasScope(ctx, 'preview_transaction_payment_repair')
+      ) {
+        return toolError(
+          'This call is not authorized to review transaction payments.',
+        )
+      }
+      try {
+        const { previewMcpPaymentRepair } = await import('./service')
+        const preview = await previewMcpPaymentRepair({ userId }, args)
+        return {
+          content: [
+            {
+              type: 'text',
+              text: 'Review ready. The transaction is unchanged.',
+            },
+          ],
+          structuredContent: preview,
+        }
+      } catch (error) {
+        return errorResult(error, userId, 'preview_transaction_payment_repair')
+      }
+    },
+  )
+  server.registerTool(
+    'apply_transaction_payment_repair',
+    {
+      title: 'Apply a reviewed repayment conversion or undo',
+      description:
+        'After the user confirms the preview, apply that exact conversion or undo. Copy the original arguments and reviewDigest from preview_transaction_payment_repair. Reuse the same requestId on retry.',
+      inputSchema: applyPaymentRepairInput,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+      },
+    },
+    async (args, ctx) => {
+      const userId = subjectOf(ctx)
+      if (
+        !userId ||
+        !handlerHasScope(ctx, 'apply_transaction_payment_repair')
+      ) {
+        return toolError(
+          'This call is not authorized to convert transaction payments.',
+        )
+      }
+      const { env } = await import('../../../lib/env')
+      if (!env.mcpWritesEnabled || !env.cardRepaymentWritesEnabled) {
+        return toolError(
+          'Historical repayment conversion is currently disabled.',
+        )
+      }
+      try {
+        const { applyMcpPaymentRepair } = await import('./service')
+        const receipt = await applyMcpPaymentRepair(
+          { userId },
+          args,
+          new Date(),
+        )
+        logger.info(
+          `mcp apply_transaction_payment_repair completed for user ${userId}`,
+        )
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Reviewed payment change saved for transaction ${receipt.transactionId}.`,
+            },
+          ],
+          structuredContent: receipt,
+        }
+      } catch (error) {
+        return errorResult(error, userId, 'apply_transaction_payment_repair')
       }
     },
   )
