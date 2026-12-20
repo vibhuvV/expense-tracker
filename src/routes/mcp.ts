@@ -224,7 +224,12 @@ export const Route = createFileRoute('/mcp')({
             // to any valid token while account data stays scope-gated. The
             // challenge scopes hint what a NEW client should request.
             resource: mcpResource,
-            challengeScopes: ['transactions:create', 'transactions:read'],
+            challengeScopes: [
+              'transactions:create',
+              'transactions:read',
+              'cards:read',
+              'transactions:edit',
+            ],
             // DPoP replay protection defaults to a store backed by the auth
             // instance's database adapter (serverless-safe across Vercel
             // instances) — no override needed.

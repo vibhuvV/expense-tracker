@@ -450,7 +450,17 @@ test('unauthenticated POST /mcp is a 401 with the RFC 9728 challenge', async () 
   expect(challenge).toContain(
     `resource_metadata="${ts().baseUrl}/.well-known/oauth-protected-resource/mcp"`,
   )
-  expect(challenge).toContain('scope="transactions:create transactions:read"')
+  expect(
+    challenge
+      .match(/scope="([^"]+)"/)?.[1]
+      ?.split(' ')
+      .sort(),
+  ).toEqual([
+    'cards:read',
+    'transactions:create',
+    'transactions:edit',
+    'transactions:read',
+  ])
   const body = (await response.json()) as {
     error?: { code?: number }
     result?: unknown
@@ -846,9 +856,22 @@ describe('MCP_WRITES_ENABLED=true (the real write path)', () => {
     if (!enabledServer) throw new Error('Writes-enabled preview is unavailable')
     const baseUrl = enabledServer.baseUrl
     const user = await createUserWithSession(baseUrl)
+    // Exercise the permissions a new client actually sees during linking.
+    const discovery = await mcpRequest(
+      'tools/list',
+      {},
+      1,
+      undefined,
+      undefined,
+      baseUrl,
+    )
+    const requested = discovery.headers
+      .get('www-authenticate')
+      ?.match(/scope="([^"]+)"/)?.[1]
+    if (!requested) throw new Error('Missing MCP scope challenge')
     const token = await grantToken(
       user,
-      ALL_SCOPES,
+      NO_TRANSACTION_SCOPES + ' ' + requested,
       mcpResource(baseUrl),
       baseUrl,
     )

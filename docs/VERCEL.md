@@ -52,6 +52,11 @@ Migrations `0008`–`0010` ship with this phase (the Better Auth OAuth-provider
 tables, request ledger and per-user rate limits); the release job applies them as usual
 before the new build takes traffic.
 
+The initial OAuth challenge requests transaction creation and reading, payment
+account reading (`cards:read`) and payment corrections (`transactions:edit`).
+Existing grants keep their permissions. Reconnect after deployment and check
+that the consent screen lists all four permissions before approving payment edits.
+
 Deploy with `MCP_WRITES_ENABLED=false` (the default). Verify the resource metadata returns HTTP
 200, link an eligible ChatGPT workspace via OAuth, confirm reads work, and confirm
 `add_transaction` and `add_transactions_bulk` return the disabled result. Verify ChatGPT reuses `requestId` on retries before
