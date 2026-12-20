@@ -56,6 +56,13 @@ export const TOOL_REQUIRED_SCOPES = {
   apply_transaction_payment_repair: ['transactions:edit', 'cards:read'],
 } as const satisfies Record<string, readonly string[]>
 
+// ChatGPT reads these declarations from tools/list before requesting consent.
+function oauthMetadata(name: keyof typeof TOOL_REQUIRED_SCOPES) {
+  return {
+    securitySchemes: [{ type: 'oauth2', scopes: TOOL_REQUIRED_SCOPES[name] }],
+  }
+}
+
 /** A tool result that reports an error to the model (SDK v2 semantics). */
 function toolError(message: string) {
   return {
@@ -113,6 +120,7 @@ function buildMcpServer(): McpServer {
   server.registerTool(
     'add_transaction',
     {
+      _meta: oauthMetadata('add_transaction'),
       title: 'Add a transaction',
       description:
         'Save ONE expense or income entry for the linked account. ' +
@@ -166,6 +174,7 @@ function buildMcpServer(): McpServer {
   server.registerTool(
     'add_transactions_bulk',
     {
+      _meta: oauthMetadata('add_transactions_bulk'),
       title: 'Add transactions in bulk',
       description:
         `Save 1 to ${MAX_MCP_BATCH_SIZE} expenses or income entries for the linked account in one call. ` +
@@ -217,6 +226,7 @@ function buildMcpServer(): McpServer {
   server.registerTool(
     'get_transactions',
     {
+      _meta: oauthMetadata('get_transactions'),
       title: 'Read transactions',
       description:
         'Read saved transactions for the linked account with optional ' +
@@ -265,6 +275,7 @@ function buildMcpServer(): McpServer {
   server.registerTool(
     'get_dashboard_summary',
     {
+      _meta: oauthMetadata('get_dashboard_summary'),
       title: 'Read the dashboard summary',
       description:
         'Read the dashboard aggregates the linked account sees for one ' +
@@ -328,6 +339,7 @@ function buildMcpServer(): McpServer {
   server.registerTool(
     'list_payment_accounts',
     {
+      _meta: oauthMetadata('list_payment_accounts'),
       title: 'List payment accounts',
       description:
         'List Cash & Bank and your credit cards. Match a card against its issuer and last four digits, and ask the user to resolve ambiguous matches. Use nextCursor to load another page.',
@@ -361,6 +373,7 @@ function buildMcpServer(): McpServer {
   server.registerTool(
     'update_transaction_payment',
     {
+      _meta: oauthMetadata('update_transaction_payment'),
       title: 'Correct an expense payment method',
       description:
         'Assign Cash & Bank or an owned card to an existing expense, or correct its refund status. Use the transaction ID and updatedAt from get_transactions, and a card ID from list_payment_accounts. Ask the user to confirm the match before saving. Reuse the same requestId on retry.',
@@ -409,6 +422,7 @@ function buildMcpServer(): McpServer {
   server.registerTool(
     'update_transaction_payments_bulk',
     {
+      _meta: oauthMetadata('update_transaction_payments_bulk'),
       title: 'Correct multiple expense payment methods',
       description:
         'Assign verified payment methods or correct card refund status on up to 25 existing expenses. Use ID and updatedAt from get_transactions. Submit only the matches the user confirmed. The whole batch rolls back on error. Reuse the same requestId on retry.',
@@ -460,6 +474,7 @@ function buildMcpServer(): McpServer {
   server.registerTool(
     'preview_transaction_payment_repair',
     {
+      _meta: oauthMetadata('preview_transaction_payment_repair'),
       title: 'Preview a repayment conversion or undo',
       description:
         'Preview converting a confirmed, principal-only bill expense into a card repayment. Use the saved transaction ID and timestamp, the selected card ID and revision, and a new revisionId. To preview undo, use the original conversion details and revision ID. Show the review to the user before applying.',
@@ -496,6 +511,7 @@ function buildMcpServer(): McpServer {
   server.registerTool(
     'apply_transaction_payment_repair',
     {
+      _meta: oauthMetadata('apply_transaction_payment_repair'),
       title: 'Apply a reviewed repayment conversion or undo',
       description:
         'After the user confirms the preview, apply that exact conversion or undo. Copy the original arguments and reviewDigest from preview_transaction_payment_repair. Reuse the same requestId on retry.',

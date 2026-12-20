@@ -934,6 +934,31 @@ describe('grant revocation + tools/call rate limit (gate)', () => {
     expect(insufficientScopeChallenge([], 'https://app.example/mcp')).toBeNull()
   })
 
+  test('ChatGPT receives a tool-level OAuth challenge without dispatch', async () => {
+    const permissions = ['transactions:read', 'cards:read', 'transactions:edit']
+    const resource = 'https://app.example/mcp'
+    const response = insufficientScopeChallenge(permissions, resource, {
+      clientId: 'https://chatgpt.com/client.json',
+      id: 42,
+    })
+    expect(response?.status).toBe(200)
+    const challenge = insufficientScopeChallenge(
+      permissions,
+      resource,
+    )?.headers.get('www-authenticate')
+    expect(await response?.json()).toMatchObject({
+      jsonrpc: '2.0',
+      id: 42,
+      result: { isError: true, _meta: { 'mcp/www_authenticate': [challenge] } },
+    })
+    expect(
+      insufficientScopeChallenge(permissions, resource, {
+        clientId: 'https://chatgpt.com.example/client',
+        id: 42,
+      })?.status,
+    ).toBe(403)
+  })
+
   test('isGrantActive follows the consent row — deleting it disconnects the client', async () => {
     await seedGrant(userA)
     expect(await isGrantActive(scopeA, CLIENT_ID)).toBe(true)

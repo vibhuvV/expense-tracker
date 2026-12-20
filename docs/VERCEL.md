@@ -54,8 +54,12 @@ before the new build takes traffic.
 
 The initial OAuth challenge requests transaction creation and reading, payment
 account reading (`cards:read`) and payment corrections (`transactions:edit`).
-Existing grants keep their permissions. Reconnect after deployment and check
-that the consent screen lists all four permissions before approving payment edits.
+Existing grants keep their permissions. A client can request a subset at link
+time. Refresh the tool list after deployment. If payment permissions are absent,
+request payment account listing first, then a payment correction. Check for
+the corresponding permissions when ChatGPT prompts for additional consent.
+For ChatGPT, a denied call returns a tool error with `mcp/www_authenticate`
+in the result metadata. HTTP 200 alone does not indicate a successful edit.
 
 Deploy with `MCP_WRITES_ENABLED=false` (the default). Verify the resource metadata returns HTTP
 200, link an eligible ChatGPT workspace via OAuth, confirm reads work, and confirm

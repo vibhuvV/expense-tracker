@@ -63,6 +63,7 @@ export interface RateLimitDecision {
 export function insufficientScopeChallenge(
   required: readonly string[],
   resource: string,
+  caller?: { clientId: string; id: unknown },
 ): Response | null {
   // Sorted so the challenge (and its scope list) is canonical.
   const scopes = [...new Set(required)].sort((a, b) =>
@@ -75,6 +76,26 @@ export function insufficientScopeChallenge(
     resource,
   ).toString()
   const message = `This tool needs the ${missing} scope. Request it from your client's connection settings and retry.`
+  const challenge = `Bearer error="insufficient_scope", error_description="${message}", scope="${missing}", resource_metadata="${metadataUrl}"`
+  // ChatGPT requires a failed tool result for interactive reauthorization.
+  // Only the response encoding varies. Both paths deny access before dispatch.
+  if (
+    caller?.clientId.startsWith('https://chatgpt.com/') &&
+    (typeof caller.id === 'string' || typeof caller.id === 'number')
+  ) {
+    return Response.json(
+      {
+        jsonrpc: '2.0',
+        id: caller.id,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: message }],
+          _meta: { 'mcp/www_authenticate': [challenge] },
+        },
+      },
+      { headers: { 'cache-control': NO_STORE } },
+    )
+  }
   return new Response(
     JSON.stringify({
       jsonrpc: '2.0',
@@ -85,7 +106,7 @@ export function insufficientScopeChallenge(
       status: 403,
       headers: {
         'cache-control': NO_STORE,
-        'www-authenticate': `Bearer error="insufficient_scope", error_description="${message}", scope="${missing}", resource_metadata="${metadataUrl}"`,
+        'www-authenticate': challenge,
       },
     },
   )

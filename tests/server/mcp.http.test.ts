@@ -733,6 +733,7 @@ test('a properly scoped token discovers all tools with the right write hints', a
       tools?: Array<{
         name?: string
         description?: string
+        _meta?: { securitySchemes?: unknown }
         annotations?: { readOnlyHint?: boolean }
       }>
     }
@@ -750,6 +751,18 @@ test('a properly scoped token discovers all tools with the right write hints', a
     'update_transaction_payments_bulk',
   ])
   const byName = new Map(tools.map((tool) => [tool.name, tool]))
+  for (const [name, tool] of byName) {
+    const scopes = name?.startsWith('add_')
+      ? ['transactions:create']
+      : name?.startsWith('get_')
+        ? ['transactions:read']
+        : name === 'list_payment_accounts'
+          ? ['cards:read']
+          : ['transactions:edit', 'cards:read']
+    expect(tool._meta?.securitySchemes, name).toEqual([
+      { type: 'oauth2', scopes },
+    ])
+  }
   expect(byName.get('add_transaction')?.annotations?.readOnlyHint).toBe(false)
   expect(byName.get('add_transactions_bulk')?.annotations?.readOnlyHint).toBe(
     false,

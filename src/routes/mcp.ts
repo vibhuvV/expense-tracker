@@ -19,8 +19,8 @@
  *     every instance shares it; over the limit answers 429 + Retry-After.
  *  4. Per-tool scope check on tools/call: the tool's required scope must be
  *     in the verified token's scope claim, otherwise the RFC 6750
- *     insufficient_scope challenge is raised for step-up (403, naming the
- *     scope to request). add_transaction needs transactions:create; the
+ *     insufficient_scope challenge is raised for step-up (a tool error
+ *     for ChatGPT, HTTP 403 otherwise). add_transaction needs transactions:create; the
  *     read tools need transactions:read — neither satisfies the other.
  *
  * - GET/DELETE -> 405 (Streamable HTTP: no SSE sessions are served; only
@@ -110,9 +110,10 @@ function rateLimitedResponse(retryAfterSeconds: number): Response {
  */
 async function peekRpc(
   request: Request,
-): Promise<{ method: string; name?: string } | null> {
+): Promise<{ method: string; name?: string; id: unknown } | null> {
   try {
     const body = (await request.clone().json()) as {
+      id?: unknown
       method?: unknown
       params?: { name?: unknown }
     }
@@ -121,7 +122,7 @@ async function peekRpc(
       typeof body.params?.name === 'string' && body.params.name !== ''
         ? body.params.name
         : undefined
-    return { method: body.method, name }
+    return { method: body.method, name, id: body.id }
   } catch {
     return null
   }
@@ -178,7 +179,7 @@ export const Route = createFileRoute('/mcp')({
               if (!verdict.allowed) {
                 return rateLimitedResponse(verdict.retryAfterSeconds)
               }
-              // 4. Per-tool scope enforcement — the documented 403 step-up
+              // 4. Per-tool scope enforcement — the OAuth step-up
               // challenge naming the scope the client must request, built
               // directly (see gate.insufficientScopeChallenge: the plugin's
               // thrown-error translation cannot cross the build's chunks).
@@ -203,6 +204,7 @@ export const Route = createFileRoute('/mcp')({
                     ? [...granted, ...required]
                     : [...required],
                   mcpResource,
+                  { clientId, id: rpc.id },
                 )
                 if (challenge) return challenge
               }
