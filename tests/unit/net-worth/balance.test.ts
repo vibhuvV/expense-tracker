@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'vitest'
 
 import { AmountParseError } from '../../../src/lib/money'
-import { parseSignedBalance } from '../../../src/features/net-worth/balance'
+import { parseSignedBalance } from '../../../src/lib/balance'
 
 function reasonOf(text: string): string {
   try {

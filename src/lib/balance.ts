@@ -10,7 +10,7 @@
  * caught and mapped to 0. Everything else re-throws with parseAmount's own
  * reason, so the contract layer maps it to the same field messages.
  */
-import { AmountParseError, parseAmount } from '../../lib/money'
+import { AmountParseError, parseAmount } from './money'
 
 export function parseSignedBalance(text: string): number {
   if (typeof text !== 'string') {

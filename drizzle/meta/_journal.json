@@ -85,6 +85,13 @@
       "when": 1797451284926,
       "tag": "0011_supreme_the_anarchist",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797765346770,
+      "tag": "0012_payment_cards",
+      "breakpoints": true
     }
   ]
 }

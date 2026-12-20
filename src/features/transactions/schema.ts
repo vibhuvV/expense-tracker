@@ -11,11 +11,7 @@
 import { z } from 'zod'
 
 import { isIsoDate } from '../../lib/dates'
-import {
-  AmountParseError,
-  parseAmount,
-  type AmountParseFailure,
-} from '../../lib/money'
+import { amountInput } from '../../lib/money-input'
 
 export const transactionKindSchema = z.enum(['expense', 'income'])
 export type TransactionKind = z.infer<typeof transactionKindSchema>
@@ -97,34 +93,6 @@ export const revisionDto = z.object({
 export type RevisionDto = z.infer<typeof revisionDto>
 
 const noNullByte = /^[^\0]*$/u
-
-/** Field messages for every parseAmount rejection (AC3.6). */
-const AMOUNT_MESSAGES: Record<AmountParseFailure, string> = {
-  empty: 'Enter an amount.',
-  sign: 'The amount must be positive.',
-  format: 'Enter a number, like 1,250.50.',
-  decimals: 'Use at most 2 decimals.',
-  zero: 'Enter an amount greater than zero.',
-  range: 'That amount is too large.',
-}
-
-/**
- * Raw string in → integer paise out. The refine carries the specific
- * AmountParseError reason as the field message; the transform runs only
- * after the check passes, so parseAmount can never throw through Zod.
- */
-const amountInput = z
-  .string()
-  .trim()
-  .superRefine((value, ctx) => {
-    try {
-      parseAmount(value)
-    } catch (error) {
-      const reason = error instanceof AmountParseError ? error.reason : 'format'
-      ctx.addIssue({ code: 'custom', message: AMOUNT_MESSAGES[reason] })
-    }
-  })
-  .transform((value) => parseAmount(value))
 
 /** A real calendar day (2026-02-30 is rejected), kept as the ISO string. */
 const dateInput = z
@@ -302,3 +270,29 @@ export const spendingSummary = z.object({
   lastSevenDays: z.int().nonnegative(),
   currency: z.literal('INR'),
 })
+
+// ADR-0018. Keep this contract separate from live writes until every
+// report can distinguish repayments and refunds from ordinary spending.
+const cashPayment = {
+  paymentMethod: z.literal('cash_bank').default('cash_bank'),
+  isRefund: z.literal(false).default(false),
+}
+
+export const createPaymentTransactionInput = z.union([
+  createTransactionInput.extend(cashPayment),
+  createTransactionInput.extend({
+    kind: z.literal('expense'),
+    paymentMethod: z.literal('card'),
+    cardId: z.uuid(),
+    isRefund: z.boolean().default(false),
+  }),
+  createTransactionInput.omit({ categoryId: true }).extend({
+    kind: z.literal('transfer'),
+    paymentMethod: z.literal('cash_bank'),
+    cardId: z.uuid(),
+    isRefund: z.literal(false).default(false),
+  }),
+])
+export type CreatePaymentTransactionInput = z.infer<
+  typeof createPaymentTransactionInput
+>

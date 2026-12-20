@@ -12,9 +12,8 @@
 import { z } from 'zod'
 
 import { isIsoDate } from '../../lib/dates'
-import { AmountParseError, type AmountParseFailure } from '../../lib/money'
+import { signedBalanceInput } from '../../lib/money-input'
 import { ACCOUNT_KINDS, ACCOUNT_TYPES } from './contracts'
-import { parseSignedBalance } from './balance'
 
 const monthInput = z
   .string()
@@ -25,36 +24,6 @@ export type AccountType = z.infer<typeof accountTypeSchema>
 
 export const accountKindSchema = z.enum(ACCOUNT_KINDS)
 export type AccountKind = z.infer<typeof accountKindSchema>
-
-/** Field messages for the parseSignedBalance rejections. */
-const BALANCE_MESSAGES: Record<AmountParseFailure, string> = {
-  empty: 'Enter a balance.',
-  sign: 'Use a leading minus only for a negative balance, not an inner one.',
-  format: 'Enter a number, like 1,250.50 or -1,250.50.',
-  decimals: 'Use at most 2 decimals.',
-  // Unreachable via parseSignedBalance (a zero balance is legitimate and
-  // maps to 0) — kept so the message shape stays exhaustive for the type.
-  zero: 'Enter a balance greater than zero.',
-  range: 'That balance is too large.',
-}
-
-/**
- * Raw signed string in → integer paise out. The refine carries the specific
- * rejection reason as the field message; the transform runs only after the
- * check passes (the budgets/transactions double-parse shape).
- */
-const signedBalanceInput = z
-  .string()
-  .trim()
-  .superRefine((value, ctx) => {
-    try {
-      parseSignedBalance(value)
-    } catch (error) {
-      const reason = error instanceof AmountParseError ? error.reason : 'format'
-      ctx.addIssue({ code: 'custom', message: BALANCE_MESSAGES[reason] })
-    }
-  })
-  .transform((value) => parseSignedBalance(value))
 
 /** Integer paise on the wire — always a safe integer. */
 const minorNumber = z

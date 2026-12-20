@@ -7,6 +7,9 @@ Status: approved v1 (2026-12-11). Companion documents: [Architecture](ARCHITECTU
 a day sheet and the 30-day list below it (AC6.1–AC6.6); Settings gains a date display format
 (AC17.1).
 
+**Proposed credit card extension.** F18 defines manual card purchase and repayment tracking.
+See the [delivery plan](CREDIT_CARD_IMPLEMENTATION_PLAN.md) and [ADR-0018](DECISIONS/0018-credit-card-repayments.md).
+
 ## 1. Goals
 
 | # | Goal |
@@ -199,6 +202,15 @@ sign in with Google · keep a public deployment closed to strangers.
 - **AC17.2** Theme: light, dark or system, persisted.
 - **AC17.3** Change password and sign out everywhere.
 
+### F18 Credit card spending and repayments (proposed)
+
+- **AC18.1** Set up an owned card with a name, currency, opening day and signed opening amount owed. An explicit zero is valid. Optional settings include issuer, nickname, last four digits, credit limit, statement day and due day. Statement and due days are preferences. Card setup accepts only structured fields and rejects credentials, full card numbers and raw statements. Card settings and calculated debt are separate from manual Net Worth accounts and snapshots.
+- **AC18.2** Record a purchase, fee or interest as a card expense. Record a refund on the day received against the card and original expense category. Repayments from the built-in Cash & Bank source each create one transfer with a destination card and no category. Cash & Bank represents recorded movements and has no balance.
+- **AC18.3** Purchases count toward spending. Refunds reduce spending. Repayments reduce recorded cash flow and card debt. The dashboard shows recorded cash flow separately from spending and savings and marks cash flow incomplete when an expense has an unknown method.
+- **AC18.4** Outstanding debt as of a selected day starts with the opening amount and includes active card activity from the opening day through the selected day. It includes unbilled activity and is labelled separately from the statement amount due. Earlier activity appears in history and affects spending or cash flow according to its kind. Debt before the opening day is unknown. Debt and overpayment credits are shown separately across cards.
+- **AC18.5** Keep the payment method unknown on existing expenses until the user assigns it. Default new ordinary entries to Cash & Bank. A user can review and convert a historical bill expense in place to a repayment, with a revision and undo. Historical conversion requires explicit selection.
+- **AC18.6** Once enabled, the web app and authorized MCP requests use the same validation and reporting rules. A connected agent can preview statement-derived setup fields, apply reviewed changes and read back the result. Setup creates no activity. Statement lines are recorded or matched only at the user's direction.
+
 ## 6. Non-functional requirements
 
 **Security.** Passwords hashed by the auth library, never by us. httpOnly, Secure, SameSite cookies. Server-side validation on every input. CSRF protection on every mutation. Rate limiting on authentication. Secure headers. Secrets only through env. No financial data in logs. Dependency audit in CI.
@@ -228,7 +240,7 @@ sign in with Google · keep a public deployment closed to strangers.
 - Notifications (email, push) for bills or budgets.
 - Native or offline-capable mobile apps.
 - Receipts, attachments, OCR.
-- Double-entry accounting, transfers between accounts, EMI amortisation schedules (an EMI is a recurring rule).
+- Double-entry accounting, general transfers between accounts, bank balances, statement reconciliation and EMI amortisation schedules (an EMI is a recurring rule). The proposed transfer exception is a recorded repayment from Cash & Bank to an owned credit card (F18).
 - Market prices for investments.
 - A public API.
 - Multiple languages.
