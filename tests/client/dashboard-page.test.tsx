@@ -309,6 +309,32 @@ test('AC7.2: KPI cards show the month per currency, with deltas and rate', async
   await expect.element(page.getByText('-6%').first()).toBeVisible()
 })
 
+test('FIN-01: after spending and investments shows with its helper after opt-in', async () => {
+  renderDashboard({
+    dashboard: {
+      ...dashboardFixture,
+      investmentReporting: true,
+      afterSpendingAndInvestments: INR(12_055_595),
+    },
+  })
+
+  await expect
+    .element(
+      page.getByRole('heading', { name: 'After spending and investments' }),
+    )
+    .toBeVisible()
+  await expect.element(page.getByText('₹1,20,555.95')).toBeVisible()
+  await expect
+    .element(page.getByText(/Income left after consumption/))
+    .toBeVisible()
+})
+
+test('FIN-01: the residual line is absent before opt-in', () => {
+  const { container } = renderDashboard()
+  // The read model omits the field before opt-in; the line must not exist.
+  expect(container.textContent).not.toContain('After spending and investments')
+})
+
 test('task 5.4: every chart has a visually hidden text-equivalent table', async () => {
   renderDashboard()
 

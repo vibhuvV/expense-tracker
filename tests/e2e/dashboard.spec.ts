@@ -160,4 +160,69 @@ test('review a SIP and open its monthly contribution from the dashboard', async 
   await page.getByRole('button', { name: 'View investments' }).click()
   await expect(page).toHaveURL(/reportingClassification=investment/)
   await expect(page.getByText('Investments/SIP').first()).toBeVisible()
+
+  // FIN-01: after opt-in the savings panel carries the residual figure —
+  // the SIP left expenses (savings 0), so 0 − 5,000 contribution — with
+  // its helper text.
+  await page.goto('/dashboard')
+  const kpis = page.getByRole('region', {
+    name: "This month's key numbers",
+  })
+  await expect(
+    kpis.getByRole('heading', { name: 'After spending and investments' }),
+  ).toBeVisible()
+  await expect(kpis.getByText('-₹5,000.00', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Income left after consumption/)).toBeVisible()
+
+  // FIN-01: a card purchase, a repayment and a refund each count once.
+  await page.goto('/settings')
+  await page.getByRole('tab', { name: 'Payment methods' }).click()
+  await page.getByRole('button', { name: 'Add credit card' }).click()
+  const setup = page.getByRole('dialog', { name: 'Add credit card' })
+  await setup.getByLabel('Card name').fill('Everyday card')
+  await setup.getByLabel('Opening amount owed in INR').fill('0')
+  await setup.getByRole('button', { name: 'Save card' }).click()
+
+  await page.goto('/transactions')
+  const dialog = page.getByRole('dialog', { name: 'Add transaction' })
+  const save = async () => {
+    await dialog
+      .getByRole('button', { name: 'Add transaction', exact: true })
+      .click()
+    await expect(dialog).toBeHidden()
+  }
+  await page
+    .getByRole('button', { name: 'Add transaction', exact: true })
+    .click()
+  await dialog.getByLabel('Amount', { exact: true }).fill('300')
+  await dialog.getByLabel('Category').selectOption({ label: 'Groceries' })
+  await dialog
+    .getByLabel('Payment method')
+    .selectOption({ label: 'Everyday card' })
+  await save()
+  await page.getByRole('button', { name: 'Pay card', exact: true }).click()
+  await dialog.getByLabel('Amount', { exact: true }).fill('1000')
+  await dialog
+    .getByLabel('Card to pay')
+    .selectOption({ label: 'Everyday card' })
+  await save()
+  await page
+    .getByRole('button', { name: 'Add transaction', exact: true })
+    .click()
+  await dialog.getByLabel('Amount', { exact: true }).fill('25')
+  await dialog.getByLabel('Category').selectOption({ label: 'Groceries' })
+  await dialog
+    .getByLabel('Payment method')
+    .selectOption({ label: 'Everyday card' })
+  await dialog.getByLabel('Refund to this card').check()
+  await save()
+
+  // 5,000 SIP + 300 purchase − 25 refund: consumption counts each row once,
+  // and only the repayment moves recorded cash.
+  await page.goto('/dashboard')
+  await expect(
+    page.getByText('₹5,275.00', { exact: true }).first(),
+  ).toBeVisible()
+  const cashFlow = page.getByRole('region', { name: 'Cash & Bank flow' })
+  await expect(cashFlow.getByText('-₹1,000.00', { exact: true })).toBeVisible()
 })

@@ -1101,10 +1101,19 @@ describe('MCP_WRITES_ENABLED=true (the real write path)', () => {
     expect(result.structuredContent).toMatchObject({
       month: '2026-05',
       investments: [{ currency: 'INR', amountMinor: 500_000 }],
+      // FIN-01: after opt-in the SIP left expenses, so savings are 0 and the
+      // residual is 0 − 500,000.
+      incomeAfterSpendingAndInvestments: [
+        { currency: 'INR', amountMinor: -500_000 },
+      ],
       cashFlow: [{ amountMinor: -500_000, complete: true }],
     })
     expect(result.content[0]?.text).toContain('Month 2026-05')
     expect(result.content[0]?.text).toContain('Monthly investments ₹5,000.00')
+    // FIN-01: the text summary carries the residual with its definition.
+    expect(result.content[0]?.text).toContain(
+      'Income after spending and investments',
+    )
     expect(result.content[0]?.text).toContain('(complete)')
   })
 
