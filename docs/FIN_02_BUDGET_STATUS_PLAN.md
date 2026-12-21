@@ -1,6 +1,9 @@
 # FIN-02 · Budget status at the limit, and explanations
 
 P0 item from the [product roadmap](NEW_FEATURES_PRD.md). Plan index: [P0 implementation plans](P0_IMPLEMENTATION_PLANS.md).
+**Status: next up** — slice a starts after FIN-01 (done, merged 2026-12-21). The owner approved
+D1 (full credit for an exactly-met budget) and D2 (keep the 80 % constant; no configurable
+threshold in slice a).
 
 **Goal.** A budget spent to exactly its limit reads "At limit" (or "Paid in full" for a fixed
 commitment), never "Over" — on the budgets page, the dashboard strip, insight cards, the health score

@@ -5,9 +5,11 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 
 Next proposal after credit cards — [Investment contributions and spending](INVESTMENT_IMPLEMENTATION_PLAN.md).
 
-Next proposal after investment reporting — the [P0 implementation plans](P0_IMPLEMENTATION_PLANS.md)
-(reporting contract, budget status, rollover and annual budgets, upcoming obligations), from the
-[product roadmap](NEW_FEATURES_PRD.md). Proposed; awaiting owner approval.
+Next: the [P0 implementation plans](P0_IMPLEMENTATION_PLANS.md) from the
+[product roadmap](NEW_FEATURES_PRD.md) — owner-approved with decisions D1–D11 on 2026-12-21.
+**FIN-01 (reporting contract) is done** (merged 2026-12-21). Pick up **FIN-02a** (budget at-limit state)
+to finish Release A, then BUD-01 (Release B) and PAY-01 slices a–c (Release C) per the
+[P0 index](P0_IMPLEMENTATION_PLANS.md).
 
 ## How each phase runs
 

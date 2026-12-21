@@ -1,6 +1,10 @@
 # FIN-01 · Reporting semantics and reconciliation tests
 
 P0 item from the [product roadmap](NEW_FEATURES_PRD.md). Plan index: [P0 implementation plans](P0_IMPLEMENTATION_PLANS.md).
+**Status: done** — implemented on `phase/12-trust` and merged to `main` on 21 December 2026, tasks
+1.1–1.9 inclusive; the contract suite is green and the security review of the MCP change found no
+high- or medium-severity issues (its one low note — a missing boundary output parse on
+`getMcpTransactions` — was fixed in the same merge).
 
 **Goal.** Make the reporting contract impossible to break silently. One set of labelled figures — income,
 consumption, investment contributions, income after spending and investments, recorded Cash & Bank

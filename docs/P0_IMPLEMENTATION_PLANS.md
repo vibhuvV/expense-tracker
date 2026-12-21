@@ -2,8 +2,18 @@
 
 Implementation plans for the four P0 items of the [product requirements and roadmap](NEW_FEATURES_PRD.md)
 (v1.0, 21 December 2026): **FIN-01**, **FIN-02**, **BUD-01** and **PAY-01**.
-Status: proposed. The owner agreed to decisions D1–D11 on 21 December 2026; implementation has not
-started.
+Status: **in progress.** The owner agreed to decisions D1–D11 on 21 December 2026.
+
+- ✅ **FIN-01** — implemented on `phase/12-trust`, merged to `main` on 21 December 2026 (contract in
+  [Architecture §8](ARCHITECTURE.md), `afterSpendingAndInvestments` + MCP `incomeAfterSpendingAndInvestments`
+  + `signedAmountMinor`, suite `tests/server/reporting-contract.server.test.ts`).
+- ▶️ **Next: FIN-02a** — the at-limit budget state ([plan](FIN_02_BUDGET_STATUS_PLAN.md)), which completes
+  Release A. Continue on `phase/12-trust` (after the fast-forward merge it is identical to `main`) or cut a
+  fresh branch from `main`; merge Release A when its gate passes ("December fixture passes; at-limit shown
+  everywhere"). FIN-02b (configurable threshold) stays optional.
+- ☐ Then **BUD-01** (`phase/13-budget-periods`, Release B) and **PAY-01** slices a–c
+  (`phase/14-obligations`, Release C) — B and C touch different features and may run concurrently;
+  merge one before the other rebases (they share the MCP files and the dashboard page).
 
 The roadmap was written from the dashboard, the transaction list and the MCP tools, and says so
 ("not a source-code or UI audit"). Each plan below was written against the code on `main` at `9032bd5`
