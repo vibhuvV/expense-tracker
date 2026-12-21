@@ -30,6 +30,7 @@ import { UpcomingBillsCard } from './upcoming-bills-card'
 function monthHasActivity(data: DashboardMonth): boolean {
   return (
     data.cashFlow.length > 0 ||
+    data.investments.length > 0 ||
     [...data.kpis.income, ...data.kpis.expenses].some(
       (total) => total.amountMinor !== 0,
     )
@@ -62,7 +63,11 @@ interface DashboardPageProps {
   month: string
   onMonthChange: (month: string) => void
   /** Route navigation callbacks (features stay router-free). */
-  onOpenTransactions: (month: string, paymentMethod?: 'unknown') => void
+  onOpenTransactions: (
+    month: string,
+    paymentMethod?: 'unknown',
+    reportingClassification?: 'investment',
+  ) => void
   onSeeAllBills: () => void
   onSeeAllBudgets: () => void
   onSeeAllGoals: () => void
@@ -143,6 +148,11 @@ export function DashboardPage({
             kpis={data.kpis}
             deltas={data.deltas}
             investments={data.investments}
+            onOpenInvestments={
+              data.investmentReporting
+                ? () => onOpenTransactions(month, undefined, 'investment')
+                : undefined
+            }
           />
 
           {data.cashFlow.length > 0 && (
@@ -160,6 +170,8 @@ export function DashboardPage({
               <p className="mt-1 text-xs text-base-content/70">
                 Includes card repayments. Card purchases affect cash when you
                 pay the bill.
+                {data.investmentReporting &&
+                  ' Cash & Bank contributions reduce this recorded flow. It shows movement during the month, not your account balance.'}
               </p>
               <dl className="mt-3 divide-y divide-base-300/70">
                 {data.cashFlow.map(

@@ -297,16 +297,8 @@ export function buildReadModel(
   }
 }
 
-/** The full dashboard payload for one month (server fn getDashboardMonth). */
-export function buildDashboardMonth(
-  rows: MonthRows,
-  cashFlow: DashboardMonth['cashFlow'] = [],
-): DashboardMonth {
-  const months: string[] = []
-  for (let back = 11; back >= 0; back--) {
-    months.push(shiftMonth(rows.month, -back))
-  }
-  const kpis = buildKpis(rows.monthKindRows, rows.month)
+/** Until opt-in, show the existing estimate based on current category flags. */
+function legacyInvestments(rows: MonthRows): CurrencyTotal[] {
   const investments = new Map<string, number>()
   for (const row of rows.categoryRows) {
     if (row.month === rows.month && row.isInvestment) {
@@ -316,6 +308,22 @@ export function buildDashboardMonth(
       )
     }
   }
+  return totalsByCurrency(
+    Array.from(investments, ([currency, total]) => ({ currency, total })),
+  )
+}
+
+/** The full dashboard payload for one month (server fn getDashboardMonth). */
+export function buildDashboardMonth(
+  rows: MonthRows,
+  cashFlow: DashboardMonth['cashFlow'] = [],
+  contributions?: CurrencyTotal[],
+): DashboardMonth {
+  const months: string[] = []
+  for (let back = 11; back >= 0; back--) {
+    months.push(shiftMonth(rows.month, -back))
+  }
+  const kpis = buildKpis(rows.monthKindRows, rows.month)
   return {
     month: rows.month,
     kpis,
@@ -323,9 +331,8 @@ export function buildDashboardMonth(
       ...total,
       amountMinor: sumMinor(0, total.amountMinor),
     })),
-    investments: totalsByCurrency(
-      Array.from(investments, ([currency, total]) => ({ currency, total })),
-    ),
+    investmentReporting: contributions !== undefined,
+    investments: contributions ?? legacyInvestments(rows),
     deltas: buildDeltas(
       rows.monthKindRows,
       rows.month,

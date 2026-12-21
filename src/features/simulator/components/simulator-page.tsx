@@ -1,3 +1,4 @@
+import { useInvestmentReporting } from '../../../hooks/use-investment-reporting'
 import { useId } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { FlaskConical } from 'lucide-react'
@@ -241,6 +242,7 @@ function Projection({ raw }: { raw: SimulatorDraft }) {
 }
 
 export function SimulatorPage() {
+  const investmentReporting = useInvestmentReporting()
   const id = useId()
   const form = useForm({
     defaultValues: DEFAULT_SIMULATOR_INPUT,
@@ -257,6 +259,8 @@ export function SimulatorPage() {
         <span>
           <strong>Illustration only — not financial advice.</strong> Numbers
           update as you type and nothing is saved.
+          {investmentReporting &&
+            ' Dashboard savings already include investments. Count each contribution once when entering your monthly saving.'}
         </span>
       </div>
 

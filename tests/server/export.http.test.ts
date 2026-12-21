@@ -47,7 +47,7 @@ const PREVIEW_DB_URL = (() => {
 
 const EXPORT_PATH = '/api/export/transactions.csv'
 const HEADER_LINE =
-  'Date,Type,Category,Amount,Currency,Tags,Notes,Recurring rule,Payment method,Card,Refund'
+  'Date,Type,Category,Amount,Currency,Tags,Notes,Recurring rule,Payment method,Card,Refund,Reporting classification'
 
 interface OutboxMail {
   to: string
@@ -470,7 +470,7 @@ describe('auth (AC13.3)', () => {
     expect(rows).toHaveLength(5)
     expect(
       rows[0]?.startsWith(
-        `2026-01-15,income,${runCategories.salary},300000000.00,INR,,'-refund from FY,,cash_bank,,no`,
+        `2026-01-15,income,${runCategories.salary},300000000.00,INR,,'-refund from FY,,cash_bank,,no,income`,
       ),
     ).toBe(true)
   })
@@ -486,13 +486,13 @@ describe('filters (AC13.3)', () => {
     const rows = dataLines(await exportBody(response))
     expect(rows).toHaveLength(3)
     expect(rows[0]).toBe(
-      `2026-12-05,expense,${runCategories.groceries},1234.50,INR,"groceries, weekly",Weekly vegetables,,unknown,,no`,
+      `2026-12-05,expense,${runCategories.groceries},1234.50,INR,"groceries, weekly",Weekly vegetables,,unknown,,no,spending`,
     )
     expect(rows[1]).toBe(
-      `2026-12-10,expense,${runCategories.groceries},650.00,INR,,December plan,Netflix monthly,unknown,,no`,
+      `2026-12-10,expense,${runCategories.groceries},650.00,INR,,December plan,Netflix monthly,unknown,,no,spending`,
     )
     expect(rows[2]).toBe(
-      `2026-12-20,expense,${runCategories.groceries},500.00,INR,,'=SUM(A1) from sheet,,unknown,,no`,
+      `2026-12-20,expense,${runCategories.groceries},500.00,INR,,'=SUM(A1) from sheet,,unknown,,no,spending`,
     )
     expect(rows.join('\n')).not.toContain('deleted row')
     expect(rows.join('\n')).not.toContain('bob only')
@@ -543,7 +543,7 @@ describe('filters (AC13.3)', () => {
     })
     const rows = dataLines(await exportBody(response))
     expect(rows).toEqual([
-      `2026-12-10,expense,${runCategories.groceries},650.00,INR,,December plan,Netflix monthly,unknown,,no`,
+      `2026-12-10,expense,${runCategories.groceries},650.00,INR,,December plan,Netflix monthly,unknown,,no,spending`,
     ])
   })
 
@@ -560,7 +560,7 @@ describe('isolation (AC13.3)', () => {
     expect(response.status).toBe(200)
     const rows = dataLines(await exportBody(response))
     expect(rows).toEqual([
-      `2026-12-06,expense,${runCategories.bobFood},700.00,INR,,bob only,,unknown,,no`,
+      `2026-12-06,expense,${runCategories.bobFood},700.00,INR,,bob only,,unknown,,no,spending`,
     ])
   })
 
@@ -590,11 +590,11 @@ describe("cell edge cases over Carol's 2027-03 fixture (writer + money)", () => 
     expect(rows).toEqual([
       // The parseAmount ceiling (₹9,99,99,99,99,999.99 = 999999999999999
       // paise) renders as exact plain decimal text — no float drift.
-      `2027-03-01,expense,${carolCategoryName},9999999999999.99,INR,,'\tpaste from sheet,,unknown,,no`,
+      `2027-03-01,expense,${carolCategoryName},9999999999999.99,INR,,'\tpaste from sheet,,unknown,,no,spending`,
       // A rule title with comma AND quotes is quoted with inner quotes
       // doubled; the tag column carries a comma inside ONE quoted cell.
       // A plain decimal amount needs no quoting.
-      `2027-03-02,expense,${carolCategoryName},12.34,INR,"q1, 2026",comma content,"Gym, ""Pro"" plan",unknown,,no`,
+      `2027-03-02,expense,${carolCategoryName},12.34,INR,"q1, 2026",comma content,"Gym, ""Pro"" plan",unknown,,no,spending`,
     ])
   })
 })

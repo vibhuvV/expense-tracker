@@ -12,6 +12,7 @@ import { recurringStatusSchema, upcomingFilters } from '../schema'
 
 /** Absent = default: every status, no deep link (?status=active etc.). */
 export const recurringSearchSchema = z.object({
+  investmentsOnly: z.literal(true).optional().catch(undefined),
   status: recurringStatusSchema.optional().catch(undefined),
   /** Source transaction for the "Make recurring" prefill (AC5.9). */
   draft: z.uuid().optional().catch(undefined),

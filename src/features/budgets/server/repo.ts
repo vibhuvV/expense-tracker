@@ -33,7 +33,7 @@ import {
   transactions,
   users,
 } from '../../../db/schema'
-import { spendingMinor } from '../../../db/reporting'
+import { isSpending, signedExpenseMinor } from '../../../db/reporting'
 import type * as schema from '../../../db/schema'
 
 export type BudgetRow = typeof budgets.$inferSelect
@@ -60,17 +60,18 @@ const categorySnapshot = {
   categoryIcon: categories.icon,
 }
 
-/** The user's time zone — setBudget validates `month` against today there. */
-export async function getUserTimeZone(
-  scope: Scope,
-): Promise<string | undefined> {
+/** Settings for validating the effective month and consumption category. */
+export async function getBudgetSettings(scope: Scope) {
   const [row] = await db
-    .select({ timeZone: users.timeZone })
+    .select({
+      timeZone: users.timeZone,
+      investmentReporting: users.investmentReporting,
+    })
     .from(users)
     // The scope IS the user row: users has no user_id column for owned().
     .where(eq(users.id, scope.userId))
     .limit(1)
-  return row?.timeZone
+  return row
 }
 
 export interface EffectiveBudgetRow extends BudgetRow {
@@ -145,7 +146,7 @@ export async function listSpentByCategory(
       categoryId: categories.id,
       ...categorySnapshot,
       currency: transactions.currency,
-      total: sql<number>`sum(${spendingMinor})::bigint`,
+      total: sql<number>`sum(${signedExpenseMinor})::bigint`,
     })
     .from(transactions)
     .innerJoin(
@@ -160,7 +161,7 @@ export async function listSpentByCategory(
         transactions,
         scope,
         isNull(transactions.deletedAt),
-        eq(transactions.kind, 'expense'),
+        isSpending,
         eq(categories.isArchived, false),
         gte(transactions.date, range.start),
         lt(transactions.date, range.endExclusive),

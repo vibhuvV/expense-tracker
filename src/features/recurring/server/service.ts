@@ -196,6 +196,7 @@ function toDto(
   const rule = row.rule
   return {
     id: rule.id,
+    isInvestment: row.isInvestment,
     kind: rule.kind,
     title: rule.title,
     notes: rule.notes,
@@ -956,10 +957,10 @@ export async function listRules(
 ): Promise<RecurringRulePage> {
   const query = parseRecurringInput(ruleFilters, input)
   const rows = await repo.listRulesWithCategory(scope, {
-    status: query.status,
+    ...query,
     limit: RULES_LIST_CAP,
   })
-  const total = await repo.countRules(scope, query.status)
+  const total = await repo.countRules(scope, query)
   const counts = await repo.occurrenceCountsByRule(
     scope,
     rows.map((row) => row.rule.id),

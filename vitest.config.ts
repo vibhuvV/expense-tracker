@@ -13,6 +13,10 @@
 import { playwright } from '@vitest/browser-playwright'
 import { defineConfig, defineProject } from 'vitest/config'
 
+// Under CPU contention a timed-out fixture can still hold locks when the
+// next suite truncates its tables. Allow more headroom on small Cloud hosts.
+const slowHost = process.env.SLOW_TEST_HOST === '1'
+
 export default defineConfig({
   test: {
     projects: [
@@ -29,8 +33,8 @@ export default defineConfig({
           environment: 'node',
           include: ['tests/server/**/*.test.{ts,tsx}'],
           // DDL and real queries are slower than mocked unit work.
-          testTimeout: 30_000,
-          hookTimeout: 60_000,
+          testTimeout: slowHost ? 180_000 : 30_000,
+          hookTimeout: slowHost ? 300_000 : 60_000,
           pool: 'forks',
           // One fork, sequentially reused across files: the whole project
           // shares a single process (and therefore a single test schema).

@@ -102,6 +102,7 @@ function createRevisionDiff(
       paymentMethod: values.paymentMethod ?? null,
       cardId: values.cardId ?? null,
       isRefund: values.isRefund ?? false,
+      isInvestment: values.isInvestment ?? false,
       notes: values.notes ?? null,
       tags: [],
     }
@@ -160,6 +161,13 @@ export async function materializeForUser(
           // the locked rule so a concurrent reassignment cannot use the old card.
           const rule = await repo.lockRuleById(scope, candidate.id, tx)
           if (!rule || rule.deletedAt || rule.status !== 'active') return 0
+          const snapshot = await repo.findRuleWithCategoryById(
+            scope,
+            rule.id,
+            tx,
+          )
+          if (!snapshot?.category)
+            throw new AppError('NOT_FOUND', 'Category not found.')
           let posted = 0
           for (const dueDate of dueDatesForRule(toRuleWindow(rule), today)) {
             const occurrence = await repo.insertOccurrence(
@@ -182,6 +190,7 @@ export async function materializeForUser(
               currency: rule.currency,
               date: dueDate,
               categoryId: rule.categoryId,
+              isInvestment: snapshot.category.isInvestment,
               // The occurrence carries the rule's payment facts as they are
               // today; a generated row is a snapshot (ADR-0007). The ledger's
               // unique (rule, due date) key posts each occurrence exactly once.

@@ -210,6 +210,25 @@ describe('saveMcpTransaction — the exactly-once matrix', () => {
     })
   })
 
+  test('replays an older receipt without a classification after opt-in', async () => {
+    const call = validCall()
+    const first = await saveMcpTransaction(scopeA, call, NOW)
+    await db
+      .update(mcpRequests)
+      .set({ result: sql`${mcpRequests.result} - 'reportingClassification'` })
+      .where(eq(mcpRequests.userId, userA))
+    await db
+      .update(users)
+      .set({ investmentReporting: true })
+      .where(eq(users.id, userA))
+    expect(await saveMcpTransaction(scopeA, call, LATER)).toEqual({
+      ...first,
+      reportingClassification: 'spending',
+      duplicated: true,
+    })
+    expect((await countsOf(scopeA)).entries).toBe(1)
+  })
+
   test('a retry with the same requestId returns the ORIGINAL receipt and writes nothing new', async () => {
     const call = validCall()
     const first = await saveMcpTransaction(scopeA, call, NOW)
@@ -807,6 +826,104 @@ describe('getMcpDashboardSummary — the read tool', () => {
     })
     expect(purchases.items).toHaveLength(2)
     expect(purchases.items.some(({ isRefund }) => isRefund)).toBe(true)
+  })
+
+  test('records each SIP once, pages contributions and reconciles the prior month by currency', async () => {
+    await db
+      .update(users)
+      .set({ investmentReporting: true })
+      .where(eq(users.id, userA))
+    await createCategory(
+      scopeA,
+      {
+        name: 'Index fund',
+        kind: 'expense',
+        color: '#3b82f6',
+        icon: 'tag',
+        isInvestment: true,
+      },
+      NOW,
+    )
+    const sip = validCall({
+      category: 'Index fund',
+      amount: '5000',
+      date: '2026-05-31',
+    })
+    const receipt = await saveMcpTransaction(scopeA, sip, NOW)
+    expect(receipt.reportingClassification).toBe('investment')
+    expect(await saveMcpTransaction(scopeA, sip, LATER)).toEqual({
+      ...receipt,
+      duplicated: true,
+    })
+    const batch = {
+      transactions: [
+        validCall({
+          category: 'Index fund',
+          amount: '25000',
+          date: '2026-05-01',
+        }),
+        validCall({ amount: '40000', date: '2026-05-10' }),
+        validCall({
+          kind: 'income',
+          category: 'Salary',
+          amount: '100000',
+          date: '2026-05-11',
+        }),
+      ],
+    }
+    const receipts = await saveMcpTransactionsBulk(scopeA, batch, NOW)
+    expect(receipts.map((r) => r.reportingClassification)).toEqual([
+      'investment',
+      'spending',
+      'income',
+    ])
+    expect(await saveMcpTransactionsBulk(scopeA, batch, LATER)).toEqual(
+      receipts.map((r) => ({ ...r, duplicated: true })),
+    )
+    const filter = { kind: 'expense', from: '2026-05-01', to: '2026-05-31' }
+    expect((await getMcpTransactions(scopeA, filter)).items).toHaveLength(3)
+    expect(
+      (
+        await getMcpTransactions(scopeA, {
+          ...filter,
+          reportingClassification: 'spending',
+        })
+      ).items,
+    ).toMatchObject([
+      { category: 'Coffee', reportingClassification: 'spending' },
+    ])
+    const investments = {
+      ...filter,
+      reportingClassification: 'investment',
+      limit: 1,
+    }
+    const first = await getMcpTransactions(scopeA, investments)
+    expect(first.items).toMatchObject([
+      {
+        id: receipt.savedId,
+        kind: 'expense',
+        reportingClassification: 'investment',
+      },
+    ])
+    expect(first.nextCursor).toBeTruthy()
+    const last = await getMcpTransactions(scopeA, {
+      ...investments,
+      cursor: first.nextCursor,
+    })
+    expect(last.items).toMatchObject([{ amountMinor: 2_500_000 }])
+    expect(last.nextCursor).toBeNull()
+    expect((await getMcpTransactions(scopeB, investments)).items).toEqual([])
+    expect(
+      await getMcpDashboardSummary(scopeA, { month: '2026-05' }, NOW),
+    ).toMatchObject({
+      month: '2026-05',
+      investmentReporting: true,
+      investments: [{ currency: 'INR', amountMinor: 3_000_000 }],
+      expenses: [{ currency: 'INR', amountMinor: 4_000_000 }],
+      net: [{ currency: 'INR', amountMinor: 6_000_000 }],
+      savingsRate: [{ currency: 'INR', rate: 0.6 }],
+      cashFlow: [{ currency: 'INR', amountMinor: 3_000_000, complete: true }],
+    })
   })
 
   test('assembles the dashboard aggregates for the requested month', async () => {

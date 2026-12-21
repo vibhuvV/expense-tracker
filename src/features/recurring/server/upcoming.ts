@@ -93,6 +93,7 @@ export async function upcomingBills(
 
   type RuleProjection = {
     rule: (typeof rules)[number]['rule']
+    isInvestment: boolean
     category: (typeof rules)[number]['category']
     /** Due dates inside the 30-day window (end date respected). */
     windowDates: string[]
@@ -104,7 +105,7 @@ export async function upcomingBills(
   const range = monthRange(month)
   const monthLastDay = addDays(range.endExclusive, -1)
 
-  for (const { rule, category } of rules) {
+  for (const { rule, category, isInvestment } of rules) {
     const schedule: Schedule = {
       frequency: rule.frequency,
       startDate: rule.startDate,
@@ -112,6 +113,7 @@ export async function upcomingBills(
     projections.push({
       rule,
       category,
+      isInvestment,
       windowDates: clippedOccurrences(schedule, today, end, rule.endDate),
       monthDates: clippedOccurrences(
         schedule,
@@ -124,12 +126,13 @@ export async function upcomingBills(
 
   // AC6.1/AC6.2: the chronological bill list.
   const items: UpcomingBill[] = []
-  for (const { rule, category, windowDates } of projections) {
+  for (const { rule, category, isInvestment, windowDates } of projections) {
     for (const dueDate of windowDates) {
       items.push({
         ruleId: rule.id,
         title: rule.title,
         kind: rule.kind,
+        isInvestment,
         amountMinor: rule.amountMinor,
         currency: rule.currency,
         categoryName: category?.name ?? '',
@@ -151,13 +154,14 @@ export async function upcomingBills(
   // The month grid: one entry per day that has at least one occurrence.
   const byDay = new Map<string, MonthOccurrence[]>()
   const monthFlatten: Array<{ currency: string; amountMinor: number }> = []
-  for (const { rule, monthDates } of projections) {
+  for (const { rule, isInvestment, monthDates } of projections) {
     for (const dueDate of monthDates) {
       const occurrences = byDay.get(dueDate) ?? []
       occurrences.push({
         ruleId: rule.id,
         title: rule.title,
         kind: rule.kind,
+        isInvestment,
         amountMinor: rule.amountMinor,
         currency: rule.currency,
       })

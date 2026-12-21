@@ -44,6 +44,7 @@ if (!BETTER_AUTH_SECRET) {
 }
 
 export default defineConfig({
+  expect: { timeout: process.env.SLOW_TEST_HOST === '1' ? 30_000 : 5_000 },
   testDir: 'tests/e2e',
   fullyParallel: true,
   // Journey default: 30s is enough per step on a warm server, but the

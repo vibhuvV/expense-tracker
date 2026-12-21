@@ -18,6 +18,7 @@ vi.mock('../../src/db/client', async () => {
   return { pool: helpers.pool, db: helpers.testDb }
 })
 
+import { eq } from 'drizzle-orm'
 import type { Scope } from '../../src/db/owned'
 import { db } from '../../src/db/client'
 import {
@@ -28,9 +29,11 @@ import {
 } from '../../src/db/schema'
 import {
   budgetProgressForMonth,
+  removeBudget,
   setBudget,
 } from '../../src/features/budgets/server/service'
 import {
+  archiveCategory,
   createCategory,
   seedUserDefaults,
   listCategories,
@@ -40,6 +43,7 @@ import {
   createTransaction,
   softDeleteTransaction,
 } from '../../src/features/transactions/server/service'
+import { getPaymentCard } from '../../src/features/payment-cards/server/service'
 import { materializeForUser } from '../../src/features/recurring/server/materialize'
 import {
   dashboardMonth,
@@ -631,4 +635,171 @@ test('investment preview separates contributions without changing live reports',
   expect((await dashboardMonth(scopeA, input)).kpis.expenses).toEqual([
     { currency: 'INR', amountMinor: 7_000_000 },
   ])
+})
+
+test('confirmed contributions survive category edits, with rollback and per-user isolation', async () => {
+  await updateCategory(scopeA, { id: rent, isInvestment: true }, NOW)
+  await setBudget(scopeA, { categoryId: rent, amount: '1000' }, NOW)
+  await db
+    .update(users)
+    .set({ investmentReporting: true, investmentReviewed: true })
+    .where(eq(users.id, userA))
+  await expect(
+    setBudget(scopeA, { categoryId: rent, amount: '500' }, NOW),
+  ).rejects.toMatchObject({ code: 'VALIDATION' })
+  const common = {
+    userId: userA,
+    currency: 'INR',
+    date: '2026-07-02',
+    paymentMethod: 'cash_bank' as const,
+    kind: 'expense' as const,
+  }
+  await db.insert(transactionsTable).values([
+    {
+      id: crypto.randomUUID(),
+      userId: userA,
+      currency: 'INR',
+      date: common.date,
+      kind: 'income',
+      amountMinor: 10_000_000,
+      categoryId: salary,
+    },
+    {
+      ...common,
+      id: crypto.randomUUID(),
+      amountMinor: 4_000_000,
+      categoryId: food,
+    },
+    {
+      ...common,
+      id: crypto.randomUUID(),
+      amountMinor: 2_500_000,
+      categoryId: rent,
+      isInvestment: true,
+    },
+    {
+      ...common,
+      id: crypto.randomUUID(),
+      amountMinor: 500_000,
+      categoryId: rent,
+      isInvestment: true,
+    },
+  ])
+  const input = { month: MONTH, today: TODAY }
+  const view = await dashboardMonth(scopeA, input)
+  expect(view.investmentReporting).toBe(true)
+  expect(view.kpis.expenses).toEqual([
+    { currency: 'INR', amountMinor: 4_000_000 },
+  ])
+  expect(view.kpis.savings).toEqual([
+    { currency: 'INR', amountMinor: 6_000_000 },
+  ])
+  expect(view.kpis.savingsRate).toEqual([{ currency: 'INR', rate: 0.6 }])
+  expect(view.investments).toEqual([
+    { currency: 'INR', amountMinor: 3_000_000 },
+  ])
+  expect(view.cashFlow).toEqual([
+    { currency: 'INR', amountMinor: 3_000_000, unknownExpenseCount: 0 },
+  ])
+  expect(view.categories.slices.map((row) => row.categoryId)).toEqual([food])
+  expect(view.fixedVsVariable.fixed).toEqual([])
+  expect(await budgetProgressForMonth(scopeA, MONTH)).toMatchObject([
+    { categoryId: rent, spentMinor: 0, status: 'ok' },
+  ])
+  expect(await dashboardMonth(scopeB, input)).toMatchObject({
+    investmentReporting: false,
+    investments: [],
+  })
+  await updateCategory(scopeA, { id: rent, isInvestment: false }, NOW)
+  await removeBudget(scopeA, { categoryId: rent }, NOW)
+  await archiveCategory(scopeA, { id: rent }, NOW)
+  expect(await dashboardMonth(scopeA, input)).toEqual(view)
+  await db
+    .update(users)
+    .set({ investmentReporting: false })
+    .where(eq(users.id, userA))
+  const legacy = await dashboardMonth(scopeA, input)
+  expect(legacy.kpis.expenses).toEqual([
+    { currency: 'INR', amountMinor: 7_000_000 },
+  ])
+  expect(legacy.cashFlow).toEqual(view.cashFlow)
+})
+
+test('card investments, repayments, refunds and unknown methods preserve debt and cash flow', async () => {
+  await db
+    .update(users)
+    .set({ investmentReporting: true, investmentReviewed: true })
+    .where(eq(users.id, userA))
+  const cardId = crypto.randomUUID()
+  await db.insert(paymentCards).values({
+    id: cardId,
+    userId: userA,
+    name: 'SIP',
+    currency: 'INR',
+    openingDate: '2026-07-01',
+    openingAmountMinor: 0,
+  })
+  const common = {
+    userId: userA,
+    currency: 'INR',
+    date: '2026-07-31',
+    kind: 'expense' as const,
+    categoryId: rent,
+    isInvestment: true,
+  }
+  await db.insert(transactionsTable).values([
+    {
+      ...common,
+      id: crypto.randomUUID(),
+      amountMinor: 120_000,
+      paymentMethod: 'card',
+      cardId,
+    },
+    {
+      ...common,
+      id: crypto.randomUUID(),
+      date: '2026-08-01',
+      amountMinor: 20_000,
+      isRefund: true,
+      paymentMethod: 'card',
+      cardId,
+    },
+    {
+      ...common,
+      id: crypto.randomUUID(),
+      amountMinor: 10_000,
+      paymentMethod: null,
+    },
+    {
+      id: crypto.randomUUID(),
+      userId: userA,
+      currency: 'INR',
+      date: common.date,
+      kind: 'transfer',
+      amountMinor: 40_000,
+      cardId,
+      paymentMethod: 'cash_bank',
+      categoryId: null,
+    },
+  ])
+  const july = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
+  expect(july.investments).toEqual([{ currency: 'INR', amountMinor: 130_000 }])
+  expect(july.cashFlow).toEqual([
+    { currency: 'INR', amountMinor: -40_000, unknownExpenseCount: 1 },
+  ])
+  expect(july.kpis.savingsRate).toEqual([{ currency: 'INR', rate: null }])
+  const august = await dashboardMonth(scopeA, {
+    month: '2026-08',
+    today: TODAY,
+  })
+  expect(august.investments).toEqual([
+    { currency: 'INR', amountMinor: -20_000 },
+  ])
+  expect(august.cashFlow).toEqual([
+    { currency: 'INR', amountMinor: 0, unknownExpenseCount: 0 },
+  ])
+  expect(august.categories.slices).toEqual([])
+  expect(
+    await getPaymentCard(scopeA, { id: cardId, asOf: '2026-08-01' }, NOW),
+  ).toMatchObject({ outstandingMinor: 60_000 })
 })

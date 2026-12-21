@@ -41,7 +41,14 @@ document.head.insertAdjacentHTML(
   '<style>dialog[open] { position: static !important; margin: 0 !important; }</style>',
 )
 
-afterEach(cleanup)
+const reporting = vi.hoisted(() => vi.fn(() => false))
+vi.mock('../../src/hooks/use-investment-reporting', () => ({
+  useInvestmentReporting: reporting,
+}))
+afterEach(() => {
+  reporting.mockReturnValue(false)
+  cleanup()
+})
 
 const USER = 'user-1'
 const TODAY = '2026-06-15'
@@ -141,6 +148,7 @@ const unbudgeted: BudgetMonth['unbudgeted'] = [
 
 function renderBudgets(options?: {
   budgets?: BudgetProgress[]
+  categories?: CategoryDto[]
   unbudgeted?: BudgetMonth['unbudgeted']
   month?: string
   /** Leave the month view unseeded (error / loading paths). */
@@ -151,7 +159,9 @@ function renderBudgets(options?: {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
   const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
-  vi.mocked(listCategories).mockResolvedValue(expenseCategories)
+  vi.mocked(listCategories).mockResolvedValue(
+    options?.categories ?? expenseCategories,
+  )
   if (!options?.omit) {
     client.setQueryData(budgetsKeys.month(USER, month), {
       month,
@@ -390,4 +400,29 @@ test('AC8.3: past months hide the set/edit affordances and disable the inline se
       page.getByRole('textbox', { name: 'Monthly budget for Eating out' }),
     )
     .toBeDisabled()
+})
+
+test('an investment category can have its old spending limit removed but cannot get a new limit', async () => {
+  reporting.mockReturnValue(true)
+  renderBudgets({
+    categories: expenseCategories.map((category) => ({
+      ...category,
+      isInvestment: category.id === GROCERIES,
+    })),
+  })
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect
+    .element(card.getByRole('button', { name: 'Remove Groceries budget' }))
+    .toBeVisible()
+  await expect
+    .element(card.getByRole('button', { name: 'Edit Groceries budget' }))
+    .not.toBeInTheDocument()
+  await page.getByRole('button', { name: 'Set budget', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect
+    .element(dialog.getByRole('option', { name: 'Transport' }))
+    .toBeInTheDocument()
+  await expect
+    .element(dialog.getByRole('option', { name: 'Groceries' }))
+    .not.toBeInTheDocument()
 })

@@ -33,10 +33,12 @@ import {
   deleteCategory,
   getCategory,
   reassignAndDelete,
+  updateCategory,
 } from '../../src/features/categories/server/service'
 import {
   createTransaction,
   emptyTrash,
+  exportTransactionsCsv,
   getSpendingSummary,
   listRevisions,
   listTransactions,
@@ -150,6 +152,7 @@ describe('createTransaction (AC3.1)', () => {
       cardName: null,
       paymentMethod: 'cash_bank',
       isRefund: false,
+      reportingClassification: 'spending',
       id: expect.any(String),
       kind: 'expense',
       amountMinor: 12_000_050,
@@ -1184,6 +1187,7 @@ describe('revisions: exact persisted diffs (AC3.5, ADR-0015)', () => {
       cardId: { before: null, after: null },
       paymentMethod: { before: null, after: 'cash_bank' },
       isRefund: { before: null, after: false },
+      isInvestment: { before: null, after: false },
       kind: { before: null, after: 'expense' },
       amountMinor: { before: null, after: 10_000 },
       currency: { before: null, after: 'INR' },
@@ -1763,5 +1767,111 @@ test('recent spending covers seven inclusive days of owned posted expenses', asy
     today: 0,
     lastSevenDays: 0,
     currency: 'INR',
+  })
+})
+
+describe('investment reporting', () => {
+  const filter = { reportingClassification: 'investment', month: '2026-06' }
+  test('snapshots a custom category, filters before paging, and exports the same live rows', async () => {
+    await db
+      .update(users)
+      .set({ investmentReporting: true })
+      .where(eq(users.id, userA))
+    await updateCategory(scopeA, { id: expenseA, isInvestment: true }, NOW)
+    const first = await addTx(scopeA, { date: '2026-06-01' })
+    const second = await addTx(scopeA, { date: '2026-06-02' })
+    expect(first.reportingClassification).toBe('investment')
+    expect((await revisionsOf(scopeA, first.id))[0]?.diff.isInvestment).toEqual(
+      { before: null, after: true },
+    )
+    await updateCategory(
+      scopeA,
+      { id: expenseA, isInvestment: false },
+      EDITED_AT,
+    )
+    const regular = await addTx(scopeA)
+    expect(regular.reportingClassification).toBe('spending')
+    await archiveCategory(scopeA, { id: expenseA }, EDITED_AT)
+    const page = await listTransactions(scopeA, { ...filter, pageSize: 1 })
+    expect(page.items).toEqual([second])
+    const next = await listTransactions(scopeA, {
+      ...filter,
+      pageSize: 1,
+      cursor: page.nextCursor,
+    })
+    expect(next.items).toEqual([first])
+    expect(next.nextCursor).toBeNull()
+    expect(
+      (await listTransactions(scopeA, { kind: 'expense' })).items,
+    ).toHaveLength(3)
+    expect(
+      (await listTransactions(scopeA, { reportingClassification: 'spending' }))
+        .items,
+    ).toEqual([regular])
+    expect(
+      (await listTransactions(scopeA, { ...filter, kind: 'income' })).items,
+    ).toEqual([])
+    expect((await listTransactions(scopeB, filter)).items).toEqual([])
+    const { csv } = await exportTransactionsCsv(scopeA, filter)
+    expect(csv.trim().split('\r\n')).toHaveLength(3)
+    expect(csv).toContain(
+      '2026-06-01,expense,Coffee,1000.50,INR,,,,cash_bank,,no,investment',
+    )
+    expect(csv).not.toContain('2026-06-10')
+    const moved = await updateTransaction(
+      scopeA,
+      { id: first.id, date: '2026-07-01', categoryId: expenseA },
+      EDITED_AT,
+    )
+    expect(moved.reportingClassification).toBe('investment')
+    expect(
+      (await listTransactions(scopeA, { ...filter, month: '2026-07' })).items,
+    ).toEqual([moved])
+    await softDeleteTransaction(scopeA, { id: second.id }, DELETED_AT)
+    expect((await listTransactions(scopeA, filter)).items).toEqual([])
+    expect((await listTrash(scopeA, filter)).items[0]?.id).toBe(second.id)
+    const restored = await restoreTransaction(
+      scopeA,
+      { id: second.id },
+      RESTORED_AT,
+    )
+    expect((await listTransactions(scopeA, filter)).items).toEqual([restored])
+  })
+
+  test('explicit category reassignment changes the snapshot and records the reason', async () => {
+    await db
+      .update(users)
+      .set({ investmentReporting: true })
+      .where(eq(users.id, userA))
+    const target = await createCategory(
+      scopeA,
+      {
+        name: 'Fund',
+        kind: 'expense',
+        icon: 'tag',
+        color: '#3b82f6',
+        isInvestment: true,
+      },
+      NOW,
+    )
+    const { id } = await addTx(scopeA)
+    const moved = await updateTransaction(
+      scopeA,
+      { id, categoryId: target.id },
+      EDITED_AT,
+    )
+    expect(moved.reportingClassification).toBe('investment')
+    expect((await revisionsOf(scopeA, id))[0]?.diff).toEqual({
+      categoryId: { before: expenseA, after: target.id },
+      isInvestment: { before: false, after: true },
+    })
+    await db
+      .update(users)
+      .set({ investmentReporting: false })
+      .where(eq(users.id, userA))
+    expect((await listTransactions(scopeA, filter)).items).toEqual([])
+    expect(
+      (await listTransactions(scopeA, {})).items[0]?.reportingClassification,
+    ).toBe('spending')
   })
 })

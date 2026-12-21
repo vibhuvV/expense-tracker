@@ -59,6 +59,8 @@ async function signUpVerifyAndSignIn(page: Page) {
   ).toBeVisible()
   await page.getByRole('link', { name: 'Sign in' }).click()
   await signIn(page, email, password)
+  // Let the post-login redirect finish before navigating to the ledger.
+  await page.waitForURL('**/dashboard')
 
   await page.goto('/transactions')
 }
@@ -131,7 +133,31 @@ test('an empty month invites quick-add; recorded months fill KPIs, charts and na
     () => document.documentElement.scrollWidth,
   )
   expect(scrollWidth).toBeLessThanOrEqual(375)
+  await expect(page.getByRole('navigation', { name: 'Mobile' })).toBeAttached()
+})
+
+test('review a SIP and open its monthly contribution from the dashboard', async ({
+  page,
+}) => {
+  await signUpVerifyAndSignIn(page)
   await expect(
-    page.getByRole('navigation', { name: 'Mobile' }),
-  ).toBeAttached()
+    page.getByRole('button', { name: 'Add your first transaction' }),
+  ).toBeVisible()
+  await quickAdd(page, 'expense', '5000', 'Investments/SIP')
+  await page.goto('/settings')
+  await page.getByRole('tab', { name: 'Investments' }).click()
+  await page.locator('summary').filter({ hasText: 'Investments/SIP' }).click()
+  await expect(
+    page.locator('details[open]').getByRole('checkbox'),
+  ).toBeChecked()
+  await page
+    .getByRole('button', { name: 'Confirm and enable reporting' })
+    .click()
+  await expect(
+    page.getByRole('button', { name: 'Turn off reporting' }),
+  ).toBeVisible()
+  await page.goto('/dashboard')
+  await page.getByRole('button', { name: 'View investments' }).click()
+  await expect(page).toHaveURL(/reportingClassification=investment/)
+  await expect(page.getByText('Investments/SIP').first()).toBeVisible()
 })

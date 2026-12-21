@@ -130,9 +130,11 @@ export function KpiCards({
   kpis,
   deltas,
   investments,
+  onOpenInvestments,
 }: {
   kpis: MonthKpis
   investments: CurrencyTotal[]
+  onOpenInvestments?: () => void
   deltas: { income: CurrencyDelta[]; expenses: CurrencyDelta[] }
 }) {
   return (
@@ -175,9 +177,22 @@ export function KpiCards({
                 icon={ChartNoAxesCombined}
                 title="Monthly investments"
               />
-              <p className="pl-10 text-xs text-base-content/70">
-                Included in expenses
-              </p>
+              {onOpenInvestments ? (
+                <div className="pl-10 text-xs text-base-content/70">
+                  <p>Included in savings. Refunds reduce contributions.</p>
+                  <button
+                    type="button"
+                    className="link link-primary mt-1 font-medium"
+                    onClick={onOpenInvestments}
+                  >
+                    View investments
+                  </button>
+                </div>
+              ) : (
+                <p className="pl-10 text-xs text-base-content/70">
+                  Included in expenses
+                </p>
+              )}
             </div>
             <div className="min-w-0 text-xl @min-[30rem]/summary:text-right">
               <AmountLines totals={investments} />

@@ -1,3 +1,4 @@
+import { InvestmentBadge } from '../../../components/investment-badge'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Repeat } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -160,7 +161,7 @@ function DayDetailDialog({
   // day DTO carries none) — sumMinor guards every addition.
   const totals = new Map<
     string,
-    { incomeMinor: number; expenseMinor: number }
+    { incomeMinor: number; expenseMinor: number; investmentMinor?: number }
   >()
   for (const entry of entries) {
     if (entry.kind === 'transfer') continue
@@ -170,6 +171,11 @@ function DayDetailDialog({
     }
     if (entry.kind === 'income') {
       bucket.incomeMinor = sumMinor(bucket.incomeMinor, entry.amountMinor)
+    } else if (entry.isInvestment) {
+      bucket.investmentMinor = sumMinor(
+        bucket.investmentMinor ?? 0,
+        entry.amountMinor,
+      )
     } else {
       bucket.expenseMinor = sumMinor(bucket.expenseMinor, entry.amountMinor)
     }
@@ -188,37 +194,30 @@ function DayDetailDialog({
         </button>
       }
     >
-      {totals.size > 0 && (
-        <p className="text-sm text-base-content/70 tabular-nums">
-          {totals.size === 1 ? (
+      {[...totals].map(([currency, bucket]) => (
+        <p key={currency} className="text-sm text-base-content/70 tabular-nums">
+          Income{' '}
+          <Money
+            value={formatMoney(bucket.incomeMinor, currency)}
+            className="font-medium text-success"
+          />{' '}
+          · expenses{' '}
+          <Money
+            value={formatMoney(bucket.expenseMinor, currency)}
+            className="font-medium"
+          />
+          {bucket.investmentMinor !== undefined && (
             <>
-              Income{' '}
+              {' '}
+              · investments{' '}
               <Money
-                value={formatMoney(
-                  [...totals.values()][0]!.incomeMinor,
-                  [...totals.keys()][0]!,
-                )}
-                className="font-medium text-success"
-              />{' '}
-              · expenses{' '}
-              <Money
-                value={formatMoney(
-                  [...totals.values()][0]!.expenseMinor,
-                  [...totals.keys()][0]!,
-                )}
-                className="font-medium"
+                value={formatMoney(bucket.investmentMinor, currency)}
+                className="font-medium text-primary"
               />
             </>
-          ) : (
-            perCurrency(
-              [...totals].map(([currency, bucket]) => ({
-                currency,
-                amountMinor: sumMinor(bucket.incomeMinor, bucket.expenseMinor),
-              })),
-            )
           )}
         </p>
-      )}
+      ))}
 
       {query.isPending && (
         <div role="status" className="mt-4">
@@ -280,6 +279,7 @@ function DayDetailDialog({
                       <span className="badge badge-outline badge-xs capitalize">
                         {entry.kind}
                       </span>
+                      {entry.isInvestment && <InvestmentBadge />}
                       {entry.recurringRuleId && !isProjected && (
                         <span className="badge badge-secondary badge-xs gap-0.5">
                           <Repeat aria-hidden="true" className="size-3" />
@@ -386,6 +386,7 @@ export function CalendarPage({
     outside: boolean
     income: CurrencyTotal[]
     expense: CurrencyTotal[]
+    investment: CurrencyTotal[]
   }> = []
   for (let index = 0; index < 42; index += 1) {
     const date = addDays(range.start, index - leading)
@@ -395,6 +396,7 @@ export function CalendarPage({
       outside: index < leading || index >= leading + daysInMonth,
       income: day?.income ?? [],
       expense: day?.expense ?? [],
+      investment: day?.investment ?? [],
     })
   }
 
@@ -491,8 +493,18 @@ export function CalendarPage({
               <div className="grid grid-cols-7 gap-px bg-base-300">
                 {cells.map((cell) => {
                   const isToday = cell.date === today
+                  const hiddenAmounts = [
+                    cell.income,
+                    cell.expense,
+                    cell.investment,
+                  ].reduce(
+                    (count, amounts) => count + Math.max(0, amounts.length - 1),
+                    0,
+                  )
                   const hasData =
-                    cell.income.length > 0 || cell.expense.length > 0
+                    cell.income.length > 0 ||
+                    cell.expense.length > 0 ||
+                    cell.investment.length > 0
                   if (cell.outside) {
                     return (
                       <div
@@ -528,7 +540,7 @@ export function CalendarPage({
                             cell.expense.length > 0
                               ? `expenses ${perCurrency(cell.expense)}`
                               : 'no expenses'
-                          }${isToday && postsToday ? ', posts today' : ''}`}
+                          }${cell.investment.length > 0 ? ', investments ' + perCurrency(cell.investment) : ''}${isToday && postsToday ? ', posts today' : ''}`}
                           className={`relative flex h-full w-full flex-col items-start gap-0.5 p-1 text-left transition-colors hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:p-1.5`}
                         >
                           {isToday && postsToday && (
@@ -562,9 +574,19 @@ export function CalendarPage({
                                 className="truncate text-[10px] leading-tight font-medium text-error sm:text-xs"
                               />
                             ))}
-                            {cell.income.length + cell.expense.length > 2 && (
+                            {cell.investment.slice(0, 1).map((total) => (
+                              <Money
+                                key={`investment-${total.currency}`}
+                                value={compactMoney(
+                                  total.amountMinor,
+                                  total.currency,
+                                )}
+                                className="truncate text-[10px] leading-tight font-medium text-primary sm:text-xs"
+                              />
+                            ))}
+                            {hiddenAmounts > 0 && (
                               <span className="text-[10px] leading-tight text-base-content/50">
-                                +{cell.income.length + cell.expense.length - 2}
+                                +{hiddenAmounts}
                               </span>
                             )}
                           </span>
@@ -654,7 +676,7 @@ export function CalendarPage({
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">
-                        {bill.title}
+                        {bill.title} {bill.isInvestment && <InvestmentBadge />}
                       </span>
                       <span className="block truncate text-xs text-base-content/60">
                         {bill.categoryName ? `${bill.categoryName} · ` : ''}

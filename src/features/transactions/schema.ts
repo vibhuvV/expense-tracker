@@ -16,6 +16,12 @@ import { paymentIssues } from './payment-rules'
 
 /** `transfer` is a card repayment from Cash & Bank (ADR-0018). */
 export const transactionKindSchema = z.enum(['expense', 'income', 'transfer'])
+export const reportingFilterSchema = z.enum(['spending', 'investment'])
+export const reportingClassificationSchema = z.enum([
+  ...reportingFilterSchema.options,
+  'income',
+  'transfer',
+])
 export type TransactionKind = z.infer<typeof transactionKindSchema>
 
 /** Cash & Bank is the built-in default; a card is one of the user's cards. */
@@ -45,6 +51,7 @@ export type CategorySnapshot = z.infer<typeof categorySnapshotDto>
 export const transactionDto = z.object({
   id: z.string(),
   kind: transactionKindSchema,
+  reportingClassification: reportingClassificationSchema,
   /** Integer paise (ADR-0005) — a safe integer on the wire, never a float. */
   amountMinor: z
     .number()
@@ -228,6 +235,7 @@ export const listQuery = z
   .strictObject({
     month: monthInput.optional(),
     kind: transactionKindSchema.optional(),
+    reportingClassification: reportingFilterSchema.optional(),
     paymentMethod: z.enum(['cash_bank', 'card', 'unknown']).optional(),
     cardId: z.uuid().optional(),
     categoryId: z.uuid().optional(),

@@ -27,6 +27,7 @@ vi.mock('../../src/db/client', async () => {
   return { pool: helpers.pool, db: helpers.testDb }
 })
 
+import { eq } from 'drizzle-orm'
 import type { Scope } from '../../src/db/owned'
 import { db } from '../../src/db/client'
 import {
@@ -488,4 +489,31 @@ describe('healthScore: two-user isolation (ADR-0004)', () => {
     const afterC = await healthScore(scopeC, { today: TODAY, now: NOW })
     expect(afterC.total).toBe(50)
   })
+})
+
+test('contributions affect neither spending history, fixed costs nor subscription load', async () => {
+  await db
+    .update(users)
+    .set({ investmentReporting: true, investmentReviewed: true })
+    .where(eq(users.id, userA))
+  await seedUserA()
+  const input = { today: TODAY, now: NOW }
+  const before = await healthScore(scopeA, input)
+  const fund = await createCategory(
+    scopeA,
+    {
+      name: 'Index fund',
+      kind: 'expense',
+      isFixed: true,
+      isInvestment: true,
+      color: '#3b82f6',
+      icon: 'tag',
+    },
+    NOW,
+  )
+  await rule(scopeA, fund.id, { amountMinor: 5_000_000 })
+  for (const month of [...WINDOW, MONTH]) {
+    await addTxn(scopeA, fund.id, { amount: '50,000', date: month + '-04' })
+  }
+  expect(await healthScore(scopeA, input)).toEqual(before)
 })

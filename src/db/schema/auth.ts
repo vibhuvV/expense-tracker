@@ -43,6 +43,10 @@ export const users = pgTable(
     id: text('id').primaryKey(),
     name: text('name').notNull(),
     email: text('email').notNull(),
+    investmentReporting: boolean('investment_reporting')
+      .notNull()
+      .default(false),
+    investmentReviewed: boolean('investment_reviewed').notNull().default(false),
     emailVerified: boolean('email_verified').notNull().default(false),
     image: text('image'),
     createdAt: timestamp('created_at', { withTimezone: true })

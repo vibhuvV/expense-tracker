@@ -124,6 +124,7 @@ function buildMcpServer(): McpServer {
       title: 'Add a transaction',
       description:
         'Save ONE expense or income entry for the linked account. ' +
+        'For SIPs and investment contributions use kind "expense" and confirm the exact investment category with the user. The saved reportingClassification follows app settings. ' +
         'amount is a plain INR string like "450.50". date accepts an ISO ' +
         'YYYY-MM-DD day, "today" (default) or "yesterday", resolved in the ' +
         "user's timezone. category is a name that must match one of the " +
@@ -161,7 +162,7 @@ function buildMcpServer(): McpServer {
           content: [
             {
               type: 'text',
-              text: `Saved ${receipt.kind} ${receipt.amountDisplay} in ${receipt.category} on ${receipt.dateDisplay} (id ${receipt.savedId}).${receipt.duplicated ? ' This was a retry — the original entry stands, nothing new was written.' : ''}`,
+              text: `Saved ${receipt.kind} (${receipt.reportingClassification}) ${receipt.amountDisplay} in ${receipt.category} on ${receipt.dateDisplay} (id ${receipt.savedId}).${receipt.duplicated ? ' This was a retry — the original entry stands, nothing new was written.' : ''}`,
             },
           ],
           structuredContent: { ...receipt },
@@ -178,6 +179,7 @@ function buildMcpServer(): McpServer {
       title: 'Add transactions in bulk',
       description:
         `Save 1 to ${MAX_MCP_BATCH_SIZE} expenses or income entries for the linked account in one call. ` +
+        'Use kind "expense" for investment contributions. Confirm missing or ambiguous categories before saving. Receipts include reportingClassification. ' +
         'Each item follows add_transaction, with a plain INR amount string, an exact active category name, ' +
         'and an ISO date, "today" (default), or "yesterday". Give each intended entry a distinct UUID requestId ' +
         'and reuse it with the same details on retry. Receipts are returned in input order. ' +
@@ -230,13 +232,15 @@ function buildMcpServer(): McpServer {
       title: 'Read transactions',
       description:
         'Read saved transactions for the linked account with optional ' +
-        'filters: kind ("expense", "income" or "transfer"), paymentMethod ' +
+        'filters: reportingClassification ("spending" excludes classified investments, "investment" selects contributions and their refunds), ' +
+        'kind ("expense", "income" or "transfer"), paymentMethod ' +
         '("cash_bank", "card" or "unknown"), from/to (inclusive ISO ' +
         'YYYY-MM-DD days), category (exact name of an ACTIVE category — ' +
         'case does not matter; if the kind is omitted and two active ' +
         'categories share the name, disambiguate with kind), q (case- ' +
         'insensitive text across notes, category and tags, at most 100 ' +
         'characters), amountMin/amountMax (plain INR strings, inclusive). ' +
+        'Expense-kind rows can include investments. Use get_dashboard_summary to check whether separate investment reporting is enabled. ' +
         'limit defaults to 10 and caps at 25. Page with cursor: pass the ' +
         "previous result's nextCursor back verbatim.",
       inputSchema: getTransactionsInput,
@@ -257,7 +261,7 @@ function buildMcpServer(): McpServer {
         logger.info(`mcp get_transactions read for user ${userId}`)
         const lines = page.items.map(
           (entry) =>
-            `${entry.dateDisplay} (${entry.date}) ${entry.isRefund ? 'refund' : entry.kind === 'transfer' ? 'card repayment' : entry.kind} ${entry.amountDisplay}${entry.category ? ` in ${entry.category}` : ''}${entry.tags.length > 0 ? ` tags: ${entry.tags.join(', ')}` : ''}${entry.notes ? ` notes: ${entry.notes}` : ''} (id ${entry.id})`,
+            `${entry.dateDisplay} (${entry.date}) ${entry.isRefund ? 'refund' : entry.kind === 'transfer' ? 'card repayment' : entry.kind} ${entry.amountDisplay}${entry.kind === 'expense' ? ` [${entry.reportingClassification}]` : ''}${entry.category ? ` in ${entry.category}` : ''}${entry.tags.length > 0 ? ` tags: ${entry.tags.join(', ')}` : ''}${entry.notes ? ` notes: ${entry.notes}` : ''} (id ${entry.id})`,
         )
         const text =
           page.items.length === 0
@@ -279,11 +283,11 @@ function buildMcpServer(): McpServer {
       title: 'Read the dashboard summary',
       description:
         'Read the dashboard aggregates the linked account sees for one ' +
-        'month: last-seven-days spending, month income/expenses/net, Cash & Bank flow, budget ' +
+        'month: last-seven-days spending, month income, expenses, investment contributions, net savings, savings rate, recorded Cash & Bank flow and completeness, budget ' +
         'statuses, savings-goal progress and the financial health score. ' +
         'month is optional (YYYY-MM) and defaults to the CURRENT month in ' +
         "the user's timezone; the health score always covers the current " +
-        'month, exactly like the dashboard card.',
+        'month, exactly like the dashboard card. Contributions are recorded transactions and do not measure portfolio performance.',
       inputSchema: dashboardSummaryInput,
       annotations: { readOnlyHint: true },
     },
@@ -310,14 +314,18 @@ function buildMcpServer(): McpServer {
         ) =>
           rows.length === 0
             ? '0'
-            : rows.map((row) => row.amountDisplay).join(' + ')
+            : rows
+                .map((row) => `${row.amountDisplay} (${row.currency})`)
+                .join(', ')
         const text = [
           `Month ${summary.month} (today ${summary.today}, zone ${summary.timeZone})`,
           `Spending: today ${summary.spending.today.amountDisplay}, last 7 days ${summary.spending.lastSevenDays.amountDisplay}`,
-          `Income ${joinRows(summary.income)}; expenses ${joinRows(summary.expenses)}; net ${joinRows(summary.net)}`,
+          `Income ${joinRows(summary.income)}; expenses ${joinRows(summary.expenses)}; net savings ${joinRows(summary.net)}`,
+          `Monthly investments ${joinRows(summary.investments)}. ${summary.investmentReporting ? 'Savings include contributions.' : 'Separate reporting is off. Expenses include contributions.'}`,
+          `Savings rate: ${summary.savingsRate.map(({ currency, rate }) => `${currency} ${rate === null ? 'unavailable' : Math.round(rate * 100) + '%'}`).join(', ') || 'unavailable'}`,
           ...summary.cashFlow.map(
             ({ amountDisplay, currency, unknownExpenseCount }) =>
-              `Cash & Bank flow (${currency}) ${amountDisplay}${unknownExpenseCount ? ` (incomplete: ${unknownExpenseCount} unassigned expenses)` : ''}`,
+              `Recorded Cash & Bank flow (${currency}) ${amountDisplay}${unknownExpenseCount ? ` (incomplete: ${unknownExpenseCount} unassigned expenses)` : ' (complete)'}`,
           ),
           summary.budgets.length === 0
             ? 'Budgets: none this month.'

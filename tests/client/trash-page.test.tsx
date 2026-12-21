@@ -105,6 +105,7 @@ const tx: TransactionDto = {
   cardId: null,
   cardName: null,
   isRefund: false,
+  reportingClassification: 'spending',
   categoryId: 'cat-1',
   category: {
     id: 'cat-1',

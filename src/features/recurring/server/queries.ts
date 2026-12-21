@@ -27,7 +27,11 @@ import { gte, inArray, isNull, lt, sql } from 'drizzle-orm'
 
 import { db } from '../../../db/client'
 import { ownedFilter, type Scope } from '../../../db/owned'
-import { spendingMinor } from '../../../db/reporting'
+import {
+  isContribution,
+  isSpending,
+  signedExpenseMinor,
+} from '../../../db/reporting'
 import { addDays, monthRange } from '../../../lib/dates'
 import { transactions } from '../../../db/schema'
 import type { Schedule } from '../engine/schedule'
@@ -50,12 +54,13 @@ const DAY_ENTRY_CAP = 500
 interface DayCell {
   income: Array<{ currency: string; amountMinor: number }>
   expense: Array<{ currency: string; amountMinor: number }>
+  investment: Array<{ currency: string; amountMinor: number }>
 }
 
 function cellFor(cells: Map<string, DayCell>, date: string): DayCell {
   let cell = cells.get(date)
   if (!cell) {
-    cell = { income: [], expense: [] }
+    cell = { income: [], expense: [], investment: [] }
     cells.set(date, cell)
   }
   return cell
@@ -83,10 +88,16 @@ export async function calendarMonth(
     db
       .select({
         date: transactions.date,
-        kind: transactions.kind,
         currency: transactions.currency,
-        total: sql<number>`sum(case when ${transactions.kind} = 'income'
-          then ${transactions.amountMinor} else ${spendingMinor} end)::bigint`,
+        income: sql<
+          number | null
+        >`sum(${transactions.amountMinor}) filter (where ${transactions.kind} = 'income')::bigint`,
+        expense: sql<
+          number | null
+        >`sum(${signedExpenseMinor}) filter (where ${isSpending})::bigint`,
+        investment: sql<
+          number | null
+        >`sum(${signedExpenseMinor}) filter (where ${isContribution})::bigint`,
       })
       .from(transactions)
       .where(
@@ -99,7 +110,7 @@ export async function calendarMonth(
           lt(transactions.date, range.endExclusive),
         ),
       )
-      .groupBy(transactions.date, transactions.kind, transactions.currency),
+      .groupBy(transactions.date, transactions.currency),
     repo.listRulesWithCategory(scope, { status: 'active' }),
     repo.listPostedOccurrences(scope, {
       start: range.start,
@@ -112,16 +123,17 @@ export async function calendarMonth(
 
   const cells = new Map<string, DayCell>()
   for (const row of sumRows) {
-    const bucket =
-      row.kind === 'income'
-        ? cellFor(cells, row.date).income
-        : cellFor(cells, row.date).expense
-    bucket.push({ currency: row.currency, amountMinor: row.total })
+    const cell = cellFor(cells, row.date)
+    for (const kind of ['income', 'expense', 'investment'] as const) {
+      const amountMinor = row[kind]
+      if (amountMinor !== null)
+        cell[kind].push({ currency: row.currency, amountMinor })
+    }
   }
 
   // Projections: only days at or after today, end date respected inclusive.
   const firstProjected = range.start < today ? today : range.start
-  for (const { rule } of rules) {
+  for (const { rule, isInvestment } of rules) {
     const schedule: Schedule = {
       frequency: rule.frequency,
       startDate: rule.startDate,
@@ -137,10 +149,9 @@ export async function calendarMonth(
       if (dueDate === today && postedKeys.has(`${rule.id}|${dueDate}`)) {
         continue
       }
-      const bucket =
-        rule.kind === 'income'
-          ? cellFor(cells, dueDate).income
-          : cellFor(cells, dueDate).expense
+      const bucket = cellFor(cells, dueDate)[
+        isInvestment ? 'investment' : rule.kind
+      ]
       bucket.push({ currency: rule.currency, amountMinor: rule.amountMinor })
     }
   }
@@ -151,6 +162,9 @@ export async function calendarMonth(
       date,
       income: totalsByCurrency(cell.income),
       expense: totalsByCurrency(cell.expense),
+      ...(cell.investment.length
+        ? { investment: totalsByCurrency(cell.investment) }
+        : {}),
     }))
   return { month, days }
 }
@@ -186,24 +200,27 @@ export async function calendarDay(
   })
   // History keeps every kind: transfers (uncategorised repayments) and card
   // refunds are listed here even though the month totals leave transfers out.
-  const entries: CalendarEntry[] = rows.map(({ transaction, category }) => ({
-    source: 'transaction',
-    kind: transaction.kind,
-    // A refund shows as the negative amount it returns; a repayment keeps
-    // its positive amount and names no category.
-    amountMinor: transaction.isRefund
-      ? -transaction.amountMinor
-      : transaction.amountMinor,
-    currency: transaction.currency,
-    title: transaction.notes ?? category?.name ?? 'Card repayment',
-    categoryId: transaction.categoryId,
-    categoryName: category?.name ?? '',
-    categoryColor: category?.color ?? '',
-    categoryIcon: category?.icon ?? '',
-    recurringRuleId: transaction.recurringRuleId,
-    recurringOccurrenceId: transaction.recurringOccurrenceId,
-    id: transaction.id,
-  }))
+  const entries: CalendarEntry[] = rows.map(
+    ({ transaction, category, isContribution: contribution }) => ({
+      isInvestment: contribution,
+      source: 'transaction',
+      kind: transaction.kind,
+      // A refund shows as the negative amount it returns; a repayment keeps
+      // its positive amount and names no category.
+      amountMinor: transaction.isRefund
+        ? -transaction.amountMinor
+        : transaction.amountMinor,
+      currency: transaction.currency,
+      title: transaction.notes ?? category?.name ?? 'Card repayment',
+      categoryId: transaction.categoryId,
+      categoryName: category?.name ?? '',
+      categoryColor: category?.color ?? '',
+      categoryIcon: category?.icon ?? '',
+      recurringRuleId: transaction.recurringRuleId,
+      recurringOccurrenceId: transaction.recurringOccurrenceId,
+      id: transaction.id,
+    }),
+  )
 
   // Projections: never for past days (the ledger decides); today only for
   // occurrences the ledger has not posted yet.
@@ -220,7 +237,7 @@ export async function calendarDay(
     )
     const rules = await repo.listRulesWithCategory(scope, { status: 'active' })
     const projected: CalendarEntry[] = []
-    for (const { rule, category } of rules) {
+    for (const { rule, category, isInvestment } of rules) {
       const [dueDate] = clippedOccurrences(
         { frequency: rule.frequency, startDate: rule.startDate },
         date,
@@ -232,6 +249,7 @@ export async function calendarDay(
       projected.push({
         source: 'projected',
         kind: rule.kind,
+        isInvestment,
         amountMinor: rule.amountMinor,
         currency: rule.currency,
         title: rule.title,

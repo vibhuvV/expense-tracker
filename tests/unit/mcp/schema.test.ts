@@ -239,6 +239,7 @@ describe('mcpReceiptDto', () => {
   test('accepts the receipt the service promises (duplicated flag present)', () => {
     const receipt = {
       savedId: crypto.randomUUID(),
+      reportingClassification: 'spending',
       kind: 'expense',
       amountMinor: 45050,
       amountDisplay: '₹450.50',
@@ -257,6 +258,7 @@ describe('mcpReceiptDto', () => {
   test('rejects a float amountMinor and a missing duplicated flag', () => {
     const base = {
       savedId: crypto.randomUUID(),
+      reportingClassification: 'spending',
       kind: 'expense',
       amountDisplay: '₹450.50',
       currency: 'INR',
@@ -288,6 +290,24 @@ const READ_VALID = {
 }
 
 describe('getTransactionsInput', () => {
+  test('restricts reporting filters to spending and investment', () => {
+    for (const reportingClassification of ['investment', 'spending']) {
+      expect(
+        getTransactionsInput.parse({ reportingClassification })
+          .reportingClassification,
+      ).toBe(reportingClassification)
+    }
+    expect(() =>
+      getTransactionsInput.parse({ reportingClassification: 'income' }),
+    ).toThrow()
+    expect(() =>
+      addTransactionInput.parse({
+        ...VALID,
+        reportingClassification: 'investment',
+      }),
+    ).toThrow()
+  })
+
   test('an empty call is valid and defaults the limit to 10', () => {
     const parsed = getTransactionsInput.parse({})
     expect(parsed.limit).toBe(10)

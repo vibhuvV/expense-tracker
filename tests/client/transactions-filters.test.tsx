@@ -121,7 +121,9 @@ vi.mock('../../src/features/categories/client/queries', () => ({
 }))
 vi.mock('../../src/features/auth/client/auth-client', () => ({
   authClient: {
-    useSession: () => ({ data: { user: { id: USER } } }),
+    useSession: () => ({
+      data: { user: { id: USER, investmentReporting: true } },
+    }),
   },
 }))
 
@@ -494,4 +496,26 @@ test('payment method is visible and clearable with the filters panel closed', as
   )
   await page.getByRole('button', { name: 'Clear filters' }).first().click()
   await expect.element(method).toHaveValue('')
+})
+
+test('investment filter persists in the URL, query and export until switching to income', async () => {
+  const router = renderTransactions('/transactions?month=2026-02')
+  const report = page.getByRole('combobox', { name: 'Reporting' })
+  await report.selectOptions('Investment')
+  await vi.waitFor(() => {
+    expect(router.history.location.search).toContain(
+      'reportingClassification=investment',
+    )
+    expect(
+      vi.mocked(listTransactions).mock.calls.at(-1)?.[0].data,
+    ).toMatchObject({ month: '2026-02', reportingClassification: 'investment' })
+  })
+  expect(
+    transactionsCsvHref({
+      month: '2026-02',
+      reportingClassification: 'investment',
+    }),
+  ).toContain('reportingClassification=investment')
+  await page.getByRole('tab', { name: 'Income' }).click()
+  await expect.element(report).toHaveValue('')
 })

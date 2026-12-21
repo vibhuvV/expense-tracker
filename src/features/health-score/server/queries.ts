@@ -107,6 +107,7 @@ export async function healthScore(
       .filter(
         (rule) =>
           rule.kind === 'expense' &&
+          !rule.isInvestment &&
           rule.currency === INR &&
           (rule.endDate === null || rule.endDate >= today),
       )

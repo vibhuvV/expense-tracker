@@ -65,6 +65,7 @@ async function signUpVerifyAndOpenTransactions(page: Page) {
   ).toBeVisible()
   await page.getByRole('link', { name: 'Sign in' }).click()
   await signIn(page, email, password)
+  await page.waitForURL('**/dashboard')
 
   await page.goto('/transactions')
   return email

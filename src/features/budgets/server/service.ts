@@ -118,16 +118,6 @@ function assertAmount(amountMinor: number): void {
   }
 }
 
-/** "Today" in the budget owner's time zone (ADR-0006); a missing user row
- * is a 404, never a silent default. */
-async function todayFor(scope: Scope, now: Date): Promise<string> {
-  const timeZone = await repo.getUserTimeZone(scope)
-  if (timeZone === undefined) {
-    throw new AppError('NOT_FOUND', 'User not found.')
-  }
-  return todayIn(timeZone || DEFAULT_TIME_ZONE, now)
-}
-
 /**
  * Sets (creates or changes) the budget of one category, effective from the
  * month's first day (AC8.1/AC8.3). A second change within the same month
@@ -141,8 +131,22 @@ export async function setBudget(
 ): Promise<BudgetDto> {
   const data = parseBudgetInput(setBudgetInput, input)
   assertAmount(data.amount)
-  await requireCategory(scope, data.categoryId, 'expense')
-  const today = await todayFor(scope, now)
+  const category = await requireCategory(scope, data.categoryId, 'expense')
+  const settings = await repo.getBudgetSettings(scope)
+  if (!settings) throw new AppError('NOT_FOUND', 'User not found.')
+  if (settings.investmentReporting && category.isInvestment) {
+    throw new AppError(
+      'VALIDATION',
+      'Choose a spending category for a budget.',
+      {
+        fieldErrors: {
+          categoryId:
+            'Investment contributions do not count towards spending limits.',
+        },
+      },
+    )
+  }
+  const today = todayIn(settings.timeZone || DEFAULT_TIME_ZONE, now)
   const currentMonth = today.slice(0, 7)
   const month = data.month ?? currentMonth
   if (month < currentMonth) {

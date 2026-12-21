@@ -1,3 +1,4 @@
+import { InvestmentSettings } from '../../features/investments/components/investment-settings'
 import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Tag } from 'lucide-react'
@@ -88,6 +89,15 @@ function SettingsRoute() {
         if (error) return 'Could not sign out everywhere. Try again.'
         await navigate({ to: '/login' })
       }}
+      investmentSlot={
+        <InvestmentSettings
+          userId={session.user.id}
+          dateFormat={dateFormat}
+          refresh={async () => {
+            await refetch()
+          }}
+        />
+      }
       paymentMethodsSlot={
         <PaymentMethods userId={session.user.id} dateFormat={dateFormat} />
       }

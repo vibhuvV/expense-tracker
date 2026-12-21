@@ -79,6 +79,7 @@ const saved: TransactionDto = {
   cardId: null,
   cardName: null,
   isRefund: false,
+  reportingClassification: 'spending',
   categoryId: category.id,
   category: snapshot,
   tags: [],

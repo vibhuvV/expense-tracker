@@ -71,3 +71,29 @@ Describe the defaults in the tool instructions. Ask for missing or ambiguous inf
 - [x] **FAQ** under Settings → Integrations explains eligibility, copying the endpoint into ChatGPT Plugins → Add custom MCP server, selecting OAuth, signing in, reviewing permissions and invoking the plugin with @. Include examples for income and expenses, data shared in chat, date defaults, category errors, reconnecting, checking an uncertain save before retrying, correcting entries and revoking access.
 - [x] Run `pnpm check`, `pnpm test` and `pnpm test:e2e`. Complete code and security review. Update [architecture](ARCHITECTURE.md) and [deployment instructions](VERCEL.md) for the new boundary, migrations and configuration.
 - [ ] Deploy with writes disabled, verify discovery and account linking, then enable for a pilot account. Expand after the live write and isolation checks pass. To roll back, disable the endpoint and new grants, revoke affected connections and preserve existing transactions and revisions.
+
+## Investment reporting
+
+Both read tools use `transactions:read`. Both create tools use `transactions:create`.
+The payment permissions, write gate and confirmation flow are unchanged.
+
+- For “How much did I invest last month?”, request `get_dashboard_summary` for the previous
+  calendar month in the account timezone. Report `investments` by currency. Refunds reduce
+  contributions in the month received. These figures say nothing about portfolio returns.
+  Check `investmentReporting` before interpreting the totals. When enabled, `expenses`
+  excludes contributions and `net` is savings including investments. `savingsRate` is a
+  fraction or null for zero income. Each recorded `cashFlow` total has a `complete` flag.
+- For “Show expenses excluding SIPs”, use `get_transactions` with
+  `{"kind":"expense","reportingClassification":"spending"}` after opt-in. Use
+  `"investment"` for contributions. Keep the same filters while paging with `nextCursor`.
+  Omitting the classification returns both types of expense. Compare the same period and
+  currency in the dashboard, CSV and transaction list.
+- For “Record a ₹5,000 SIP”, confirm the exact active investment category with the user.
+  Use `add_transaction` with `kind` set to `expense`, `amount` set to `"5000"` and a unique
+  UUID `requestId`. Do the same for each item in `add_transactions_bulk`. The receipt
+  returns the saved classification. Reuse each original ID and arguments on retry.
+  If the category is ambiguous or missing, ask the user before writing.
+
+After deployment, refresh the ChatGPT tool list. Verify the two read prompts against a
+test account, checking the same month on the dashboard. Exercise write retries only on a
+write-enabled test instance.

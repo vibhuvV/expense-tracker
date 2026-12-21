@@ -152,7 +152,11 @@ function replayOf(claim: McpClaimRow, digest: string): McpReceipt {
       'This request ID was already used with different arguments. Send a fresh request ID for a new entry.',
     )
   }
-  const parsed = mcpReceiptDto.safeParse(claim.result)
+  // Pre-rollout receipts had no classification. Replay the original reporting
+  // semantics even if the user has since reviewed that transaction.
+  const parsed = mcpReceiptDto
+    .partial({ reportingClassification: true })
+    .safeParse(claim.result)
   if (!parsed.success) {
     // Unreachable: a claim is only committed together with its receipt.
     throw new AppError(
@@ -160,7 +164,13 @@ function replayOf(claim: McpClaimRow, digest: string): McpReceipt {
       'The original result for this request ID is unavailable. Send a fresh request ID.',
     )
   }
-  return { ...parsed.data, duplicated: true }
+  return {
+    ...parsed.data,
+    reportingClassification:
+      parsed.data.reportingClassification ??
+      (parsed.data.kind === 'income' ? 'income' : 'spending'),
+    duplicated: true,
+  }
 }
 
 /* --------------------------------------------------------------------- *
@@ -281,6 +291,7 @@ async function saveClaimedTransaction(
   )
   const receipt: McpReceipt = {
     savedId: dto.id,
+    reportingClassification: dto.reportingClassification,
     kind: args.kind,
     amountMinor: dto.amountMinor,
     amountDisplay: formatMoney(dto.amountMinor, dto.currency),
@@ -579,6 +590,7 @@ export async function getMcpTransactions(
     scope,
     {
       kind: args.kind,
+      reportingClassification: args.reportingClassification,
       paymentMethod: args.paymentMethod,
       from: args.from,
       to: args.to,
@@ -597,6 +609,7 @@ export async function getMcpTransactions(
     date: dto.date,
     dateDisplay: formatDay(dto.date, prefs.dateFormat),
     kind: dto.kind,
+    reportingClassification: dto.reportingClassification,
     paymentMethod: dto.paymentMethod,
     updatedAt: dto.updatedAt,
     ...(includeCardIds ? { cardId: dto.cardId } : {}),
@@ -670,9 +683,13 @@ export async function getMcpDashboardSummary(
     },
     income: dashboard.kpis.income.map(moneyRow),
     expenses: dashboard.kpis.expenses.map(moneyRow),
+    investmentReporting: dashboard.investmentReporting ?? false,
+    investments: dashboard.investments.map(moneyRow),
+    savingsRate: dashboard.kpis.savingsRate,
     net: dashboard.kpis.savings.map(moneyRow),
     cashFlow: dashboard.cashFlow.map((total) => ({
       ...moneyRow(total),
+      complete: total.unknownExpenseCount === 0,
       unknownExpenseCount: total.unknownExpenseCount,
     })),
     budgets: budgets.map((budget) => ({

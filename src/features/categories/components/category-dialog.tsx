@@ -418,6 +418,14 @@ export function CategoryDialog({
                                 ? 'Fixed expense'
                                 : 'Investment expense'}
                             </label>
+                            {name === 'isInvestment' && (
+                              <p className="text-xs text-base-content/70">
+                                With separate investment reporting enabled, this
+                                sets the default for new entries and future
+                                recurring payments. Review past entries in
+                                Settings.
+                              </p>
+                            )}
                             <ErrorText
                               id={`${id}-${name}-error`}
                               message={error}

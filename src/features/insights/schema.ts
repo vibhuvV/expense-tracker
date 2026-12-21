@@ -141,6 +141,7 @@ export const dashboardMonthDto = z.object({
     }),
   ),
   kpis: monthKpisDto,
+  investmentReporting: z.boolean().optional(),
   investments: z.array(currencyTotalDto),
   deltas: monthDeltasDto,
   fixedVsVariable: fixedVsVariableDto,

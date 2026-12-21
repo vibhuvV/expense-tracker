@@ -1,3 +1,4 @@
+import { investmentReviewKey } from '../../investments/client/keys'
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
 import { invalidateHealthScore } from '../../health-score/client/keys'
@@ -78,6 +79,7 @@ export function budgetTrashQuery(userId: string) {
  */
 export function invalidateBudgets(client: QueryClient, userId: string) {
   return Promise.all([
+    client.invalidateQueries({ queryKey: investmentReviewKey(userId) }),
     client.invalidateQueries({ queryKey: budgetsKeys.root(userId) }),
     invalidateHealthScore(client, userId),
   ])

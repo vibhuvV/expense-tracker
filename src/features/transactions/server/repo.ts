@@ -28,7 +28,11 @@ import type { PgTransaction } from 'drizzle-orm/pg-core'
 
 import { db } from '../../../db/client'
 import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
-import { spendingMinor } from '../../../db/reporting'
+import {
+  isContribution,
+  isSpending,
+  spendingMinor,
+} from '../../../db/reporting'
 import {
   categories,
   entityRevisions,
@@ -62,6 +66,7 @@ export interface TransactionWithCategory {
    */
   cardName: string | null
   transaction: TransactionRow
+  isContribution: boolean
   /** Non-null in practice: category deletes are RESTRICTed while referenced. */
   category: { id: string; name: string; color: string; icon: string } | null
 }
@@ -90,6 +95,7 @@ const joinCard = and(
 
 /** Shared projection: the transaction row, its category snapshot and card name. */
 const withCategory = {
+  isContribution,
   cardName: paymentCards.name,
   transaction: transactions,
   category: categorySnapshot,
@@ -118,6 +124,7 @@ export interface ListFilters {
   /** Only rows paid with, or repaying, this card. */
   cardId?: string
   kind?: TransactionRow['kind']
+  reportingClassification?: 'spending' | 'investment'
   /**
    * Union IN-list of category ids (Phase 8 multi-select); the singular
    * deep-link alias is folded in by the service. Empty/absent = no filter.
@@ -190,6 +197,11 @@ function sharedFilterConditions(
             )
           : undefined,
     filters.kind ? eq(transactions.kind, filters.kind) : undefined,
+    filters.reportingClassification === 'investment'
+      ? isContribution
+      : filters.reportingClassification === 'spending'
+        ? isSpending
+        : undefined,
     filters.categoryIds && filters.categoryIds.length > 0
       ? inArray(transactions.categoryId, filters.categoryIds)
       : undefined,
@@ -264,11 +276,7 @@ export async function listRows(
 }
 
 /** One exported row: the transaction, its category snapshot, card and rule name. */
-export interface ExportRow {
-  cardName: string | null
-  transaction: TransactionRow
-  /** Non-null in practice: category deletes are RESTRICTed while referenced. */
-  category: { id: string; name: string; color: string; icon: string } | null
+export interface ExportRow extends TransactionWithCategory {
   /** The generating rule's title; null for manual rows (task 8.2, AC13.2). */
   ruleTitle: string | null
 }
@@ -297,9 +305,7 @@ export async function exportRows(
 ): Promise<ExportRow[]> {
   return db
     .select({
-      cardName: paymentCards.name,
-      transaction: transactions,
-      category: categorySnapshot,
+      ...withCategory,
       ruleTitle: recurringRules.title,
     })
     .from(transactions)

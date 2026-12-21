@@ -76,6 +76,7 @@ function ruleRow(partial: Partial<RecurringRuleDto>): RecurringRuleDto {
     cancelledOn: null,
     nextDueDate: '2026-06-30',
     yearlyCostMinor: 3000000,
+    isInvestment: false,
     occurrenceCount: 0,
     createdAt: T,
     updatedAt: T,
@@ -92,10 +93,16 @@ function renderPage(
   })
   if (seed) {
     // Seed with the exact key the page computes for the "every status" list.
-    client.setQueryData(recurringKeys.list(USER, { status: undefined }), {
-      items: seed,
-      total: seed.length,
-    })
+    client.setQueryData(
+      recurringKeys.list(USER, {
+        status: props.status,
+        investmentsOnly: props.investmentsOnly,
+      }),
+      {
+        items: seed,
+        total: seed.length,
+      },
+    )
   }
   const onStatusChange = vi.fn()
   render(
@@ -104,6 +111,8 @@ function renderPage(
         userId={USER}
         today={TODAY}
         status={props.status}
+        investmentsOnly={props.investmentsOnly}
+        onInvestmentsChange={props.onInvestmentsChange}
         onStatusChange={props.onStatusChange ?? onStatusChange}
         onDraftConsumed={props.onDraftConsumed ?? vi.fn()}
         onOpenRuleConsumed={props.onOpenRuleConsumed ?? vi.fn()}
@@ -195,4 +204,21 @@ test('with no rules at all the page explains rules and points at the header CTA 
   await expect
     .element(page.getByText(/Press Create a rule above/))
     .toBeVisible()
+})
+
+test('investment rules have a distinct badge and the filter is clearable', async () => {
+  const onInvestmentsChange = vi.fn()
+  const search = recurringSearchSchema.parse({
+    status: 'active',
+    investmentsOnly: true,
+  })
+  renderPage({ ...search, onInvestmentsChange }, [
+    ruleRow({ isInvestment: true }),
+  ])
+  await expect
+    .element(page.getByText('Investment', { exact: true }))
+    .toBeVisible()
+  await expect.element(page.getByText('Yearly contributions')).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Investments only' }).click()
+  expect(onInvestmentsChange).toHaveBeenCalledWith(false)
 })

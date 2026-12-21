@@ -1,3 +1,5 @@
+import { useInvestmentReporting } from '../../../hooks/use-investment-reporting'
+import { InvestmentBadge } from '../../../components/investment-badge'
 import {
   forwardRef,
   useId,
@@ -228,6 +230,7 @@ export const TransactionDialog = forwardRef<
 ) {
   const id = useId()
   const style = useDateFormat()
+  const investmentReporting = useInvestmentReporting()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const amountRef = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<Mode>('closed')
@@ -881,8 +884,8 @@ export const TransactionDialog = forwardRef<
                             ? 'Pays this card from Cash & Bank. It lowers your cash and the card’s balance — it is not spending. Partial, repeated and early payments are fine.'
                             : card
                               ? refund
-                                ? 'A refund reduces this month’s spending and the card’s balance.'
-                                : 'A card purchase counts as spending now. Pay the card back later with Pay card.'
+                                ? 'A refund reduces the card’s balance in the month you receive it.'
+                                : 'A card purchase increases the card’s balance. Pay the card back later with Pay card.'
                               : field.state.value === UNASSIGNED
                                 ? 'This expense has no payment method yet. Choose Cash & Bank or a card so your cash flow is complete.'
                                 : cards.length === 0 &&
@@ -996,6 +999,33 @@ export const TransactionDialog = forwardRef<
                           </select>
                           {selected && <CategorySwatch category={selected} />}
                         </div>
+                        {investmentReporting &&
+                          kind === 'expense' &&
+                          field.state.value && (
+                            <p
+                              role="status"
+                              className="text-xs text-base-content/70"
+                            >
+                              {(
+                                editing &&
+                                editTarget?.categoryId === field.state.value
+                                  ? editTarget.reportingClassification ===
+                                    'investment'
+                                  : selected?.isInvestment
+                              ) ? (
+                                <>
+                                  <InvestmentBadge />{' '}
+                                  {refund
+                                    ? 'Reduces contributions in the refund month.'
+                                    : 'Included in savings.'}
+                                </>
+                              ) : refund ? (
+                                'Reduces spending in the refund month.'
+                              ) : (
+                                'Counts as spending.'
+                              )}
+                            </p>
+                          )}
                         {categoriesError && (
                           <div className="flex items-center justify-between gap-2 text-sm">
                             <p role="alert" className="text-error">

@@ -78,6 +78,7 @@ function ruleRow(partial: Partial<RecurringRuleDto>): RecurringRuleDto {
     cancelledOn: null,
     nextDueDate: '2026-06-30',
     yearlyCostMinor: 3000000,
+    isInvestment: false,
     occurrenceCount: 2,
     createdAt: T,
     updatedAt: T,

@@ -1,3 +1,5 @@
+import { useInvestmentReporting } from '../../../hooks/use-investment-reporting'
+import { InvestmentBadge } from '../../../components/investment-badge'
 import {
   forwardRef,
   useId,
@@ -258,6 +260,7 @@ export const RuleDialog = forwardRef<RuleDialogHandle, RuleDialogProps>(
     ref,
   ) {
     const id = useId()
+    const investmentReporting = useInvestmentReporting()
     const dialogRef = useRef<HTMLDialogElement>(null)
     const amountRef = useRef<HTMLInputElement>(null)
     const [mode, setMode] = useState<Mode>('closed')
@@ -633,6 +636,26 @@ export const RuleDialog = forwardRef<RuleDialogHandle, RuleDialogProps>(
                             </option>
                           ))}
                         </select>
+                        {investmentReporting &&
+                          kind === 'expense' &&
+                          field.state.value && (
+                            <p
+                              role="status"
+                              className="text-xs text-base-content/70"
+                            >
+                              {(archivedCurrent?.isInvestment ??
+                              categoryList.find(
+                                (category) => category.id === field.state.value,
+                              )?.isInvestment) ? (
+                                <>
+                                  <InvestmentBadge /> Future payments count
+                                  toward monthly investments.
+                                </>
+                              ) : (
+                                'Future payments count as spending.'
+                              )}
+                            </p>
+                          )}
                         {categoriesError && (
                           <div className="flex items-center justify-between gap-2 text-sm">
                             <p role="alert" className="text-error">

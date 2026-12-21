@@ -63,6 +63,7 @@ const rule: RecurringRuleDto = {
   cancelledOn: null,
   nextDueDate: '2026-06-30',
   yearlyCostMinor: 28_800_000,
+  isInvestment: false,
   occurrenceCount: 5,
   createdAt: T,
   updatedAt: T,

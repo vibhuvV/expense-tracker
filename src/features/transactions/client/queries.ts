@@ -1,3 +1,4 @@
+import { investmentReviewKey } from '../../investments/client/keys'
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -59,6 +60,7 @@ export const transactionKeys = {
  */
 export function invalidateTransactions(client: QueryClient, userId: string) {
   return Promise.all([
+    client.invalidateQueries({ queryKey: investmentReviewKey(userId) }),
     client.invalidateQueries({ queryKey: transactionKeys.listRoot(userId) }),
     client.invalidateQueries({ queryKey: transactionKeys.spending(userId) }),
     client.invalidateQueries({ queryKey: transactionKeys.detailRoot(userId) }),

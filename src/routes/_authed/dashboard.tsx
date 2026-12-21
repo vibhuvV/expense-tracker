@@ -63,13 +63,18 @@ function DashboardRoute() {
             resetScroll: false,
           })
         }}
-        onOpenTransactions={(target, paymentMethod) => {
+        onOpenTransactions={(
+          target,
+          paymentMethod,
+          reportingClassification,
+        ) => {
           void navigate({
             to: '/transactions',
             // The default month stays the URL default there too.
             search: {
               month: target === currentMonth ? undefined : target,
               paymentMethod,
+              reportingClassification,
             },
           })
         }}

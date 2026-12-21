@@ -1,3 +1,4 @@
+import { useInvestmentReporting } from '../../../hooks/use-investment-reporting'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Wallet } from 'lucide-react'
 import { useId, useState } from 'react'
@@ -44,6 +45,7 @@ export function BudgetsPage({
   onMonthChange,
 }: BudgetsPageProps) {
   const client = useQueryClient()
+  const investmentReporting = useInvestmentReporting()
   const currentMonth = monthOf(today)
   // The service refuses months before the current one (AC8.3): the UI
   // mirrors that by hiding the set/edit affordances for past months.
@@ -102,12 +104,24 @@ export function BudgetsPage({
 
   const busy = saveBudget.isPending || removeBudgetRow.isPending
   const data = query.data
+  const pickable =
+    categories.data?.filter(
+      (category) => !investmentReporting || !category.isInvestment,
+    ) ?? []
+  const canSetLimit = (categoryId: string) =>
+    canModify &&
+    (!investmentReporting ||
+      pickable.some((category) => category.id === categoryId))
 
   return (
     <>
       <PageHeader
         title="Budgets"
-        description="Monthly limits per category."
+        description={
+          investmentReporting
+            ? 'Monthly spending limits per category. Investment contributions are excluded.'
+            : 'Monthly limits per category.'
+        }
         actions={
           <>
             <MonthNav
@@ -127,7 +141,7 @@ export function BudgetsPage({
             ) : (
               <BudgetDialog
                 month={month}
-                categories={categories.data ?? []}
+                categories={pickable}
                 disabled={busy || !canModify}
                 onSave={({ categoryId, amount }) =>
                   saveBudget.mutateAsync({
@@ -210,7 +224,7 @@ export function BudgetsPage({
                     key={budget.id}
                     budget={budget}
                     userId={userId}
-                    canModify={canModify}
+                    canModify={canSetLimit(budget.categoryId)}
                     busy={busy}
                     month={month}
                     onSave={({ amount }) =>
@@ -250,7 +264,7 @@ export function BudgetsPage({
                   <UnbudgetedRow
                     key={`${category.categoryId}-${category.currency}`}
                     category={category}
-                    canSet={canModify}
+                    canSet={canSetLimit(category.categoryId)}
                     pending={
                       saveBudget.isPending &&
                       saveBudget.variables.categoryId === category.categoryId
@@ -395,7 +409,7 @@ function BudgetCard({
                 </button>
               }
               title="Remove budget"
-              body={`Remove the budget for “${budget.categoryName}”? Past months keep their history; the category can be budgeted again at any time.`}
+              body={`Remove the budget for “${budget.categoryName}”? Past months keep their history.`}
               confirmLabel="Remove budget"
               onConfirm={onRemove}
             />

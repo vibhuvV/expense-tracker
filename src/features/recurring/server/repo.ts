@@ -25,6 +25,7 @@ import type {
 } from 'drizzle-orm/node-postgres'
 import type { PgTransaction } from 'drizzle-orm/pg-core'
 
+import { investmentReportingFor } from '../../../db/reporting'
 import { db } from '../../../db/client'
 import { ownedFilter, ownedValues, type Scope } from '../../../db/owned'
 import {
@@ -56,18 +57,34 @@ type DbExecutor = NodePgDatabase<typeof schema> | TransactionWrite
 /** A rule row joined with its category's display snapshot. */
 export interface RecurringRuleWithCategory {
   rule: RecurringRuleRow
+  isInvestment: boolean
   /** Non-null in practice: category deletes are RESTRICTed while referenced. */
-  category: { id: string; name: string; color: string; icon: string } | null
+  category: {
+    id: string
+    name: string
+    color: string
+    icon: string
+    isInvestment: boolean
+  } | null
 }
+
+// Projections use the current default. Once posted, each occurrence has
+// its own snapshot, independent of subsequent category changes.
+const investmentRule = sql<boolean>`(
+  ${recurringRules.kind} = 'expense' and coalesce(${categories.isInvestment}, false)
+  and ${investmentReportingFor(recurringRules.userId)}
+)`
 
 /** Shared projection: the rule row plus its category snapshot. */
 const withCategory = {
+  isInvestment: investmentRule,
   rule: recurringRules,
   category: {
     id: categories.id,
     name: categories.name,
     color: categories.color,
     icon: categories.icon,
+    isInvestment: categories.isInvestment,
   },
 }
 
@@ -286,6 +303,7 @@ export interface RuleListFilters {
   status?: RecurringRuleRow['status']
   /** Hard cap for the rules list; omit for full scans (the projection). */
   limit?: number
+  investmentsOnly?: boolean
 }
 
 /** Live (non-trashed) rules with their category snapshot, stable order. */
@@ -311,6 +329,7 @@ export async function listRulesWithCategory(
           recurringRules,
           scope,
           isNull(recurringRules.deletedAt),
+          filters.investmentsOnly ? investmentRule : undefined,
           filters.status
             ? eq(recurringRules.status, filters.status)
             : undefined,
@@ -445,17 +464,25 @@ export async function occurrenceCountsByRule(
 /** Live rules matching the filter — the list's `total`. */
 export async function countRules(
   scope: Scope,
-  status?: RecurringRuleRow['status'],
+  filters: RuleListFilters,
 ): Promise<number> {
   const [row] = await db
     .select({ count: sql<number>`count(*)::integer` })
     .from(recurringRules)
+    .leftJoin(
+      categories,
+      and(
+        eq(categories.id, recurringRules.categoryId),
+        eq(categories.userId, recurringRules.userId),
+      ),
+    )
     .where(
       ownedFilter(
         recurringRules,
         scope,
         isNull(recurringRules.deletedAt),
-        status ? eq(recurringRules.status, status) : undefined,
+        filters.investmentsOnly ? investmentRule : undefined,
+        filters.status ? eq(recurringRules.status, filters.status) : undefined,
       ),
     )
   return row?.count ?? 0

@@ -24,6 +24,10 @@ document.head.insertAdjacentHTML(
   '<style>dialog[open] { position: static !important; margin: 0 !important; }</style>',
 )
 
+vi.mock('../../src/hooks/use-investment-reporting', () => ({
+  useInvestmentReporting: () => true,
+}))
+
 afterEach(cleanup)
 
 const T = '2026-06-15T10:30:00.000Z'
@@ -118,6 +122,7 @@ const savedTransaction: TransactionDto = {
   cardId: null,
   cardName: null,
   isRefund: false,
+  reportingClassification: 'spending',
   categoryId: GROCERIES,
   category: snapshot(GROCERIES),
   tags: ['groceries'],
@@ -129,6 +134,7 @@ const savedTransaction: TransactionDto = {
 }
 
 interface HarnessProps {
+  investmentCategoryId?: string
   cards?: { id: string; name: string }[]
   today: string
   recentTransactions?: TransactionDto[]
@@ -162,7 +168,10 @@ function Harness(props: HarnessProps & { editWith?: TransactionDto }) {
         cards={props.cards}
         onOpenChange={setOpen}
         categories={{
-          expense: expenseCategories,
+          expense: expenseCategories.map((category) => ({
+            ...category,
+            isInvestment: category.id === props.investmentCategoryId,
+          })),
           income: incomeCategories,
         }}
         recentTransactions={props.recentTransactions}
@@ -476,4 +485,20 @@ test('submits a repayment with a card destination and no expense category', asyn
     cardId: card.id,
     tags: [],
   })
+})
+
+test('an edit retains the saved classification until a different category is selected', async () => {
+  renderDialog({
+    today: '2026-12-11',
+    investmentCategoryId: FOOD,
+    editWith: { ...savedTransaction, reportingClassification: 'investment' },
+  })
+  await page.getByRole('button', { name: 'Open edit' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect.element(dialog.getByText(/Included in savings\./)).toBeVisible()
+  const category = dialog.getByRole('combobox', { name: 'Category' })
+  await category.selectOptions(RENT)
+  await expect.element(dialog.getByText('Counts as spending.')).toBeVisible()
+  await category.selectOptions(FOOD)
+  await expect.element(dialog.getByText(/Included in savings\./)).toBeVisible()
 })

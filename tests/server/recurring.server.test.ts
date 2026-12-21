@@ -32,10 +32,12 @@ import {
 } from '../../src/db/schema'
 import {
   createCategory,
+  updateCategory,
   archiveCategory,
 } from '../../src/features/categories/server/service'
 import {
   createTransaction,
+  listTransactions,
   softDeleteTransaction,
 } from '../../src/features/transactions/server/service'
 import * as txnRepo from '../../src/features/transactions/server/repo'
@@ -56,6 +58,7 @@ import {
   updateRule,
 } from '../../src/features/recurring/server/service'
 import { upcomingBills } from '../../src/features/recurring/server/upcoming'
+import { calendarMonth } from '../../src/features/recurring/server/queries'
 import { setupTestDb, truncateAll } from '../helpers/db'
 
 const NOW = new Date('2026-07-15T10:30:00.000Z')
@@ -1317,6 +1320,7 @@ describe('upcoming projection (AC6.1–AC6.5)', () => {
             ruleId: expect.any(String),
             title: 'Rent',
             kind: 'expense',
+            isInvestment: false,
             amountMinor: 2_400_000,
             currency: 'INR',
           },
@@ -1641,4 +1645,45 @@ describe('materializeForAllUsers (cron + dev runner, ADR-0008)', () => {
       failedRules: 0,
     })
   })
+})
+
+test('SIP rule posts once, keeps its snapshot, and separates calendar projections from spending', async () => {
+  await db
+    .update(users)
+    .set({ investmentReporting: true })
+    .where(eq(users.id, userA))
+  await updateCategory(scopeA, { id: expenseA, isInvestment: true }, NOW)
+  const ruleId = await insertRule(scopeA, expenseA, {
+    title: 'Monthly SIP',
+    startDate: TODAY,
+    generateFromDate: TODAY,
+  })
+  await insertRule(scopeB, expenseB)
+  const rules = await listRules(scopeA, { investmentsOnly: true }, TODAY)
+  expect(rules.total).toBe(1)
+  expect(rules.items[0]).toMatchObject({ id: ruleId, isInvestment: true })
+  const month = { month: '2026-07', today: TODAY }
+  const days = [
+    {
+      date: TODAY,
+      income: [],
+      expense: [],
+      investment: [{ currency: 'INR', amountMinor: 2_400_000 }],
+    },
+  ]
+  expect((await calendarMonth(scopeA, month)).days).toEqual(days)
+  await materializeForUser(scopeA, NOW)
+  await materializeForUser(scopeA, NOW)
+  expect((await calendarMonth(scopeA, month)).days).toEqual(days)
+  await updateCategory(scopeA, { id: expenseA, isInvestment: false }, TOMORROW)
+  expect(
+    (await listRules(scopeA, { investmentsOnly: true }, TODAY)).total,
+  ).toBe(0)
+  const posted = await listTransactions(scopeA, {
+    reportingClassification: 'investment',
+    recurring: true,
+  })
+  expect(posted.items).toHaveLength(1)
+  expect(posted.items[0]?.amountMinor).toBe(2_400_000)
+  expect((await calendarMonth(scopeA, month)).days).toEqual(days)
 })

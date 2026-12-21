@@ -1,3 +1,5 @@
+import { useInvestmentReporting } from '../../../hooks/use-investment-reporting'
+import { InvestmentBadge } from '../../../components/investment-badge'
 import {
   useMutation,
   useQueries,
@@ -60,6 +62,8 @@ interface RecurringPageProps {
   /** Server-provided today (route loader) — never derived in the browser. */
   today: string
   /** The status filter from the URL; undefined = every status. */
+  investmentsOnly?: boolean
+  onInvestmentsChange?: (checked: boolean) => void
   status?: RecurringRuleStatus
   onStatusChange: (status: RecurringRuleStatus | undefined) => void
   /** ?draft= transaction id — opens create prefilled (AC5.9). */
@@ -82,6 +86,8 @@ export function RecurringPage({
   today,
   status,
   onStatusChange,
+  investmentsOnly,
+  onInvestmentsChange,
   draftTransactionId,
   onDraftConsumed,
   openRuleId,
@@ -92,7 +98,10 @@ export function RecurringPage({
   const [dialogOpen, setDialogOpen] = useState(false)
   const [flashMessage, flash] = useFlash()
 
-  const query = useQuery(recurringRulesQuery(userId, { status }))
+  const investmentReporting = useInvestmentReporting()
+  const query = useQuery(
+    recurringRulesQuery(userId, { status, investmentsOnly }),
+  )
   const items = query.data?.items ?? []
 
   // Both kinds' active categories for the dialog's picker — loaded only
@@ -257,6 +266,18 @@ export function RecurringPage({
         })}
       </div>
 
+      {onInvestmentsChange && (investmentReporting || investmentsOnly) && (
+        <label className="mb-5 flex w-fit cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="checkbox checkbox-primary checkbox-sm"
+            checked={!!investmentsOnly}
+            onChange={(event) => onInvestmentsChange(event.target.checked)}
+          />
+          Investments only
+        </label>
+      )}
+
       <p role="status" className="sr-only" aria-live="polite">
         {flashMessage}
       </p>
@@ -310,7 +331,13 @@ export function RecurringPage({
 
       {query.data &&
         items.length === 0 &&
-        (status === undefined && query.data.total === 0 ? (
+        (investmentsOnly ? (
+          <EmptyState
+            icon={Repeat}
+            title="No investment rules match"
+            body="Clear Investments only or select a different status."
+          />
+        ) : status === undefined && query.data.total === 0 ? (
           // AC6.5: nothing at all — explain what rules do and point at the
           // header CTA (ONE canonical trigger, the budgets precedent).
           <EmptyState
@@ -449,7 +476,11 @@ function RuleRow({
             </h3>
             <p className="text-sm text-base-content/75 wrap-anywhere">
               {rule.categoryName} ·{' '}
-              <span className="capitalize">{rule.kind}</span>
+              {rule.isInvestment ? (
+                <InvestmentBadge />
+              ) : (
+                <span className="capitalize">{rule.kind}</span>
+              )}
             </p>
           </div>
           <span
@@ -477,7 +508,11 @@ function RuleRow({
           </div>
           <div className="space-y-0.5">
             <dt className="text-xs text-base-content/75">
-              {rule.kind === 'income' ? 'Yearly income' : 'Yearly cost'}
+              {rule.kind === 'income'
+                ? 'Yearly income'
+                : rule.isInvestment
+                  ? 'Yearly contributions'
+                  : 'Yearly cost'}
             </dt>
             <dd>
               <Money

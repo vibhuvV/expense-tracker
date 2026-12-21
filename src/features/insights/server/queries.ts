@@ -27,9 +27,15 @@ import { and, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm'
 
 import { db } from '../../../db/client'
 import { ownedFilter, type Scope } from '../../../db/owned'
-import { cashFlowMinor, spendingMinor } from '../../../db/reporting'
+import {
+  cashFlowMinor,
+  isContribution,
+  isSpending,
+  signedExpenseMinor,
+  spendingMinor,
+} from '../../../db/reporting'
 import { monthRange, shiftMonth } from '../../../lib/dates'
-import { categories, transactions } from '../../../db/schema'
+import { categories, transactions, users } from '../../../db/schema'
 import { budgetProgressForMonth } from '../../budgets/server/service'
 import type { DashboardMonth, MonthInsights, RuleBudget } from '../schema'
 import { Z_LOOKBACK_MONTHS } from '../rules/thresholds'
@@ -113,7 +119,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
           isInvestment: sql<boolean>`coalesce(${categories.isInvestment}, false)`,
           currency: transactions.currency,
           txnCount: sql<number>`count(*)::int`,
-          total: sql<number>`sum(${spendingMinor})::bigint`,
+          total: sql<number>`sum(${signedExpenseMinor})::bigint`,
         })
         .from(transactions)
         .leftJoin(categories, joinCategory)
@@ -122,7 +128,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
             transactions,
             scope,
             isNull(transactions.deletedAt),
-            eq(transactions.kind, 'expense'),
+            isSpending,
             gte(transactions.date, window.start),
             lt(transactions.date, window.endExclusive),
           ),
@@ -143,7 +149,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
         .select({
           fixed: fixedExpr,
           currency: transactions.currency,
-          total: sql<number>`sum(${spendingMinor})::bigint`,
+          total: sql<number>`sum(${signedExpenseMinor})::bigint`,
         })
         .from(transactions)
         .leftJoin(categories, joinCategory)
@@ -152,7 +158,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
             transactions,
             scope,
             isNull(transactions.deletedAt),
-            eq(transactions.kind, 'expense'),
+            isSpending,
             gte(transactions.date, range.start),
             lt(transactions.date, range.endExclusive),
           ),
@@ -172,7 +178,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
             transactions,
             scope,
             isNull(transactions.deletedAt),
-            eq(transactions.kind, 'expense'),
+            isSpending,
             // Compare purchases only, excluding refunds from both samples.
             eq(transactions.isRefund, false),
             gte(transactions.date, lookbackStart),
@@ -193,7 +199,7 @@ async function loadMonthRows(scope: Scope, month: string): Promise<MonthRows> {
             transactions,
             scope,
             isNull(transactions.deletedAt),
-            eq(transactions.kind, 'expense'),
+            isSpending,
             eq(transactions.isRefund, false),
             gte(transactions.date, range.start),
             lt(transactions.date, range.endExclusive),
@@ -224,17 +230,25 @@ export async function dashboardMonth(
   input: unknown,
 ): Promise<DashboardMonth> {
   const { month } = parseMonthInput(input)
-  const { rows, cashFlow } = await loadDashboard(scope, month)
-  return buildDashboardMonth(rows, cashFlow)
+  const { rows, cashFlow, investments, investmentReporting } =
+    await loadDashboard(scope, month)
+  return buildDashboardMonth(
+    rows,
+    cashFlow,
+    investmentReporting ? investments : undefined,
+  )
 }
 
 async function loadDashboard(scope: Scope, month: string) {
   const range = monthRange(month)
-  const [rows, cashFlow] = await Promise.all([
+  const [rows, totals, [owner]] = await Promise.all([
     loadMonthRows(scope, month),
     db
       .select({
         currency: transactions.currency,
+        contributions: sql<
+          number | null
+        >`sum(${signedExpenseMinor}) filter (where ${isContribution})::bigint`,
         amountMinor: sql<number>`sum(${cashFlowMinor})::bigint`,
         unknownExpenseCount: sql<number>`count(*) filter (
           where ${transactions.kind} = 'expense' and ${transactions.paymentMethod} is null
@@ -252,8 +266,29 @@ async function loadDashboard(scope: Scope, month: string) {
       )
       .groupBy(transactions.currency)
       .orderBy(transactions.currency),
+    db
+      .select({ investmentReporting: users.investmentReporting })
+      .from(users)
+      .where(eq(users.id, scope.userId)),
   ])
-  return { rows, cashFlow }
+  const cashFlow = totals.map(
+    ({ currency, amountMinor, unknownExpenseCount }) => ({
+      currency,
+      amountMinor,
+      unknownExpenseCount,
+    }),
+  )
+  const investments = totals.flatMap(({ currency, contributions }) =>
+    contributions === null
+      ? []
+      : [{ currency, amountMinor: sumMinor(0, contributions) }],
+  )
+  return {
+    rows,
+    cashFlow,
+    investments,
+    investmentReporting: owner?.investmentReporting ?? false,
+  }
 }
 
 /** AC7.5: the month's insight cards, rules run server-side over the read model. */

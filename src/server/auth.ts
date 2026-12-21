@@ -162,6 +162,12 @@ export const auth = betterAuth({
         required: false,
         defaultValue: 'Asia/Kolkata',
       },
+      investmentReporting: {
+        type: 'boolean',
+        input: false,
+        required: false,
+        defaultValue: false,
+      },
       dateFormat: {
         type: 'string',
         input: false,

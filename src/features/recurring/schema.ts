@@ -175,6 +175,7 @@ export type DraftFromTransactionInput = z.infer<
 /** List filters (AC5.8): by status; soft-deleted rules never appear. */
 export const ruleFilters = z.strictObject({
   status: recurringStatusSchema.optional(),
+  investmentsOnly: z.boolean().optional(),
 })
 export type RuleFilters = z.infer<typeof ruleFilters>
 
@@ -194,6 +195,7 @@ const isoDate = z.string().refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.')
 
 /** A rule as the client sees it (row projection + engine projections). */
 export const recurringRuleDto = z.object({
+  isInvestment: z.boolean(),
   id: z.string(),
   kind: recurringKindSchema,
   title: z.string(),
@@ -249,6 +251,7 @@ export type RuleDraft = z.infer<typeof ruleDraftDto>
 
 /** One projected bill in the next-30-days list (AC6.1). */
 export const upcomingBillDto = z.object({
+  isInvestment: z.boolean(),
   ruleId: z.string(),
   title: z.string(),
   kind: recurringKindSchema,
@@ -276,6 +279,7 @@ export type CurrencyTotal = z.infer<typeof currencyTotalDto>
 
 /** One occurrence inside the month grid. */
 export const monthOccurrenceDto = z.object({
+  isInvestment: z.boolean(),
   ruleId: z.string(),
   title: z.string(),
   kind: recurringKindSchema,
@@ -345,6 +349,7 @@ export const calendarMonthDayDto = z.object({
   date: isoDate,
   income: z.array(currencyTotalDto),
   expense: z.array(currencyTotalDto),
+  investment: z.array(currencyTotalDto).optional(),
 })
 export type CalendarMonthDay = z.infer<typeof calendarMonthDayDto>
 
@@ -359,6 +364,7 @@ export type CalendarEntrySource = z.infer<typeof calendarEntrySourceSchema>
 
 /** One entry in the day detail: a posted transaction or a projection. */
 export const calendarEntryDto = z.object({
+  isInvestment: z.boolean(),
   source: calendarEntrySourceSchema,
   kind: z.enum(['expense', 'income', 'transfer']),
   amountMinor: z.int(),

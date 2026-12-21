@@ -1,3 +1,4 @@
+import { investmentReviewKey } from '../../investments/client/keys'
 import { queryOptions } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 
@@ -191,6 +192,7 @@ export function calendarDayQuery(userId: string, date: string) {
  */
 export function invalidateRecurring(client: QueryClient, userId: string) {
   return Promise.all([
+    client.invalidateQueries({ queryKey: investmentReviewKey(userId) }),
     client.invalidateQueries({ queryKey: recurringKeys.root(userId) }),
     client.invalidateQueries({ queryKey: upcomingKeys.root(userId) }),
     client.invalidateQueries({ queryKey: calendarKeys.root(userId) }),

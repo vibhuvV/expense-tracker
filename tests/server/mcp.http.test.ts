@@ -733,6 +733,7 @@ test('a properly scoped token discovers all tools with the right write hints', a
       tools?: Array<{
         name?: string
         description?: string
+        inputSchema?: { properties?: Record<string, unknown> }
         _meta?: { securitySchemes?: unknown }
         annotations?: { readOnlyHint?: boolean }
       }>
@@ -777,6 +778,17 @@ test('a properly scoped token discovers all tools with the right write hints', a
   expect(byName.get('get_dashboard_summary')?.description ?? '').toContain(
     'YYYY-MM',
   )
+  expect(
+    byName.get('get_transactions')?.inputSchema?.properties,
+  ).toHaveProperty('reportingClassification')
+  for (const name of [
+    'get_transactions',
+    'get_dashboard_summary',
+    'add_transaction',
+    'add_transactions_bulk',
+  ]) {
+    expect(byName.get(name)?.description).toContain('investment')
+  }
   // Discovery exposes the tool surface only — no account data, nobody
   // else's identity, no categories.
   expect(raw).not.toContain(userA.email)
@@ -1043,6 +1055,57 @@ describe('MCP_WRITES_ENABLED=true (the real write path)', () => {
       .from(transactions)
       .where(eq(transactions.userId, user.userId))
     expect(after).toHaveLength(1)
+  })
+
+  test('shows recorded SIP contributions and the same month in both summary formats', async () => {
+    const baseUrl = enabledServer?.baseUrl
+    if (!baseUrl) throw new Error('Writes-enabled preview is unavailable')
+    const user = await createUserWithSession(baseUrl)
+    await testDb
+      .update(users)
+      .set({ investmentReporting: true })
+      .where(eq(users.id, user.userId))
+    const token = await grantToken(
+      user,
+      ALL_SCOPES,
+      mcpResource(baseUrl),
+      baseUrl,
+    )
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const res = await mcpRequest(
+        'tools/call',
+        { name, arguments: args },
+        1,
+        token,
+        undefined,
+        baseUrl,
+      )
+      expect(res.status).toBe(200)
+      return res.json() as Promise<{
+        result: {
+          content: Array<{ text: string }>
+          structuredContent: Record<string, unknown>
+        }
+      }>
+    }
+    const saved = await call('add_transaction', {
+      ...VALID_CALL,
+      amount: '5000',
+      category: 'Investments/SIP',
+      date: '2026-05-31',
+    })
+    expect(saved.result.structuredContent).toMatchObject({
+      reportingClassification: 'investment',
+    })
+    const { result } = await call('get_dashboard_summary', { month: '2026-05' })
+    expect(result.structuredContent).toMatchObject({
+      month: '2026-05',
+      investments: [{ currency: 'INR', amountMinor: 500_000 }],
+      cashFlow: [{ amountMinor: -500_000, complete: true }],
+    })
+    expect(result.content[0]?.text).toContain('Month 2026-05')
+    expect(result.content[0]?.text).toContain('Monthly investments ₹5,000.00')
+    expect(result.content[0]?.text).toContain('(complete)')
   })
 
   test('one bulk tool call saves two entries and uses one rate-limit slot', async () => {

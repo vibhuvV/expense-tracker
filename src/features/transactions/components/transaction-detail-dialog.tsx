@@ -1,3 +1,4 @@
+import { InvestmentBadge } from '../../../components/investment-badge'
 import { useQuery } from '@tanstack/react-query'
 import { Repeat } from 'lucide-react'
 import { useEffect, useRef } from 'react'
@@ -162,6 +163,9 @@ export function TransactionDetailDialog({
             <span className="badge badge-outline badge-sm capitalize">
               {transaction.isRefund ? 'Refund' : transaction.kind}
             </span>
+            {transaction.reportingClassification === 'investment' && (
+              <InvestmentBadge />
+            )}
             {transaction.isRecurring && (
               <span className="badge badge-secondary badge-sm">Recurring</span>
             )}
@@ -228,6 +232,7 @@ export function TransactionDetailDialog({
           onRetry={() => void revisions.refetch()}
           fields={{
             kind: { label: 'Type' },
+            isInvestment: { label: 'Investment' },
             amountMinor: {
               label: 'Amount',
               format: moneyRevisionValue(transaction.currency),

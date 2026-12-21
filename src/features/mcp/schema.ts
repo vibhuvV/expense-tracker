@@ -15,7 +15,12 @@
  */
 import { z } from 'zod'
 
-import { listQuery, transactionKindSchema } from '../transactions/schema'
+import { savingsRateDto } from '../insights/schema'
+import {
+  listQuery,
+  reportingClassificationSchema,
+  transactionKindSchema,
+} from '../transactions/schema'
 import { listPaymentCardsInput, paymentCardDto } from '../payment-cards/schema'
 import { repairItem } from '../transactions/repair-schema'
 import { isIsoDate } from '../../lib/dates'
@@ -195,6 +200,7 @@ export const addTransactionsBulkInput = z.strictObject({
 export const mcpReceiptDto = z.object({
   /** The saved transaction id (a create revision carries it too). */
   savedId: z.string(),
+  reportingClassification: reportingClassificationSchema,
   kind: mcpKindSchema,
   /** Integer paise (ADR-0005) — a safe integer on the wire, never a float. */
   amountMinor: z
@@ -242,6 +248,7 @@ const amountBound = mcpAmountInput
  */
 export const getTransactionsInput = z.strictObject({
   kind: transactionKindSchema.optional(),
+  reportingClassification: listQuery.shape.reportingClassification,
   paymentMethod: listQuery.shape.paymentMethod,
   from: z
     .string()
@@ -267,6 +274,7 @@ export const mcpTransactionEntryDto = z.object({
   date: z.string().refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
   dateDisplay: z.string(),
   kind: transactionKindSchema,
+  reportingClassification: reportingClassificationSchema,
   paymentMethod: z.enum(['cash_bank', 'card']).nullable(),
   updatedAt: z.iso.datetime(),
   cardId: z.string().nullable().optional(),
@@ -326,9 +334,13 @@ export const dashboardSummaryDto = z.object({
   }),
   income: z.array(mcpMoneyRowDto),
   expenses: z.array(mcpMoneyRowDto),
+  investmentReporting: z.boolean(),
+  investments: z.array(mcpMoneyRowDto),
+  savingsRate: z.array(savingsRateDto),
   net: z.array(mcpMoneyRowDto),
   cashFlow: z.array(
     mcpMoneyRowDto.extend({
+      complete: z.boolean(),
       unknownExpenseCount: z.number().int().nonnegative(),
     }),
   ),

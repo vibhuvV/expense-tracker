@@ -30,7 +30,6 @@ import {
   transactionIdInput,
   trashQuery,
   updateTransactionInput,
-  type CategorySnapshot,
   type ParsedListFilters,
   type RevisionAction,
   type RevisionValue,
@@ -87,14 +86,22 @@ function paymentMethodOf(row: TransactionRow) {
   return row.paymentMethod ?? (row.kind === 'income' ? 'cash_bank' : null)
 }
 
+function reportingClassification({
+  transaction,
+  isContribution,
+}: TransactionWithCategory) {
+  if (transaction.kind !== 'expense') return transaction.kind
+  return isContribution ? 'investment' : 'spending'
+}
+
 function toDto(
-  row: TransactionRow,
-  category: TransactionWithCategory['category'],
+  loaded: TransactionWithCategory,
   tagNames: string[],
-  cardName: string | null = null,
 ): TransactionDto {
+  const { transaction: row, category, cardName } = loaded
   return {
     id: row.id,
+    reportingClassification: reportingClassification(loaded),
     kind: row.kind,
     amountMinor: row.amountMinor,
     currency: row.currency,
@@ -134,12 +141,7 @@ async function toDtoWithRelations(
     [loaded.transaction.id],
     tx,
   )
-  return toDto(
-    loaded.transaction,
-    loaded.category,
-    tagMap.get(loaded.transaction.id) ?? [],
-    loaded.cardName,
-  )
+  return toDto(loaded, tagMap.get(loaded.transaction.id) ?? [])
 }
 
 function toRevisionDto(row: RevisionRow): {
@@ -191,6 +193,7 @@ function createDiff(row: TransactionRow, tags: string[]): FieldDiff {
     paymentMethod: row.paymentMethod,
     cardId: row.cardId,
     isRefund: row.isRefund,
+    isInvestment: row.isInvestment,
     notes: row.notes,
     tags,
   }
@@ -252,7 +255,7 @@ async function requireOwnedCategory(
   scope: Scope,
   categoryId: string,
   kind: TransactionRow['kind'],
-): Promise<CategorySnapshot> {
+) {
   const category = await getCategory(scope, categoryId)
   if (!category) throw new AppError('NOT_FOUND', 'Category not found.')
   if (category.kind !== kind) {
@@ -266,12 +269,7 @@ async function requireOwnedCategory(
       },
     )
   }
-  return {
-    id: category.id,
-    name: category.name,
-    color: category.color,
-    icon: category.icon,
-  }
+  return category
 }
 
 /**
@@ -344,9 +342,10 @@ export async function createTransactionCore(
   // An income or expense needs an OWNED category of the matching kind; a
   // repayment must not have one. A missing or foreign id is the same
   // NOT_FOUND, never a leak.
-  if (values.categoryId !== null) {
-    await requireOwnedCategory(scope, values.categoryId, values.kind)
-  }
+  const category =
+    values.categoryId === null
+      ? null
+      : await requireOwnedCategory(scope, values.categoryId, values.kind)
   if (cardId) await requireActiveCard(scope, cardId, values.currency, tx)
 
   const row = await repo.insertTransaction(
@@ -361,6 +360,7 @@ export async function createTransactionCore(
       paymentMethod,
       cardId,
       isRefund: values.isRefund ?? false,
+      isInvestment: category?.isInvestment ?? false,
       notes: values.notes,
       createdAt: now,
       updatedAt: now,
@@ -511,12 +511,16 @@ export async function updateTransaction(
       ...payment,
     })
     if (issues.length > 0) throw invalidPayment(issues)
-    // A new category must be the user's own and match the (immutable) kind.
+    // Snapshot a new category only on explicit reassignment. Edits to a
+    // category's defaults must never rewrite previously reviewed history.
+    let isInvestment = existing.isInvestment
     if (
       data.categoryId !== undefined &&
       data.categoryId !== existing.categoryId
     ) {
-      await requireOwnedCategory(scope, data.categoryId, existing.kind)
+      isInvestment = (
+        await requireOwnedCategory(scope, data.categoryId, existing.kind)
+      ).isInvestment
     }
     // The check runs INSIDE the write transaction: requireActiveCard takes a
     // shared lock on the card until commit, so archiving cannot race it.
@@ -556,6 +560,9 @@ export async function updateTransaction(
     }
     if (categoryId !== existing.categoryId) {
       track('categoryId', existing.categoryId, categoryId)
+      if (isInvestment !== existing.isInvestment) {
+        track('isInvestment', existing.isInvestment, isInvestment)
+      }
     }
     if (data.notes !== undefined && data.notes !== existing.notes) {
       track('notes', existing.notes, data.notes)
@@ -814,6 +821,7 @@ function listFiltersOf(query: PageQuery): repo.ExportFilters {
     dateFrom: query.from,
     dateTo: query.to,
     kind: query.kind,
+    reportingClassification: query.reportingClassification,
     paymentMethod: query.paymentMethod,
     cardId: query.cardId,
     categoryIds: categoryIds.length > 0 ? categoryIds : undefined,
@@ -850,12 +858,7 @@ async function readPage(
     pageRows.map((row) => row.transaction.id),
   )
   const items = pageRows.map((row) =>
-    toDto(
-      row.transaction,
-      row.category,
-      tagMap.get(row.transaction.id) ?? [],
-      row.cardName,
-    ),
+    toDto(row, tagMap.get(row.transaction.id) ?? []),
   )
   const last = pageRows.at(-1)?.transaction
   return {
@@ -934,6 +937,7 @@ const EXPORT_HEADER: string[] = [
   'Payment method',
   'Card',
   'Refund',
+  'Reporting classification',
 ]
 
 export async function exportTransactionsCsv(
@@ -962,6 +966,7 @@ export async function exportTransactionsCsv(
     // A repayment names its destination card; purchases name the card paid.
     row.cardName ?? '',
     row.transaction.isRefund ? 'yes' : 'no',
+    reportingClassification(row),
   ])
   return {
     csv: csvDocument([EXPORT_HEADER, ...lines]),

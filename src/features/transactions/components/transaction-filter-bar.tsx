@@ -1,3 +1,4 @@
+import { useInvestmentReporting } from '../../../hooks/use-investment-reporting'
 import { SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 
@@ -85,6 +86,7 @@ export function TransactionFilterBar({
   onClear,
 }: TransactionFilterBarProps) {
   const id = useId()
+  const investmentReporting = useInvestmentReporting()
   const panelId = `${id}-panel`
 
   // The search draft stays local and debounces into the URL (300 ms); it
@@ -230,6 +232,33 @@ export function TransactionFilterBar({
             ))}
           </select>
         </div>
+        {(investmentReporting || filters.reportingClassification) && (
+          <label className="min-w-0 grow basis-36 sm:grow-0 sm:basis-44">
+            <span className="mb-1 block text-xs font-medium text-base-content/70">
+              Reporting
+            </span>
+            <select
+              className="select select-sm w-full"
+              value={filters.reportingClassification ?? ''}
+              onChange={(event) => {
+                const value = event.target.value
+                onChange(
+                  value === 'investment' || value === 'spending'
+                    ? {
+                        reportingClassification: value,
+                        kind:
+                          filters.kind === 'expense' ? 'expense' : undefined,
+                      }
+                    : { reportingClassification: undefined },
+                )
+              }}
+            >
+              <option value="">All</option>
+              <option value="spending">Spending</option>
+              <option value="investment">Investment</option>
+            </select>
+          </label>
+        )}
         {onMoreCards && (
           <button
             type="button"

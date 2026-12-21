@@ -1,3 +1,4 @@
+import { InvestmentBadge } from '../../../components/investment-badge'
 import { getCategoryIcon } from '../../categories/client/appearance'
 import { Repeat, Tag } from 'lucide-react'
 
@@ -129,6 +130,9 @@ export function TransactionList({
                           </span>
                         )}
                       </span>
+                      {item.reportingClassification === 'investment' && (
+                        <InvestmentBadge />
+                      )}
                       {item.isRecurring && (
                         <span className="flex items-center gap-1 text-xs text-primary">
                           <Repeat aria-hidden="true" className="size-3.5" />

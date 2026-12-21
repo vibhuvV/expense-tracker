@@ -110,6 +110,8 @@ const urlTrue = z
 export const transactionsSearchSchema = z.object({
   month: listQuery.shape.month.optional().catch(undefined),
   paymentMethod: listQuery.shape.paymentMethod.catch(undefined),
+  reportingClassification:
+    listQuery.shape.reportingClassification.catch(undefined),
   cardId: listQuery.shape.cardId.catch(undefined),
   kind: listQuery.shape.kind.optional().catch(undefined),
   // Insight cards deep-link into a pre-filtered list (singular alias).
@@ -154,6 +156,7 @@ export function toQueryFilters(
   return {
     month: rangeActive ? undefined : (search.month ?? currentMonth),
     kind: search.kind,
+    reportingClassification: search.reportingClassification,
     paymentMethod: search.paymentMethod,
     cardId: search.cardId,
     categoryId: search.categoryId,
@@ -173,6 +176,7 @@ export function encodeFilters(filters: ListQuery): TransactionsSearch {
   return {
     month: filters.month,
     kind: filters.kind,
+    reportingClassification: filters.reportingClassification,
     paymentMethod: filters.paymentMethod,
     cardId: filters.cardId,
     categoryId: filters.categoryId,
@@ -222,7 +226,15 @@ export function applyKindChange(
   previous: TransactionsSearch,
   next: TransactionKind | undefined,
 ): TransactionsSearch {
-  return { ...previous, kind: next, categoryId: undefined }
+  return {
+    ...previous,
+    kind: next,
+    categoryId: undefined,
+    reportingClassification:
+      next === 'income' || next === 'transfer'
+        ? undefined
+        : previous.reportingClassification,
+  }
 }
 
 /**
@@ -275,6 +287,7 @@ export function mergeFilters(
  */
 export function hasSearchFilters(filters: ListQuery): boolean {
   return (
+    filters.reportingClassification !== undefined ||
     filters.paymentMethod !== undefined ||
     filters.cardId !== undefined ||
     filters.q !== undefined ||
@@ -297,6 +310,7 @@ export function hasSearchFilters(filters: ListQuery): boolean {
 export function activeFilterCount(filters: ListQuery): number {
   const singles = [
     filters.kind !== undefined,
+    filters.reportingClassification !== undefined,
     filters.paymentMethod !== undefined,
     filters.cardId !== undefined,
     filters.q !== undefined,
@@ -325,6 +339,8 @@ export function activeFilterCount(filters: ListQuery): number {
 export function transactionsCsvHref(filters: ListQuery): string {
   const params = new URLSearchParams()
   if (filters.month !== undefined) params.set('month', filters.month)
+  if (filters.reportingClassification)
+    params.set('reportingClassification', filters.reportingClassification)
   if (filters.paymentMethod) params.set('paymentMethod', filters.paymentMethod)
   if (filters.cardId) params.set('cardId', filters.cardId)
   if (filters.kind !== undefined) params.set('kind', filters.kind)

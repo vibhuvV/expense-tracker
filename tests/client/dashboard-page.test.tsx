@@ -155,6 +155,7 @@ const upcomingFixture: UpcomingBills = {
   items: [
     {
       ruleId: 'rule-rent',
+      isInvestment: false,
       title: 'Rent',
       kind: 'expense',
       amountMinor: 2_500_000,
@@ -508,4 +509,21 @@ test('keeps signed refunds visible when fixed and variable cancel out', async ()
   await expect
     .element(categories.getByText('-₹500.00', { exact: true }))
     .toBeInTheDocument()
+})
+
+test('investment-only month links to contributions and explains savings', async () => {
+  const { onOpenTransactions } = renderDashboard({
+    dashboard: {
+      ...emptyDashboardFixture,
+      investmentReporting: true,
+      investments: INR(500_000),
+    },
+  })
+  await expect.element(page.getByText(/Included in savings/)).toBeVisible()
+  await page.getByRole('button', { name: 'View investments' }).click()
+  expect(onOpenTransactions).toHaveBeenCalledWith(
+    MONTH,
+    undefined,
+    'investment',
+  )
 })

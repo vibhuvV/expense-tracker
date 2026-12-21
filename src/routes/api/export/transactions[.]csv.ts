@@ -5,7 +5,7 @@
  * get the same 401 JSON body as a protected server function. The query
  * string carries the LIST endpoint's filters verbatim (minus the
  * pagination-only `cursor`/`pageSize`, which are not part of this
- * contract): `month`, `kind`, `categoryId`, `categoryIds` (repeatable),
+ * contract): `month`, `kind`, `reportingClassification`, `paymentMethod`, `cardId`, `categoryId`, `categoryIds` (repeatable),
  * `tags` (repeatable), `amountMin`, `amountMax`, `from`, `to`, `q`,
  * `recurring=true|false`. The raw values are handed to the transactions
  * service, whose parseListFilters is the ONE authoritative parse — the
@@ -26,6 +26,9 @@ const NO_STORE = { 'cache-control': 'no-store' } as const
 const SCALAR_PARAMS = [
   'month',
   'kind',
+  'reportingClassification',
+  'paymentMethod',
+  'cardId',
   'categoryId',
   'amountMin',
   'amountMax',

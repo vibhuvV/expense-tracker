@@ -1,3 +1,13 @@
+import { invalidateHealthScore } from '../../health-score/client/keys'
+import { investmentReviewKey } from '../../investments/client/keys'
+import { InvestmentBadge } from '../../../components/investment-badge'
+import {
+  recurringKeys,
+  upcomingKeys,
+  calendarKeys,
+  calendarDayKeys,
+} from '../../recurring/client/keys'
+import { budgetsKeys } from '../../budgets/client/keys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
@@ -156,7 +166,14 @@ function CategoryLists({
   const refresh = () =>
     Promise.all([
       invalidateCategories(client, userId),
+      client.invalidateQueries({ queryKey: investmentReviewKey(userId) }),
+      invalidateHealthScore(client, userId),
       client.invalidateQueries({ queryKey: insightsKeys.root(userId) }),
+      client.invalidateQueries({ queryKey: recurringKeys.root(userId) }),
+      client.invalidateQueries({ queryKey: upcomingKeys.root(userId) }),
+      client.invalidateQueries({ queryKey: calendarKeys.root(userId) }),
+      client.invalidateQueries({ queryKey: calendarDayKeys.root(userId) }),
+      client.invalidateQueries({ queryKey: budgetsKeys.root(userId) }),
     ])
   const save = useMutation({
     mutationFn: async ({
@@ -423,6 +440,7 @@ function CategoryRow({
           <h3 id={nameId} className="min-w-0 flex-1 font-medium wrap-anywhere">
             {category.name}
           </h3>
+          {category.isInvestment && <InvestmentBadge />}
           {category.kind === 'expense' && (
             <span
               className={`badge badge-sm shrink-0 border-0 ${category.isFixed ? 'bg-primary/10 text-primary' : 'bg-base-200 text-base-content/75'}`}

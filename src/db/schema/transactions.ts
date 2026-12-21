@@ -71,6 +71,7 @@ export const transactions = pgTable(
     paymentMethod: text('payment_method').$type<'cash_bank' | 'card'>(),
     cardId: text('card_id'),
     categoryId: text('category_id'),
+    isInvestment: boolean('is_investment').notNull().default(false),
     isRefund: boolean('is_refund').notNull().default(false),
     notes: text('notes'),
     /** Phase 4 FK (recurring_rule_id, user_id) → recurring_rules below. Null = manual entry. */

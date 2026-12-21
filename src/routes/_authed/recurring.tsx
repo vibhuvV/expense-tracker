@@ -21,7 +21,7 @@ export const Route = createFileRoute('/_authed/recurring')({
 
 function RecurringRoute() {
   const { data: session } = authClient.useSession()
-  const { status, draft, rule } = Route.useSearch()
+  const { status, draft, rule, investmentsOnly } = Route.useSearch()
   const { today } = Route.useLoaderData()
   const navigate = Route.useNavigate()
 
@@ -32,6 +32,16 @@ function RecurringRoute() {
       userId={session.user.id}
       today={today}
       status={status}
+      investmentsOnly={investmentsOnly}
+      onInvestmentsChange={(checked) => {
+        void navigate({
+          search: (previous) => ({
+            ...previous,
+            investmentsOnly: checked ? true : undefined,
+          }),
+          resetScroll: false,
+        })
+      }}
       onStatusChange={(next) => {
         if (next === status) return
         void navigate({

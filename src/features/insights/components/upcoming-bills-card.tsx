@@ -1,3 +1,4 @@
+import { InvestmentBadge } from '../../../components/investment-badge'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarDays } from 'lucide-react'
 
@@ -86,7 +87,7 @@ export function UpcomingBillsCard({
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">
-                    {bill.title}
+                    {bill.title} {bill.isInvestment && <InvestmentBadge />}
                   </span>
                   <span className="block truncate text-xs text-base-content/60">
                     {formatDayHeading(bill.dueDate, today, style)}
