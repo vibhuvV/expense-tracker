@@ -127,7 +127,7 @@ sign in with Google · keep a public deployment closed to strangers.
 ### F7 Dashboard and insights
 
 - **AC7.1** Month selector defaults to the current month (user timezone) with previous/next and "Today".
-- **AC7.2** KPIs — Income, Expenses, Savings, Savings rate — equal the sums of that month's transactions.
+- **AC7.2** KPIs — Income, Expenses, Savings, Savings rate — equal the sums of that month's transactions. After opt-in the dashboard also shows **Income after spending and investments** (savings minus contributions): the money left after consumption and this month's contributions, before goals and upcoming bills — never an account balance.
 - Before opt-in, monthly investments show expenses in flagged categories and remain in expenses. Preview changes by month and category and allow exclusions before confirmation.
 - After opt-in, monthly investments count posted contributions once, less refunds in their receipt month. Exclude these rows from consumption spending. Keep the original expense kind and ID. The Investment flag defaults new entries only. Record reviewed changes with revisions.
 - Calculate each currency separately. Cash & Bank deducts cash contributions and card repayments. Card purchases and refunds have no immediate cash effect. Unknown expense payment methods leave cash flow incomplete.
@@ -135,7 +135,7 @@ sign in with Google · keep a public deployment closed to strangers.
 - **AC7.4** Soft-deleted rows are excluded; generated recurring transactions are included.
 - **AC7.5** Insight cards are rule-based and plain-language, each with "Why am I seeing this?" and a link. Minimum set: category spike, budget warning, unusually large transaction, fastest-growing categories, savings-rate drop.
 - **AC7.6** Empty months show a helpful empty state; loading shows skeletons; each chart has a text equivalent.
-- **AC7.7** The monthly read model is computed in SQL.
+- **AC7.7** The monthly read model is computed in SQL. One December contract fixture holds every reporting surface — dashboard, budgets, calendar, CSV export, the paginated list and MCP — to the same numbers, per the reporting contract in Architecture §8 (`tests/server/reporting-contract.server.test.ts`).
 
 ### F8 Budgets
 

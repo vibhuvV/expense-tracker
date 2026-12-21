@@ -94,6 +94,20 @@ The payment permissions, write gate and confirmation flow are unchanged.
   returns the saved classification. Reuse each original ID and arguments on retry.
   If the category is ambiguous or missing, ask the user before writing.
 
+### Reporting contract additions (FIN-01, 2026-12-21)
+
+Two additive read fields, both defined by the [Architecture §8 reporting contract](ARCHITECTURE.md)
+and pinned by `tests/server/reporting-contract.server.test.ts`:
+
+- `get_dashboard_summary` returns `incomeAfterSpendingAndInvestments` per currency: net savings
+  minus contributions — the money left after consumption and this month's contributions, before
+  goals and upcoming bills; never an account balance. Empty before opt-in (the figure does not
+  exist while contributions sit inside `expenses`); present after opt-in. The text summary gains
+  one line for it, and the tool description carries the definition.
+- Each `get_transactions` row gains `signedAmountMinor`: negative for a refund, otherwise the
+  stored amount. `amountMinor` and `isRefund` stay. Sum `signedAmountMinor` over `spending` rows
+  to reconcile a paginated list against `expenses` without knowing the refund rule.
+
 After deployment, refresh the ChatGPT tool list. Verify the two read prompts against a
 test account, checking the same month on the dashboard. Exercise write retries only on a
 write-enabled test instance.
