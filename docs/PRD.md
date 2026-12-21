@@ -140,10 +140,10 @@ sign in with Google · keep a public deployment closed to strangers.
 ### F8 Budgets
 
 - **AC8.1** Set, edit and remove a monthly budget per expense category.
-- **AC8.2** Per category: budget, spent, remaining and a progress bar. States: OK (< 80 %), Warning (≥ 80 %), Over (≥ 100 %).
+- **AC8.2** Per category: budget, spent, remaining and a progress bar. States, computed in integer paise and never from rounded percentages: OK (< 80 % used), Warning (≥ 80 % and < 100 %), At limit (exactly 100 % — not an overrun), Over (> 100 %). Every budget carries a plain-language reason for its state, composed on the server and shown wherever the state is. A zero budget cannot be stored; a zero budget with no spending is not an overrun, and with any spending it is over.
 - **AC8.3** A change applies from the current month on; earlier months keep the value they had.
-- **AC8.4** The dashboard shows a budget summary and warning cards at 80 % and 100 %.
-- **AC8.5** Unbudgeted categories are listed with their spend and a one-click "Set budget".
+- **AC8.4** The dashboard shows a budget summary and budget cards: a warning card from 80 %, a critical card when a budget is exceeded, and an informational card when a budget is used exactly to its limit. A fixed commitment (a category marked fixed) that is paid exactly to its limit raises no card.
+- **AC8.5** Unbudgeted categories are listed with their spend and a one-click "Set budget". The page states how much of the month's spending has a budget and how much does not, and that budgets count consumption only: investment contributions and card repayments are never counted.
 - **AC8.6** Budgets of archived categories are hidden and not counted.
 
 ### F9 "Where can I cut?"
@@ -197,6 +197,7 @@ sign in with Google · keep a public deployment closed to strangers.
 - **AC16.1** A 0–100 score built from five published components, each showing its inputs and points.
 - **AC16.2** Missing data is handled explicitly ("needs N months") with neutral partial scoring that is explained.
 - **AC16.3** The formula and its constants live in one documented, unit-tested file.
+- **AC16.4** Budget discipline gives a budget used exactly to its limit the same full credit as one still under it; a warning earns half and only an overrun earns none.
 
 ### F17 Settings
 
