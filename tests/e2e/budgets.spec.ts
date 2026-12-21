@@ -5,7 +5,7 @@ import { linkFrom, readMail } from './mail'
 import { signIn } from './sign-in'
 import { submitSignUp } from './sign-up'
 
-test('set a budget, see it track spending, then remove it (AC8.1/AC8.2)', async ({
+test('set a budget, see it track spending to its limit, then remove it (AC8.1/AC8.2)', async ({
   page,
 }) => {
   const email = `budgets-${randomUUID()}@example.test`
@@ -87,6 +87,43 @@ test('set a budget, see it track spending, then remove it (AC8.1/AC8.2)', async 
     strip.getByRole('progressbar', { name: 'Groceries: OK' }),
   ).toBeAttached()
 
+  // Paid exactly to the limit (AC8.2 as amended by FIN-02): ₹4,750 more
+  // lands the spend on the ₹5,000 budget — "At limit", never "Over".
+  await page.goto('/transactions')
+  // The ledger is no longer empty, so wait for it to render (and hydrate)
+  // before opening quick-add through its floating button.
+  const quickAdd = page.getByRole('button', {
+    name: 'Add transaction (shortcut: N)',
+  })
+  await expect(quickAdd).toBeVisible()
+  await quickAdd.click()
+  const secondDialog = page.getByRole('dialog', { name: 'Add transaction' })
+  await expect(secondDialog).toBeVisible()
+  await secondDialog.getByRole('textbox', { name: 'Amount' }).fill('4750')
+  await secondDialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOption({ label: 'Groceries' })
+  await secondDialog.getByRole('textbox', { name: 'Amount' }).press('Enter')
+  await expect(secondDialog).toBeHidden()
+
+  await page.goto('/budgets')
+  const atLimit = page.getByRole('article', { name: 'Groceries' })
+  await expect(atLimit.getByText('At limit', { exact: true })).toBeVisible()
+  await expect(atLimit.getByText('Fully used — nothing over')).toBeVisible()
+  await expect(atLimit.getByText('Over', { exact: true })).toHaveCount(0)
+  await expect(
+    atLimit.getByText(
+      'Fully used — ₹5,000.00 of ₹5,000.00. Anything more is over.',
+    ),
+  ).toBeVisible()
+
+  await page.goto('/dashboard')
+  await expect(
+    page
+      .getByRole('region', { name: /Budgets for/ })
+      .getByRole('progressbar', { name: 'Groceries: At limit' }),
+  ).toBeAttached()
+
   // Remove through the confirm dialog: the budget disappears and — since
   // the category has spend this month — reappears in the unbudgeted list
   // (AC8.5) with a one-click set affordance.
@@ -103,7 +140,7 @@ test('set a budget, see it track spending, then remove it (AC8.1/AC8.2)', async 
     page.getByRole('heading', { name: 'Unbudgeted spending' }),
   ).toBeVisible()
   await expect(
-    page.getByRole('article', { name: 'Groceries' }).getByText(/₹250\.00/),
+    page.getByRole('article', { name: 'Groceries' }).getByText(/₹5,000\.00/),
   ).toBeVisible()
 
   // No horizontal scroll at 375 px.
