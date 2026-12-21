@@ -7,9 +7,9 @@ Next proposal after credit cards — [Investment contributions and spending](INV
 
 Next: the [P0 implementation plans](P0_IMPLEMENTATION_PLANS.md) from the
 [product roadmap](NEW_FEATURES_PRD.md) — owner-approved with decisions D1–D11 on 2026-12-21.
-**FIN-01 (reporting contract) is done** (merged 2026-12-21). Pick up **FIN-02a** (budget at-limit state)
-to finish Release A, then BUD-01 (Release B) and PAY-01 slices a–c (Release C) per the
-[P0 index](P0_IMPLEMENTATION_PLANS.md).
+**Release A is complete:** FIN-01 (reporting contract, merged 2026-12-21) and FIN-02a (budget
+at-limit state, merged 2026-12-22). Pick up **BUD-01** (Release B) and **PAY-01** slices a–c
+(Release C) per the [P0 index](P0_IMPLEMENTATION_PLANS.md); they may run concurrently.
 
 ## How each phase runs
 
@@ -263,7 +263,7 @@ to finish Release A, then BUD-01 (Release B) and PAY-01 slices a–c (Release C)
 
 ## Phase 6 — Budgets and goals
 
-**Goal.** Monthly budgets per category with warnings at 80 % and 100 %, and manual savings goals.
+**Goal.** Monthly budgets per category with warnings at 80 % and 100 %, and manual savings goals. *(Amended by FIN-02: a budget used to exactly 100 % is "At limit"; only a spend above the limit is Over.)*
 **Branch.** `phase/6-budgets-goals`
 
 | # | Task | Owner | Order |
@@ -277,12 +277,12 @@ to finish Release A, then BUD-01 (Release B) and PAY-01 slices a–c (Release C)
 **Acceptance criteria**
 - AC8.1–AC8.6 and AC11.1–AC11.3 hold.
 - Changing a budget on the 15th changes the current month only; earlier months keep their old budget.
-- A category at exactly 80 % shows Warning; at exactly 100 %, Over.
+- A category at exactly 80 % shows Warning; at exactly 100 %, Over. *(Superseded 2026-12-21 by [FIN-02](FIN_02_BUDGET_STATUS_PLAN.md): exactly 100 % is now "At limit" — paid to the limit, not an overrun; only a spend above the limit is Over.)*
 
-**Tests required.** Budget change mid-month keeps history · archived categories excluded · thresholds at 79.99 %, 80 %, 99.99 %, 100 % · goal progress and required monthly saving · entries never create transactions.
+**Tests required.** Budget change mid-month keeps history · archived categories excluded · thresholds at 79.99 %, 80 %, 99.99 %, 100 %, 100.01 % · goal progress and required monthly saving · entries never create transactions.
 
 **Verify manually**
-- [ ] Set a budget equal to this month's spend on a category: it shows Over.
+- [ ] Set a budget equal to this month's spend on a category: it shows Over. *(Superseded by FIN-02: it shows At limit.)*
 - [ ] Set one to 80 % of spend: Warning, and a warning card appears on the dashboard.
 - [ ] Create a goal with a target date: the required monthly saving is shown and updates after adding funds.
 

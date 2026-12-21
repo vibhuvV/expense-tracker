@@ -111,3 +111,23 @@ and pinned by `tests/server/reporting-contract.server.test.ts`:
 After deployment, refresh the ChatGPT tool list. Verify the two read prompts against a
 test account, checking the same month on the dashboard. Exercise write retries only on a
 write-enabled test instance.
+
+### Budget status additions (FIN-02, 2026-12-21)
+
+Additive read fields on `get_dashboard_summary`, defined by the
+[Architecture §8 budget paragraph](ARCHITECTURE.md#8-read-models-dashboard-insights-calendar-health-score)
+and held to the roadmap's December by `tests/server/budget-at-limit.server.test.ts`:
+
+- Each `budgets` row: `status` gains `at_limit` — exactly 100 % used, paid to the limit, not an
+  overrun (`ok`, `warning` and `over` are unchanged; `over` now means above the limit). The row also
+  carries `reason`, the same plain-language text the budgets page shows, and `categoryIsFixed`. A
+  fixed commitment at its limit reads "Paid in full" and raises no insight card.
+- `budgetCoverage`: per currency, `budgetedMinor`, `unbudgetedMinor` and `coveredPercent` — how much
+  of the month's spending has a budget. A currency is absent when its spending cannot be totalled
+  safely; `coveredPercent` is null when no meaningful share exists (nothing spent, or a net-refund
+  month).
+- The text summary appends each budget's reason to its line and prints one coverage line per
+  currency that has a share. The tool description names the four statuses.
+
+After deployment, refresh the ChatGPT tool list again. Ask for one month with a budget paid exactly
+to its limit and confirm the summary says `at_limit`, not `over`.
