@@ -1,9 +1,25 @@
 # FIN-02 · Budget status at the limit, and explanations
 
 P0 item from the [product roadmap](NEW_FEATURES_PRD.md). Plan index: [P0 implementation plans](P0_IMPLEMENTATION_PLANS.md).
-**Status: next up** — slice a starts after FIN-01 (done, merged 2026-12-21). The owner approved
-D1 (full credit for an exactly-met budget) and D2 (keep the 80 % constant; no configurable
-threshold in slice a).
+**Status: done** — slice a implemented on `phase/12-trust` and merged to `main` on 22 December 2026,
+completing Release A; tasks 2.1–2.8 inclusive. The owner approved D1 (full credit for an exactly-met
+budget) and D2 (keep the 80 % constant; no configurable threshold in slice a). Gate:
+`tests/server/budget-at-limit.server.test.ts` holds the roadmap's December to the new state on every
+reader; `pnpm check`, the full `pnpm test` and `pnpm test:e2e` are green; the code review is closed
+and the security review of the MCP change found nothing to fix.
+
+**As built, where the plan left room:**
+- The budgets page sorts over → at limit → warning → ok as planned. Insight cards order by urgency
+  instead — overruns, then warnings by spend, then the at-limit note — so a large warning is never
+  pushed below a small budget's note (a code-review finding).
+- The page prints the coverage share to one decimal (79.7 %); the wire carries 79.66 %.
+- A budget's reason is printed on the page for warning and at-limit rows; OK and over rows already
+  state themselves in their amount line ("₹X left", "Over by ₹X").
+- Coverage is summed from the per-category totals SQL already produced. A currency whose spending
+  cannot be totalled as a safe integer is omitted from the figure rather than failing the page.
+- In the health score, "Budgets on track" includes at-limit budgets, a separate "At limit" input row
+  is always shown, and the reason gains one sentence only when an at-limit budget exists — so the
+  text is unchanged for everyone else.
 
 **Goal.** A budget spent to exactly its limit reads "At limit" (or "Paid in full" for a fixed
 commitment), never "Over" — on the budgets page, the dashboard strip, insight cards, the health score

@@ -7,11 +7,11 @@ Status: **in progress.** The owner agreed to decisions D1–D11 on 21 December 2
 - ✅ **FIN-01** — implemented on `phase/12-trust`, merged to `main` on 21 December 2026 (contract in
   [Architecture §8](ARCHITECTURE.md), `afterSpendingAndInvestments` + MCP `incomeAfterSpendingAndInvestments`
   + `signedAmountMinor`, suite `tests/server/reporting-contract.server.test.ts`).
-- ▶️ **Next: FIN-02a** — the at-limit budget state ([plan](FIN_02_BUDGET_STATUS_PLAN.md)), which completes
-  Release A. Continue on `phase/12-trust` (after the fast-forward merge it is identical to `main`) or cut a
-  fresh branch from `main`; merge Release A when its gate passes ("December fixture passes; at-limit shown
-  everywhere"). FIN-02b (configurable threshold) stays optional.
-- ☐ Then **BUD-01** (`phase/13-budget-periods`, Release B) and **PAY-01** slices a–c
+- ✅ **FIN-02a** — the at-limit budget state ([plan](FIN_02_BUDGET_STATUS_PLAN.md)), implemented on
+  `phase/12-trust` and merged to `main` on 22 December 2026 (suite
+  `tests/server/budget-at-limit.server.test.ts`). **Release A is complete.** FIN-02b (configurable
+  threshold) stays optional (`phase/15-budget-threshold`).
+- ▶️ **Next: BUD-01** (`phase/13-budget-periods`, Release B) and **PAY-01** slices a–c
   (`phase/14-obligations`, Release C) — B and C touch different features and may run concurrently;
   merge one before the other rebases (they share the MCP files and the dashboard page).
 
