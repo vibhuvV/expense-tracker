@@ -15,8 +15,10 @@ import {
   addTransactionInput,
   addTransactionsBulkInput,
   dashboardSummaryInput,
+  dashboardSummaryDto,
   getTransactionsInput,
   mcpReceiptDto,
+  mcpTransactionEntryDto,
 } from '../../../src/features/mcp/schema'
 import { isIsoDate } from '../../../src/lib/dates'
 
@@ -271,6 +273,63 @@ describe('mcpReceiptDto', () => {
     expect(() => mcpReceiptDto.parse({ ...base, amountMinor: 450.5 })).toThrow()
     const { duplicated: _duplicated, ...withoutFlag } = base
     expect(() => mcpReceiptDto.parse(withoutFlag)).toThrow()
+  })
+})
+
+describe('mcpTransactionEntryDto — signedAmountMinor (FIN-01)', () => {
+  const base = {
+    id: crypto.randomUUID(),
+    date: '2026-12-15',
+    dateDisplay: '15 Dec 2026',
+    kind: 'expense',
+    reportingClassification: 'spending',
+    paymentMethod: 'card',
+    updatedAt: '2026-12-15T10:30:00.000Z',
+    amountMinor: 20000,
+    amountDisplay: '₹200.00',
+    currency: 'INR',
+    category: 'Groceries',
+    tags: [],
+    notes: null,
+  }
+
+  test('a refund row carries a negative signed amount next to the positive stored one', () => {
+    const refund = mcpTransactionEntryDto.parse({
+      ...base,
+      isRefund: true,
+      signedAmountMinor: -20000,
+    })
+    expect(refund.signedAmountMinor).toBe(-20000)
+    expect(refund.amountMinor).toBe(20000)
+    expect(refund.isRefund).toBe(true)
+  })
+
+  test('an ordinary row stores the amount and its signed copy equal', () => {
+    const entry = mcpTransactionEntryDto.parse({
+      ...base,
+      signedAmountMinor: 20000,
+    })
+    expect(entry.signedAmountMinor).toBe(entry.amountMinor)
+    expect(entry.isRefund).toBeUndefined()
+  })
+
+  test('the signed amount is required and must be a safe integer', () => {
+    expect(() => mcpTransactionEntryDto.parse({ ...base })).toThrow()
+    expect(() =>
+      mcpTransactionEntryDto.parse({ ...base, signedAmountMinor: 1.5 }),
+    ).toThrow()
+  })
+})
+
+describe('dashboardSummaryDto — incomeAfterSpendingAndInvestments (FIN-01)', () => {
+  test('the residual array is required, so off state means empty, never missing', () => {
+    const shape = dashboardSummaryDto.shape
+    expect(shape.incomeAfterSpendingAndInvestments).toBeDefined()
+    // No `.optional()` — callers always get an array (empty before opt-in).
+    expect(() =>
+      shape.incomeAfterSpendingAndInvestments.parse(undefined),
+    ).toThrow()
+    expect(shape.incomeAfterSpendingAndInvestments.parse([])).toEqual([])
   })
 })
 

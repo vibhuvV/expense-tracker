@@ -240,6 +240,10 @@ function buildMcpServer(): McpServer {
         'categories share the name, disambiguate with kind), q (case- ' +
         'insensitive text across notes, category and tags, at most 100 ' +
         'characters), amountMin/amountMax (plain INR strings, inclusive). ' +
+        'Each row carries amountMinor (always positive), isRefund and ' +
+        'signedAmountMinor (negative for a refund, otherwise the stored ' +
+        'amount) — sum signedAmountMinor over expense rows to reconcile a ' +
+        'paginated list against the dashboard figures. ' +
         'Expense-kind rows can include investments. Use get_dashboard_summary to check whether separate investment reporting is enabled. ' +
         'limit defaults to 10 and caps at 25. Page with cursor: pass the ' +
         "previous result's nextCursor back verbatim.",
@@ -283,7 +287,7 @@ function buildMcpServer(): McpServer {
       title: 'Read the dashboard summary',
       description:
         'Read the dashboard aggregates the linked account sees for one ' +
-        'month: last-seven-days spending, month income, expenses, investment contributions, net savings, savings rate, recorded Cash & Bank flow and completeness, budget ' +
+        'month: last-seven-days spending, month income, expenses, investment contributions, net savings, income after spending and investments (net savings minus contributions — money left before goals and upcoming bills, not an account balance; empty unless separate investment reporting is on), savings rate, recorded Cash & Bank flow and completeness, budget ' +
         'statuses, savings-goal progress and the financial health score. ' +
         'month is optional (YYYY-MM) and defaults to the CURRENT month in ' +
         "the user's timezone; the health score always covers the current " +
@@ -322,6 +326,11 @@ function buildMcpServer(): McpServer {
           `Spending: today ${summary.spending.today.amountDisplay}, last 7 days ${summary.spending.lastSevenDays.amountDisplay}`,
           `Income ${joinRows(summary.income)}; expenses ${joinRows(summary.expenses)}; net savings ${joinRows(summary.net)}`,
           `Monthly investments ${joinRows(summary.investments)}. ${summary.investmentReporting ? 'Savings include contributions.' : 'Separate reporting is off. Expenses include contributions.'}`,
+          ...(summary.investmentReporting
+            ? [
+                `Income after spending and investments ${joinRows(summary.incomeAfterSpendingAndInvestments)} — before goals and upcoming bills; not an account balance.`,
+              ]
+            : []),
           `Savings rate: ${summary.savingsRate.map(({ currency, rate }) => `${currency} ${rate === null ? 'unavailable' : Math.round(rate * 100) + '%'}`).join(', ') || 'unavailable'}`,
           ...summary.cashFlow.map(
             ({ amountDisplay, currency, unknownExpenseCount }) =>

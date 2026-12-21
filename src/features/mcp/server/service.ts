@@ -23,7 +23,7 @@ import {
   DEFAULT_TIME_ZONE,
 } from '../../../lib/dates'
 import { AppError } from '../../../lib/errors'
-import { formatMoney, parseAmount } from '../../../lib/money'
+import { formatMoney, parseAmount, sumMinor } from '../../../lib/money'
 import { formatDay } from '../../../components/format'
 import {
   DATE_FORMATS,
@@ -615,6 +615,11 @@ export async function getMcpTransactions(
     ...(includeCardIds ? { cardId: dto.cardId } : {}),
     isRefund: dto.isRefund,
     amountMinor: dto.amountMinor,
+    // FIN-01: refunds reconcile against consumption with a negative sign
+    // (Architecture §8); the stored amount stays positive.
+    signedAmountMinor: dto.isRefund
+      ? sumMinor(0, -dto.amountMinor)
+      : dto.amountMinor,
     amountDisplay: formatMoney(dto.amountMinor, dto.currency),
     currency: dto.currency,
     category: dto.category?.name ?? null,
@@ -685,6 +690,11 @@ export async function getMcpDashboardSummary(
     expenses: dashboard.kpis.expenses.map(moneyRow),
     investmentReporting: dashboard.investmentReporting ?? false,
     investments: dashboard.investments.map(moneyRow),
+    // FIN-01: present only after opt-in; an empty array before it, never a
+    // zero — the figure does not exist while contributions sit in expenses.
+    incomeAfterSpendingAndInvestments: (
+      dashboard.afterSpendingAndInvestments ?? []
+    ).map(moneyRow),
     savingsRate: dashboard.kpis.savingsRate,
     net: dashboard.kpis.savings.map(moneyRow),
     cashFlow: dashboard.cashFlow.map((total) => ({

@@ -148,6 +148,7 @@ export function DashboardPage({
             kpis={data.kpis}
             deltas={data.deltas}
             investments={data.investments}
+            afterSpendingAndInvestments={data.afterSpendingAndInvestments}
             onOpenInvestments={
               data.investmentReporting
                 ? () => onOpenTransactions(month, undefined, 'investment')

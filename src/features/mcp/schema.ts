@@ -283,6 +283,16 @@ export const mcpTransactionEntryDto = z.object({
     .number()
     .int()
     .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+  /**
+   * FIN-01: the row's signed effect on consumption — negative for a refund,
+   * otherwise the stored amount. Summing this over `spending` rows
+   * reconciles a paginated list against the dashboard without knowing the
+   * refund rule. `amountMinor` and `isRefund` stay for older callers.
+   */
+  signedAmountMinor: z
+    .number()
+    .int()
+    .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
   amountDisplay: z.string(),
   currency: z.string().length(3),
   /** The category's stored name (the snapshot the app itself renders). */
@@ -336,6 +346,13 @@ export const dashboardSummaryDto = z.object({
   expenses: z.array(mcpMoneyRowDto),
   investmentReporting: z.boolean(),
   investments: z.array(mcpMoneyRowDto),
+  /**
+   * FIN-01: savings minus contributions — income left after consumption and
+   * this month's contributions, before goals and upcoming bills; never a
+   * balance. Empty before investment reporting is opted in (the figure is
+   * undefined while contributions still sit inside expenses).
+   */
+  incomeAfterSpendingAndInvestments: z.array(mcpMoneyRowDto),
   savingsRate: z.array(savingsRateDto),
   net: z.array(mcpMoneyRowDto),
   cashFlow: z.array(

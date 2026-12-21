@@ -339,4 +339,58 @@ describe('buildDashboardMonth', () => {
       variable: [{ currency: 'INR', amountMinor: 500_000 }],
     })
   })
+
+  // FIN-01: afterSpendingAndInvestments = savings − contributions, present
+  // exactly when the reviewed contributions were handed in (opt-in).
+  test('after opt-in the residual is savings minus contributions, per currency', () => {
+    const dashboard = buildDashboardMonth(
+      {
+        ...emptyRows(MONTH),
+        monthKindRows: [
+          kindRow(MONTH, 'income', 'INR', 1_000_00),
+          kindRow(MONTH, 'expense', 'INR', 350_00), // 100 consumption + 250 contribution
+          kindRow(MONTH, 'income', 'USD', 200_00),
+          kindRow(MONTH, 'expense', 'USD', 50_00), // no contributions in USD
+        ],
+      },
+      [],
+      [{ currency: 'INR', amountMinor: 250_00 }],
+    )
+    expect(dashboard.investmentReporting).toBe(true)
+    expect(dashboard.afterSpendingAndInvestments).toEqual([
+      // INR: savings 650 − contributions 250 → 400.
+      { currency: 'INR', amountMinor: 400_00 },
+      // USD has savings but no contributions, so it keeps the full savings.
+      { currency: 'USD', amountMinor: 150_00 },
+    ])
+  })
+
+  test('before opt-in the residual is absent and investments are the estimate', () => {
+    const dashboard = buildDashboardMonth({
+      ...emptyRows(MONTH),
+      categoryRows: [categoryRow({ isInvestment: true, total: 250_00 })],
+    })
+    expect(dashboard.investmentReporting).toBe(false)
+    expect(dashboard.afterSpendingAndInvestments).toBeUndefined()
+    expect(dashboard.investments).toEqual([
+      { currency: 'INR', amountMinor: 250_00 },
+    ])
+  })
+
+  test('a negative residual is kept (a refund month can over-refund)', () => {
+    const dashboard = buildDashboardMonth(
+      {
+        ...emptyRows(MONTH),
+        monthKindRows: [
+          kindRow(MONTH, 'expense', 'INR', 300_00), // contribution 500 − 200 refund
+        ],
+      },
+      [],
+      [{ currency: 'INR', amountMinor: 500_00 }],
+    )
+    expect(dashboard.afterSpendingAndInvestments).toEqual([
+      // savings −300 − contributions 500 → −800, kept negative.
+      { currency: 'INR', amountMinor: -800_00 },
+    ])
+  })
 })

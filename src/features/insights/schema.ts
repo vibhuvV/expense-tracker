@@ -143,6 +143,13 @@ export const dashboardMonthDto = z.object({
   kpis: monthKpisDto,
   investmentReporting: z.boolean().optional(),
   investments: z.array(currencyTotalDto),
+  /**
+   * AC7.2 (FIN-01): income after spending and investments — savings minus
+   * contributions, per currency. Present exactly when `investmentReporting`
+   * is true: before opt-in contributions sit inside consumption and
+   * subtracting them again would double-count.
+   */
+  afterSpendingAndInvestments: z.array(currencyTotalDto).optional(),
   deltas: monthDeltasDto,
   fixedVsVariable: fixedVsVariableDto,
   /** 12 entries, ascending, ending at `month` (no gaps — chart axis). */

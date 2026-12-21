@@ -324,6 +324,23 @@ export function buildDashboardMonth(
     months.push(shiftMonth(rows.month, -back))
   }
   const kpis = buildKpis(rows.monthKindRows, rows.month)
+  // AC7.2 (FIN-01): income after spending and investments — savings minus
+  // contributions, per currency. Present only once contributions have left
+  // consumption (after opt-in): before opt-in they are still inside kpis
+  // expenses and subtracting them again would double-count. A contribution
+  // is an expense, so every contribution currency also has savings; the
+  // savings lines cover all of them (a no-contribution currency keeps its
+  // full savings).
+  const afterSpendingAndInvestments =
+    contributions === undefined
+      ? undefined
+      : kpis.savings.map(({ currency }) => ({
+          currency,
+          amountMinor: sumMinor(
+            totalFor(kpis.savings, currency),
+            -totalFor(contributions, currency),
+          ),
+        }))
   return {
     month: rows.month,
     kpis,
@@ -333,6 +350,7 @@ export function buildDashboardMonth(
     })),
     investmentReporting: contributions !== undefined,
     investments: contributions ?? legacyInvestments(rows),
+    ...(afterSpendingAndInvestments && { afterSpendingAndInvestments }),
     deltas: buildDeltas(
       rows.monthKindRows,
       rows.month,
