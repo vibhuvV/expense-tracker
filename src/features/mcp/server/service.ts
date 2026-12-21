@@ -54,6 +54,7 @@ import {
   disconnectMcpInput,
   getTransactionsInput,
   mcpReceiptDto,
+  mcpTransactionsPageDto,
   listPaymentAccountsInput,
   paymentAccountCardDto,
   updateTransactionPaymentInput,
@@ -626,7 +627,14 @@ export async function getMcpTransactions(
     tags: dto.tags,
     notes: dto.notes,
   }))
-  return { items, nextCursor: page.nextCursor }
+  // The output contract is validated at the boundary (safe integers,
+  // enums) — the same guarantee getMcpDashboardSummary gives its summary —
+  // so an upstream read-model drift surfaces as a VALIDATION, not as
+  // silently malformed tool output.
+  return parseMcpInput(mcpTransactionsPageDto, {
+    items,
+    nextCursor: page.nextCursor,
+  })
 }
 
 /* --------------------------------------------------------------------- *
