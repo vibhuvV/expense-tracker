@@ -22,6 +22,7 @@ import {
 
 import { AppError } from '../../../lib/errors'
 import { logger } from '../../../lib/logger'
+import { formatMoney } from '../../../lib/money'
 import {
   addTransactionInput,
   addTransactionsBulkInput,
@@ -288,7 +289,9 @@ function buildMcpServer(): McpServer {
       description:
         'Read the dashboard aggregates the linked account sees for one ' +
         'month: last-seven-days spending, month income, expenses, investment contributions, net savings, income after spending and investments (net savings minus contributions — money left before goals and upcoming bills, not an account balance; empty unless separate investment reporting is on), savings rate, recorded Cash & Bank flow and completeness, budget ' +
-        'statuses, savings-goal progress and the financial health score. ' +
+        'statuses with a plain-language reason for each, budget coverage, savings-goal progress and the financial health score. ' +
+        "A budget status is ok, warning (80% or more used), at_limit (exactly 100% used — paid to the limit, not an overrun) or over; budgetCoverage says how much of the month's spending has a budget. " +
+        'Budgets count consumption only: investment contributions and card repayments are never counted. ' +
         'month is optional (YYYY-MM) and defaults to the CURRENT month in ' +
         "the user's timezone; the health score always covers the current " +
         'month, exactly like the dashboard card. Contributions are recorded transactions and do not measure portfolio performance.',
@@ -338,7 +341,22 @@ function buildMcpServer(): McpServer {
           ),
           summary.budgets.length === 0
             ? 'Budgets: none this month.'
-            : `Budgets:\n${summary.budgets.map((b) => `- ${b.category}: ${b.spentDisplay} of ${b.budgetDisplay} (${b.status}), ${b.remainingDisplay} left`).join('\n')}`,
+            : `Budgets:\n${summary.budgets.map((b) => `- ${b.category}: ${b.spentDisplay} of ${b.budgetDisplay} (${b.status}), ${b.remainingDisplay} left. ${b.reason}`).join('\n')}`,
+          // The share is printed only where one exists (spending, and no
+          // net-refund month); the structured output keeps every amount.
+          ...summary.budgetCoverage.flatMap(
+            ({ currency, budgetedMinor, unbudgetedMinor, coveredPercent }) =>
+              coveredPercent === null
+                ? []
+                : [
+                    `Budget coverage (${currency}): budgets cover ${Math.round(coveredPercent * 1000) / 10}% of this month's spending — ${formatMoney(budgetedMinor, currency)} budgeted${
+                      // A fully covered month ends at "budgeted".
+                      unbudgetedMinor > 0
+                        ? `, ${formatMoney(unbudgetedMinor, currency)} with no budget`
+                        : ''
+                    }.`,
+                  ],
+          ),
           summary.goals.length === 0
             ? 'Goals: none yet.'
             : `Goals:\n${summary.goals.map((g) => `- ${g.name}: ${g.savedDisplay} of ${g.targetDisplay} (${Math.round(g.progressPercent * 100)}%, ${g.status})`).join('\n')}`,

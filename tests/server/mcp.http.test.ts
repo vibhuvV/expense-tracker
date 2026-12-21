@@ -22,15 +22,16 @@
  * per grant (the /mcp gate requires one — see grantToken).
  */
 import { readFile, rm } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import {
+  budgets,
   categories,
   paymentCards,
   oauthClientResources,
@@ -1115,6 +1116,93 @@ describe('MCP_WRITES_ENABLED=true (the real write path)', () => {
       'Income after spending and investments',
     )
     expect(result.content[0]?.text).toContain('(complete)')
+  })
+
+  test('a budget paid exactly to its limit reads at_limit, with its reason, in both summary formats (FIN-02)', async () => {
+    const baseUrl = enabledServer?.baseUrl
+    if (!baseUrl) throw new Error('Writes-enabled preview is unavailable')
+    const user = await createUserWithSession(baseUrl)
+    const token = await grantToken(
+      user,
+      ALL_SCOPES,
+      mcpResource(baseUrl),
+      baseUrl,
+    )
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const res = await mcpRequest(
+        'tools/call',
+        { name, arguments: args },
+        1,
+        token,
+        undefined,
+        baseUrl,
+      )
+      expect(res.status).toBe(200)
+      return res.json() as Promise<{
+        result: {
+          content: Array<{ text: string }>
+          structuredContent: Record<string, unknown>
+        }
+      }>
+    }
+    await call('add_transaction', {
+      ...VALID_CALL,
+      amount: '250',
+      category: 'Groceries',
+      date: '2026-05-31',
+    })
+    // The limit equals the spend. Budgets have no MCP write tool, and the
+    // service only sets budgets from the current month on (AC8.3), so the
+    // May row is seeded directly next to the transaction the tool recorded.
+    const [groceries] = await testDb
+      .select({ id: categories.id })
+      .from(categories)
+      .where(
+        and(
+          eq(categories.userId, user.userId),
+          eq(categories.name, 'Groceries'),
+        ),
+      )
+    if (!groceries) throw new Error('the seeded Groceries category is missing')
+    await testDb.insert(budgets).values({
+      id: randomUUID(),
+      userId: user.userId,
+      categoryId: groceries.id,
+      amountMinor: 25_000,
+      currency: 'INR',
+      effectiveFrom: '2026-05-01',
+    })
+
+    const { result } = await call('get_dashboard_summary', { month: '2026-05' })
+    const reason = 'Fully used — ₹250.00 of ₹250.00. Anything more is over.'
+    expect(result.structuredContent.budgets).toEqual([
+      expect.objectContaining({
+        category: 'Groceries',
+        status: 'at_limit',
+        remainingMinor: 0,
+        reason,
+        categoryIsFixed: false,
+      }),
+    ])
+    expect(result.structuredContent.budgetCoverage).toEqual([
+      {
+        currency: 'INR',
+        budgetedMinor: 25_000,
+        unbudgetedMinor: 0,
+        coveredPercent: 1,
+      },
+    ])
+    // The text summary — what the model reads — says the same thing.
+    const text = result.content[0]?.text ?? ''
+    expect(text).toContain(
+      `- Groceries: ₹250.00 of ₹250.00 (at_limit), ₹0.00 left. ${reason}`,
+    )
+    // A fully covered month ends at "budgeted" — no "₹0.00 with no budget".
+    expect(text).toContain(
+      "Budget coverage (INR): budgets cover 100% of this month's spending — ₹250.00 budgeted.",
+    )
+    expect(text).not.toContain('with no budget')
+    expect(text).not.toContain('(over)')
   })
 
   test('one bulk tool call saves two entries and uses one rate-limit slot', async () => {

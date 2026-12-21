@@ -1,48 +1,80 @@
 /**
- * Budget warning rule (AC8.4, Phase 6 — the card Phase 5's interface
- * anticipated): a budgeted category whose month spend reached 80 % of its
- * budget fires a WARNING card, and 100 % or more a CRITICAL card — the
- * exact boundaries included (80 % exactly IS a warning, 100 % exactly IS
- * over). The integer-exact status comes from the budgets feature's shared
+ * Budget insight rule (AC8.4, Phase 6 — the card Phase 5's interface
+ * anticipated, amended by FIN-02): a budgeted category whose month spend
+ * reached 80 % of its budget fires a WARNING card, and a spend ABOVE the
+ * budget a CRITICAL card — the 80 % boundary included. A budget used to
+ * EXACTLY 100 % is at its limit, not over it: an INFO card for a
+ * discretionary category, and no card at all for a fixed commitment
+ * (`categoryIsFixed`, FIN-02 D3) that was simply paid in full. The
+ * integer-exact status comes from the budgets feature's shared
  * implementation (features/budgets/status.ts); per-currency pairs only —
  * nothing is ever compared across currencies (ADR-0005). Pure: plain read
  * model in, cards out, no SQL, no framework.
  */
 import { budgetStatus } from '../../budgets/status'
 import { formatMoney } from '../../../lib/money'
-import type { InsightCard, InsightsReadModel } from '../schema'
+import type { InsightCard, InsightSeverity, InsightsReadModel } from '../schema'
 import { budgetsLink } from './links'
 import { RULE_IDS } from './thresholds'
 
+/** Card order by urgency: what needs action first, the note last. */
+const CARD_RANK: Record<InsightSeverity, number> = {
+  critical: 0,
+  warning: 1,
+  info: 2,
+}
+
 export function budgetWarningRule(model: InsightsReadModel): InsightCard[] {
-  const cards: Array<InsightCard & { sortKey: number }> = []
+  const cards: Array<InsightCard & { rank: number; sortKey: number }> = []
   for (const budget of model.budgets) {
     const status = budgetStatus(budget.spentMinor, budget.budgetMinor)
-    if (status === 'ok') continue
-    const over = status === 'over'
-    const overspend = budget.spentMinor - budget.budgetMinor
+    // A fixed commitment paid exactly to its limit is the plan working —
+    // not something to raise.
+    if (status === 'ok' || (status === 'at_limit' && budget.categoryIsFixed)) {
+      continue
+    }
+    const spent = formatMoney(budget.spentMinor, budget.currency)
+    const limit = formatMoney(budget.budgetMinor, budget.currency)
+    const severity: InsightSeverity =
+      status === 'over'
+        ? 'critical'
+        : status === 'at_limit'
+          ? 'info'
+          : 'warning'
     cards.push({
       id: `${RULE_IDS.budget}:${budget.categoryId}:${budget.currency}`,
       // Currency is part of the id (matching the other rules): one category
       // can breach budgets in two currencies in the same month.
-      severity: over ? 'critical' : 'warning',
-      title: over
-        ? `${budget.categoryName} budget exceeded`
-        : `${budget.categoryName} budget reached 80%`,
-      body: over
-        ? `You've spent ${formatMoney(budget.spentMinor, budget.currency)} of your ${formatMoney(budget.budgetMinor, budget.currency)} ${budget.categoryName} budget — ${formatMoney(overspend, budget.currency)} over.`
-        : `You've spent ${formatMoney(budget.spentMinor, budget.currency)} of your ${formatMoney(budget.budgetMinor, budget.currency)} ${budget.categoryName} budget — ${formatMoney(budget.budgetMinor - budget.spentMinor, budget.currency)} left this month.`,
+      severity,
+      title:
+        status === 'over'
+          ? `${budget.categoryName} budget exceeded`
+          : status === 'at_limit'
+            ? `${budget.categoryName} budget fully used`
+            : `${budget.categoryName} budget reached 80%`,
+      body:
+        status === 'over'
+          ? `You've spent ${spent} of your ${limit} ${budget.categoryName} budget — ${formatMoney(budget.spentMinor - budget.budgetMinor, budget.currency)} over.`
+          : status === 'at_limit'
+            ? `You've spent ${spent} of your ${limit} ${budget.categoryName} budget — exactly at the limit, not over it. Anything more is an overrun.`
+            : `You've spent ${spent} of your ${limit} ${budget.categoryName} budget — ${formatMoney(budget.budgetMinor - budget.spentMinor, budget.currency)} left this month.`,
       reason:
-        'This card appears when a category spends 80% or more of its monthly budget (warning) or reaches 100% (over).',
+        'This card appears when a category spends 80% or more of its budget: a warning from 80%, an informational note at exactly 100% (used to the limit, not over) and a critical card above 100%.',
       link: budgetsLink(model.month),
-      // Over budgets first, then the highest spend within a state.
-      sortKey: (over ? Number.MAX_SAFE_INTEGER : budget.spentMinor),
+      rank: CARD_RANK[severity],
+      sortKey: budget.spentMinor,
     })
   }
-  cards.sort((a, b) =>
-    a.sortKey !== b.sortKey
-      ? b.sortKey - a.sortKey
-      : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  // Most urgent first: overruns, then warnings, then the informational
+  // at-limit note; within a severity, the highest spend. Severity leads
+  // rather than raw spend, so a large warning is never pushed below a small
+  // budget's at-limit note (raw spend depends on budget size, urgency does
+  // not).
+  cards.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      b.sortKey - a.sortKey ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   )
-  return cards.map(({ sortKey, ...card }) => card)
+  return cards.map(({ rank, sortKey, ...card }) => card)
 }

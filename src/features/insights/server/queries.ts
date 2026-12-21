@@ -310,6 +310,7 @@ export async function monthInsights(
     currency: budget.currency,
     budgetMinor: budget.budgetMinor,
     spentMinor: budget.spentMinor,
+    categoryIsFixed: budget.categoryIsFixed,
   }))
   return { month, cards: runInsightRules(buildReadModel(rows, budgets)) }
 }

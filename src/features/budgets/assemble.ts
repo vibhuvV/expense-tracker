@@ -2,20 +2,22 @@
  * Pure DTO assembly for the budgets month view (task 6.1, AC8.2/AC8.5/
  * AC8.6). The SQL layer hands over ALREADY-AGGREGATED rows (spent summed
  * by PostgreSQL with `SUM(amount_minor)::bigint` — ADR-0005); this module
- * pairs each effective budget row with its spend, derives the status via
- * status.ts and classifies the unbudgeted categories. No SQL, no framework
- * — every function here is unit-testable without a database.
+ * pairs each effective budget row with its spend, derives the status and
+ * its reason via status.ts, and classifies the unbudgeted categories. No
+ * SQL, no framework — every function here is unit-testable without a
+ * database.
  *
  * AC8.6: archived categories never appear here (the SQL layer filters them
  * out on both lists); an archived BUDGET row is likewise never effective.
  */
 import { sumMinor } from '../../lib/money'
 import type {
+  BudgetCoverage,
   BudgetMonth,
   BudgetProgress,
   UnbudgetedCategory,
 } from './schema'
-import { budgetStatus } from './status'
+import { budgetReason, budgetStatus } from './status'
 
 /** One effective budget row joined with its category's display snapshot. */
 export interface BudgetRowLike {
@@ -27,6 +29,8 @@ export interface BudgetRowLike {
   categoryName: string
   categoryColor: string
   categoryIcon: string
+  /** The category's fixed/variable flag (AC2.7) — drives the at-limit wording. */
+  categoryIsFixed: boolean
 }
 
 /** One (category, currency) expense total for the month, with the joined
@@ -71,17 +75,29 @@ export function buildBudgetMonth(
         spentMinor: spent,
         remainingMinor: sumMinor(row.amountMinor, -spent),
         status: budgetStatus(spent, row.amountMinor),
+        reason: budgetReason(
+          spent,
+          row.amountMinor,
+          row.currency,
+          row.categoryIsFixed,
+        ),
+        categoryIsFixed: row.categoryIsFixed,
         effectiveFrom: row.effectiveFrom,
       }
     })
     .sort(
       (a, b) =>
-        // Most-urgent first: over budgets, then warnings, then ok; within a
-        // state, the highest spend ratio (spent/budget) leads.
+        // Most-urgent first: over budgets, then at limit, then warnings,
+        // then ok; within a state, the highest spend ratio (spent/budget)
+        // leads.
         compareStatus(a.status, b.status) ||
         compareRatioDesc(a, b) ||
         a.categoryName.localeCompare(b.categoryName) ||
-        (a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0),
+        (a.categoryId < b.categoryId
+          ? -1
+          : a.categoryId > b.categoryId
+            ? 1
+            : 0),
     )
 
   const budgetedCategories = new Set(budgetRows.map((row) => row.categoryId))
@@ -101,13 +117,90 @@ export function buildBudgetMonth(
         // with the category the user most needs to budget.
         b.spentMinor - a.spentMinor ||
         a.categoryName.localeCompare(b.categoryName) ||
-        (a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0),
+        (a.categoryId < b.categoryId
+          ? -1
+          : a.categoryId > b.categoryId
+            ? 1
+            : 0),
     )
-  return { month, budgets, unbudgeted }
+  return {
+    month,
+    budgets,
+    unbudgeted,
+    coverage: buildCoverage(budgets, unbudgeted),
+  }
 }
 
-function compareStatus(a: BudgetProgress['status'], b: BudgetProgress['status']): number {
-  const rank = { over: 0, warning: 1, ok: 2 } as const
+/**
+ * Budget coverage per currency (AC8.5), summed straight off the two lists
+ * the page renders — so the figure can never disagree with them. A currency
+ * appears when it has a budget or unbudgeted spend.
+ *
+ * Two ways a currency reports no share rather than a misleading one:
+ * - `coveredPercent` is null unless both parts are non-negative and add up
+ *   to positive spending (a net-refund month would give a ratio below zero
+ *   or above one); the page then omits the line.
+ * - The currency is left out entirely when a part cannot be summed as a
+ *   safe integer. Unlike `sumMinor` this does not throw: coverage is an
+ *   auxiliary figure, and a month too large to total must not fail the
+ *   budgets page — every per-budget figure above is unaffected.
+ */
+function buildCoverage(
+  budgets: BudgetProgress[],
+  unbudgeted: UnbudgetedCategory[],
+): BudgetCoverage[] {
+  // A null part means the running total has left the safe integer range.
+  const parts = new Map<
+    string,
+    { budgeted: number | null; unbudgeted: number | null }
+  >()
+  const add = (
+    currency: string,
+    kind: 'budgeted' | 'unbudgeted',
+    amount: number,
+  ) => {
+    const part = parts.get(currency) ?? { budgeted: 0, unbudgeted: 0 }
+    part[kind] = part[kind] === null ? null : addMinor(part[kind], amount)
+    parts.set(currency, part)
+  }
+  for (const budget of budgets)
+    add(budget.currency, 'budgeted', budget.spentMinor)
+  for (const row of unbudgeted) add(row.currency, 'unbudgeted', row.spentMinor)
+
+  const coverage: BudgetCoverage[] = []
+  for (const [currency, part] of [...parts.entries()].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )) {
+    const { budgeted, unbudgeted: unbudgetedMinor } = part
+    if (budgeted === null || unbudgetedMinor === null) continue
+    const shareable =
+      budgeted >= 0 && unbudgetedMinor >= 0 && budgeted + unbudgetedMinor > 0
+    coverage.push({
+      currency,
+      budgetedMinor: budgeted,
+      unbudgetedMinor,
+      // The division is a display ratio; it stays right even when the
+      // (positive) total itself is past the safe integer range.
+      coveredPercent: shareable
+        ? budgeted / (budgeted + unbudgetedMinor)
+        : null,
+    })
+  }
+  return coverage
+}
+
+/** Adds two minor-unit totals, or null when the sum leaves the safe integer
+ * range — the tolerant sum buildCoverage documents. */
+function addMinor(total: number, amount: number): number | null {
+  const sum = total + amount
+  return Number.isSafeInteger(sum) ? sum : null
+}
+
+function compareStatus(
+  a: BudgetProgress['status'],
+  b: BudgetProgress['status'],
+): number {
+  const rank = { over: 0, at_limit: 1, warning: 2, ok: 3 } as const
   return rank[a] - rank[b]
 }
 

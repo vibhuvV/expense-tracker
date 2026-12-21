@@ -5,8 +5,9 @@
  *
  * - savings rate (40): window-aggregate rate ≥ 20% → full, ≤ 0% → 0,
  *   linear between; fewer than 6 active months or no income → neutral.
- * - budget discipline (20): ok full / warning half / over zero per
- *   category; no budgets at all → neutral ("needs a budget").
+ * - budget discipline (20): ok or at-limit full / warning half / over
+ *   zero per category (AC16.4 — paid exactly to the limit is not a
+ *   failure); no budgets at all → neutral ("needs a budget").
  * - fixed-cost burden (15): fixed ÷ average income ≤ 50% → full,
  *   ≥ 80% → 0, linear; same missing-data gate as the savings rate.
  * - subscription load (10): monthly-equivalent recurring-expense cost
@@ -279,9 +280,8 @@ describe('savings rate', () => {
  * Budget discipline (20) — full/half/zero per budgeted category
  * --------------------------------------------------------------------- */
 describe('budget discipline', () => {
-  function budgets(
-    statuses: Array<'ok' | 'warning' | 'over'>,
-  ): HealthScoreInput['budgets'] {
+  type BudgetStatus = HealthScoreInput['budgets'][number]['status']
+  function budgets(statuses: BudgetStatus[]): HealthScoreInput['budgets'] {
     return statuses.map((status, index) => ({
       categoryId: `cat-${index}`,
       categoryName: `Category ${index}`,
@@ -335,6 +335,61 @@ describe('budget discipline', () => {
         'budget-discipline',
       ).points,
     ).toBe(17.5)
+  })
+
+  test('a budget used exactly to its limit earns the full 20 (AC16.4)', () => {
+    const component = componentById(
+      computeHealthScore(makeInput({ budgets: budgets(['at_limit']) })),
+      'budget-discipline',
+    )
+    expect(component.points).toBe(20)
+    expect(component.neutral).toBe(false)
+    expect(component.status).toBe('ok')
+  })
+
+  test('at limit counts with ok, not with over', () => {
+    const points = (statuses: BudgetStatus[]) =>
+      componentById(
+        computeHealthScore(makeInput({ budgets: budgets(statuses) })),
+        'budget-discipline',
+      ).points
+    expect(points(['at_limit', 'over'])).toBe(10)
+    expect(points(['at_limit', 'warning'])).toBe(15)
+    expect(points(['ok', 'at_limit', 'warning', 'over'])).toBe(12.5)
+  })
+
+  test('an at-limit budget is counted in the inputs and explained in the reason', () => {
+    const component = componentById(
+      computeHealthScore(
+        makeInput({ budgets: budgets(['ok', 'at_limit', 'warning']) }),
+      ),
+      'budget-discipline',
+    )
+    expect(component.inputs).toEqual([
+      { label: 'Budgets on track', value: '2' }, // ok + at limit
+      { label: 'At limit', value: '1' },
+      { label: 'Budgets in warning', value: '1' },
+      { label: 'Over budget', value: '0' },
+    ])
+    expect(component.reason).toBe(
+      '2 of 3 budgets on track, 1 in warning — each on-track budget earns full credit, a warning half, an over budget none. A budget used exactly to its limit counts as on track.',
+    )
+  })
+
+  test('without an at-limit budget the reason and inputs are unchanged apart from the new row', () => {
+    const component = componentById(
+      computeHealthScore(makeInput({ budgets: budgets(['ok', 'over']) })),
+      'budget-discipline',
+    )
+    expect(component.reason).toBe(
+      '1 of 2 budgets on track, 1 over budget — each on-track budget earns full credit, a warning half, an over budget none.',
+    )
+    expect(component.inputs).toEqual([
+      { label: 'Budgets on track', value: '1' },
+      { label: 'At limit', value: '0' },
+      { label: 'Budgets in warning', value: '0' },
+      { label: 'Over budget', value: '1' },
+    ])
   })
 
   test('no budgets at all is neutral ("needs a budget")', () => {

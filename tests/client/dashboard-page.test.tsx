@@ -197,10 +197,13 @@ const budgetsFixture: BudgetMonth = {
       spentMinor: 400_000,
       remainingMinor: 100_000,
       status: 'warning',
+      reason: '₹1,000.00 left of ₹5,000.00 — 80 % or more used.',
+      categoryIsFixed: false,
       effectiveFrom: `${MONTH}-01`,
     },
   ],
   unbudgeted: [],
+  coverage: [],
 }
 
 const goalsFixture: GoalDto[] = [
@@ -465,6 +468,37 @@ test('Phase 6: the budget strip shows per-category progress and links out', asyn
   expect(onSeeAllBudgets).toHaveBeenCalledTimes(1)
 })
 
+test('FIN-02: the strip labels a budget paid exactly to its limit At limit — never Over', async () => {
+  const { container } = renderDashboard({
+    budgets: {
+      month: MONTH,
+      budgets: [
+        {
+          ...budgetsFixture.budgets[0]!,
+          id: 'budget-at-limit',
+          spentMinor: 500_000, // exactly 100 %
+          remainingMinor: 0,
+          status: 'at_limit',
+          reason: 'Fully used — ₹5,000.00 of ₹5,000.00. Anything more is over.',
+        },
+      ],
+      unbudgeted: [],
+      coverage: [],
+    },
+  })
+
+  const strip = page.getByRole('region', { name: 'Budgets for June 2026' })
+  await expect
+    .element(strip.getByRole('progressbar', { name: 'Groceries: At limit' }))
+    .toBeVisible()
+  // Informational colour, not the overrun's red.
+  expect(container.querySelector('progress.progress-info')).not.toBeNull()
+  expect(container.querySelector('progress.progress-error')).toBeNull()
+  await expect
+    .element(strip.getByText('Over', { exact: true }))
+    .not.toBeInTheDocument()
+})
+
 test('Phase 6: the goals widget shows active goals and links out', async () => {
   const { onSeeAllGoals } = renderDashboard()
 
@@ -483,7 +517,7 @@ test('Phase 6: the goals widget shows active goals and links out', async () => {
 
 test('Phase 6: with no budgets or goals the widgets stay hidden', async () => {
   renderDashboard({
-    budgets: { month: MONTH, budgets: [], unbudgeted: [] },
+    budgets: { month: MONTH, budgets: [], unbudgeted: [], coverage: [] },
     goals: [],
   })
 

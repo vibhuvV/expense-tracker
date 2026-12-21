@@ -37,8 +37,9 @@ import {
   users,
 } from '../../src/db/schema'
 import {
-  createCategory,
   archiveCategory,
+  createCategory,
+  updateCategory,
 } from '../../src/features/categories/server/service'
 import {
   consumeToolCall,
@@ -985,12 +986,26 @@ describe('getMcpDashboardSummary — the read tool', () => {
       { currency: 'INR', amountMinor: 5_850_000, unknownExpenseCount: 0 },
     ])
 
-    // Budget statuses reuse the budgets feature's typed seam.
+    // Budget statuses reuse the budgets feature's typed seam, and each row
+    // carries the server-composed reason (FIN-02).
     expect(summary.budgets).toHaveLength(1)
-    expect(summary.budgets[0]?.category).toBe('Coffee')
-    expect(summary.budgets[0]?.spentDisplay).toBe('₹1,500.00')
-    expect(summary.budgets[0]?.remainingDisplay).toBe('₹500.00')
-    expect(summary.budgets[0]?.status).toBe('ok')
+    expect(summary.budgets[0]).toMatchObject({
+      category: 'Coffee',
+      spentDisplay: '₹1,500.00',
+      remainingDisplay: '₹500.00',
+      status: 'ok',
+      reason: '₹500.00 left of ₹2,000.00.',
+      categoryIsFixed: false,
+    })
+    // Coverage: all of this month's spending sits under a budget.
+    expect(summary.budgetCoverage).toEqual([
+      {
+        currency: 'INR',
+        budgetedMinor: 150_000,
+        unbudgetedMinor: 0,
+        coveredPercent: 1,
+      },
+    ])
     // Goal progress with displays.
     expect(summary.goals[0]?.name).toBe('Emergency fund')
     expect(summary.goals[0]?.targetDisplay).toBe('₹1,00,000.00')
@@ -999,6 +1014,52 @@ describe('getMcpDashboardSummary — the read tool', () => {
     expect(summary.healthScore.total).toBeGreaterThanOrEqual(0)
     expect(summary.healthScore.total).toBeLessThanOrEqual(100)
     expect(summary.healthScore.components).toHaveLength(5)
+  })
+
+  test('a budget paid exactly to its limit is at_limit with its reason, never over (FIN-02)', async () => {
+    const pocket = await createCategory(
+      scopeA,
+      { name: 'Pocket Money', kind: 'expense', color: '#3b82f6', icon: 'tag' },
+      NOW,
+    )
+    await createTransaction(
+      scopeA,
+      {
+        kind: 'expense',
+        amount: '1,000.00',
+        date: NOW.toISOString().slice(0, 10),
+        categoryId: pocket.id,
+      },
+      NOW,
+    )
+    await setBudget(
+      scopeA,
+      { categoryId: pocket.id, amount: '1,000.00', month: '2026-06' },
+      NOW,
+    )
+    const row = (await getMcpDashboardSummary(scopeA, {}, NOW)).budgets.find(
+      (budget) => budget.category === 'Pocket Money',
+    )
+    expect(row).toMatchObject({
+      status: 'at_limit',
+      spentDisplay: '₹1,000.00',
+      remainingMinor: 0,
+      remainingDisplay: '₹0.00',
+      reason: 'Fully used — ₹1,000.00 of ₹1,000.00. Anything more is over.',
+      categoryIsFixed: false,
+    })
+
+    // The same spend on a fixed commitment reads as paid in full.
+    await updateCategory(scopeA, { id: pocket.id, isFixed: true }, NOW)
+    expect(
+      (await getMcpDashboardSummary(scopeA, {}, NOW)).budgets.find(
+        (budget) => budget.category === 'Pocket Money',
+      ),
+    ).toMatchObject({
+      status: 'at_limit',
+      categoryIsFixed: true,
+      reason: 'Paid in full — exactly the ₹1,000.00 planned. Not an overrun.',
+    })
   })
 
   test('an explicit month is honoured; aggregates stay empty-shaped for empty months', async () => {
@@ -1010,6 +1071,7 @@ describe('getMcpDashboardSummary — the read tool', () => {
     expect(summary.month).toBe('2025-01')
     expect(summary.income).toEqual([])
     expect(summary.budgets).toEqual([])
+    expect(summary.budgetCoverage).toEqual([])
   })
 
   test('invalid months and unknown fields are rejected', async () => {

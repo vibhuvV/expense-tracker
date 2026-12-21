@@ -7,7 +7,7 @@
  *    series (window income/expense totals) and the month's fixed-vs-
  *    variable split (the fixed-cost total). One call serves both.
  *  - budgets `budgetProgressForMonth` — the month's budgeted categories
- *    with their budgets-feature statuses (ok/warning/over), reused
+ *    with their budgets-feature statuses (ok/warning/at_limit/over), reused
  *    verbatim so the score can never drift from the budgets page.
  *  - recurring `listRules` (status: active) — the subscription-load
  *    rules; filtered here to kind='expense', INR and unexpired

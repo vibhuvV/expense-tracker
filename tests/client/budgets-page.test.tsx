@@ -4,9 +4,11 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
 import type { CategoryDto } from '../../src/features/categories/schema'
+import { budgetReason } from '../../src/features/budgets/status'
 import { BudgetsPage } from '../../src/features/budgets/components/budgets-page'
 import { budgetsKeys } from '../../src/features/budgets/client/queries'
 import type {
+  BudgetCoverage,
   BudgetMonth,
   BudgetProgress,
 } from '../../src/features/budgets/schema'
@@ -88,24 +90,38 @@ const expenseCategories: CategoryDto[] = [
   },
 ]
 
-const budgetRow = (
-  partial: Pick<
-    BudgetProgress,
-    | 'id'
-    | 'categoryId'
-    | 'categoryName'
-    | 'status'
-    | 'spentMinor'
-    | 'remainingMinor'
-  >,
-): BudgetProgress => ({
-  categoryColor: '#22c55e',
-  categoryIcon: 'shopping-cart',
-  currency: 'INR',
-  budgetMinor: 500_000,
-  effectiveFrom: `${MONTH}-01`,
-  ...partial,
-})
+type BudgetFields = Pick<
+  BudgetProgress,
+  | 'id'
+  | 'categoryId'
+  | 'categoryName'
+  | 'status'
+  | 'spentMinor'
+  | 'remainingMinor'
+> &
+  Partial<Pick<BudgetProgress, 'categoryIsFixed'>>
+
+const budgetRow = (partial: BudgetFields): BudgetProgress => {
+  const budgetMinor = 500_000
+  const categoryIsFixed = partial.categoryIsFixed ?? false
+  return {
+    categoryColor: '#22c55e',
+    categoryIcon: 'shopping-cart',
+    currency: 'INR',
+    budgetMinor,
+    effectiveFrom: `${MONTH}-01`,
+    ...partial,
+    // The server composes the reason from these same fields (status.ts);
+    // the fixture uses that function so the page is never re-deriving it.
+    categoryIsFixed,
+    reason: budgetReason(
+      partial.spentMinor,
+      budgetMinor,
+      'INR',
+      categoryIsFixed,
+    ),
+  }
+}
 
 // Boundary fixtures (task 6.2 test requirements): the STATUS travels on
 // the DTO — these rows verify the UI renders exactly the boundary states
@@ -126,14 +142,38 @@ const warningBudget = budgetRow({
   spentMinor: 400_000, // exactly 80 % — IS a warning
   remainingMinor: 100_000,
 })
+const atLimitFields = {
+  id: 'budget-at-limit',
+  categoryId: GROCERIES,
+  categoryName: 'Groceries',
+  status: 'at_limit', // exactly 100 % — at its limit, NOT over
+  spentMinor: 500_000,
+  remainingMinor: 0,
+} as const
+const atLimitBudget = budgetRow(atLimitFields)
+/** The same at-limit spend on a category marked fixed (AC2.7). */
+const fixedAtLimitBudget = budgetRow({
+  ...atLimitFields,
+  categoryIsFixed: true,
+})
 const overBudget = budgetRow({
   id: 'budget-over',
   categoryId: GROCERIES,
   categoryName: 'Groceries',
   status: 'over',
-  spentMinor: 500_000, // exactly 100 % — IS over
-  remainingMinor: 0,
+  spentMinor: 600_000, // 120 % — a real overrun
+  remainingMinor: -100_000,
 })
+
+/** The roadmap's December coverage: 79.66 % of ₹53,583.05 is budgeted. */
+const coverage: BudgetCoverage[] = [
+  {
+    currency: 'INR',
+    budgetedMinor: 42_68_305,
+    unbudgetedMinor: 10_90_000,
+    coveredPercent: 42_68_305 / 53_58_305,
+  },
+]
 
 const unbudgeted: BudgetMonth['unbudgeted'] = [
   {
@@ -150,6 +190,7 @@ function renderBudgets(options?: {
   budgets?: BudgetProgress[]
   categories?: CategoryDto[]
   unbudgeted?: BudgetMonth['unbudgeted']
+  coverage?: BudgetCoverage[]
   month?: string
   /** Leave the month view unseeded (error / loading paths). */
   omit?: boolean
@@ -167,7 +208,8 @@ function renderBudgets(options?: {
       month,
       budgets: options?.budgets ?? [okBudget],
       unbudgeted: options?.unbudgeted ?? [],
-    })
+      coverage: options?.coverage ?? [],
+    } satisfies BudgetMonth)
   }
 
   const onMonthChange = vi.fn()
@@ -212,7 +254,147 @@ test('AC8.2: exactly 80 % renders the warning state (DTO-driven)', async () => {
   await expect.element(card.getByText('₹1,000.00')).toBeVisible()
 })
 
-test('AC8.2: exactly 100 % renders the over state (DTO-driven)', async () => {
+test('AC8.2: exactly 100 % renders the at-limit state — informational, never over (DTO-driven)', async () => {
+  const { container } = renderBudgets({ budgets: [atLimitBudget] })
+
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect
+    .element(card.getByText('At limit', { exact: true }))
+    .toBeVisible()
+  await expect
+    .element(card.getByText('Fully used — nothing over'))
+    .toBeVisible()
+  await expect
+    .element(card.getByText(/Spent ₹5,000\.00 of ₹5,000\.00/))
+    .toBeVisible()
+  // The server's reason is printed under the amounts.
+  await expect
+    .element(
+      card.getByText(
+        'Fully used — ₹5,000.00 of ₹5,000.00. Anything more is over.',
+      ),
+    )
+    .toBeVisible()
+  expect(
+    container.querySelector('article[data-status="at_limit"] progress')!
+      .className,
+  ).toContain('progress-info')
+  // Not an overrun: no red tint, no "Over" badge, no "Over by".
+  expect(
+    container.querySelector('article[data-status="at_limit"]')!.className,
+  ).not.toContain('border-error')
+  await expect
+    .element(card.getByText('Over', { exact: true }))
+    .not.toBeInTheDocument()
+  await expect.element(card.getByText(/Over by/)).not.toBeInTheDocument()
+})
+
+test('AC8.4: a fixed commitment paid exactly to its limit reads Paid in full', async () => {
+  renderBudgets({ budgets: [fixedAtLimitBudget] })
+
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect
+    .element(card.getByText('Paid in full', { exact: true }))
+    .toBeVisible()
+  await expect
+    .element(card.getByText('At limit', { exact: true }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(
+      card.getByText(
+        'Paid in full — exactly the ₹5,000.00 planned. Not an overrun.',
+      ),
+    )
+    .toBeVisible()
+})
+
+test('a warning card prints the reason: the 80 % line the state rests on', async () => {
+  renderBudgets({ budgets: [warningBudget] })
+
+  const card = page.getByRole('article', { name: 'Transport' })
+  // The amount line keeps its tail, and the reason line follows it.
+  await expect.element(card.getByText(/^₹1,000\.00 left$/)).toBeVisible()
+  await expect
+    .element(card.getByText('₹1,000.00 left of ₹5,000.00 — 80 % or more used.'))
+    .toBeVisible()
+})
+
+test('an ok card does not repeat its amounts as a reason', async () => {
+  renderBudgets({ budgets: [okBudget] })
+
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect.element(card.getByText(/₹2,000\.00 left/)).toBeVisible()
+  await expect.element(card.getByText(/left of/)).not.toBeInTheDocument()
+})
+
+test('an over card does not repeat its overrun as a reason', async () => {
+  renderBudgets({ budgets: [overBudget] })
+
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect.element(card.getByText('Over by ₹1,000.00')).toBeVisible()
+  await expect.element(card.getByText(/over the/)).not.toBeInTheDocument()
+})
+
+test("AC8.5: the page states how much of the month's spending has a budget, and what budgets never count", async () => {
+  renderBudgets({ coverage })
+
+  await expect
+    .element(page.getByText(/Budgets cover 79\.7% of this month's spending/))
+    .toBeVisible()
+  await expect.element(page.getByText(/₹42,683\.05/)).toBeVisible()
+  await expect.element(page.getByText(/of ₹53,583\.05/)).toBeVisible()
+  await expect
+    .element(page.getByText(/₹10,900\.00 has no budget/))
+    .toBeVisible()
+  await expect
+    .element(
+      page.getByText(
+        'Budgets track consumption only. Investment contributions and card repayments are never counted.',
+      ),
+    )
+    .toBeVisible()
+})
+
+test('AC8.5: a month with no share to report prints no coverage line, only the rule', async () => {
+  renderBudgets({
+    coverage: [
+      {
+        currency: 'INR',
+        budgetedMinor: 0,
+        unbudgetedMinor: 0,
+        coveredPercent: null,
+      },
+    ],
+  })
+  await expect.element(page.getByText(/Budgets cover/)).not.toBeInTheDocument()
+  await expect
+    .element(page.getByText(/Budgets track consumption only/))
+    .toBeVisible()
+})
+
+test('AC8.5: a fully covered month ends at the share — no "₹0.00 has no budget"', async () => {
+  renderBudgets({
+    coverage: [
+      {
+        currency: 'INR',
+        budgetedMinor: 25_000,
+        unbudgetedMinor: 0,
+        coveredPercent: 1,
+      },
+    ],
+  })
+
+  await expect
+    .element(
+      page.getByText(
+        /Budgets cover 100\.0% of this month's spending \(₹250\.00 of ₹250\.00\)\./,
+      ),
+    )
+    .toBeVisible()
+  await expect.element(page.getByText(/has no budget/)).not.toBeInTheDocument()
+})
+
+test('AC8.2: an overspent budget shows the over amount in the error colour', async () => {
   const { container } = renderBudgets({ budgets: [overBudget] })
 
   expect(
@@ -220,15 +402,6 @@ test('AC8.2: exactly 100 % renders the over state (DTO-driven)', async () => {
   ).toContain('progress-error')
   const card = page.getByRole('article', { name: 'Groceries' })
   await expect.element(card.getByText('Over', { exact: true })).toBeVisible()
-  await expect.element(card.getByText('Fully spent')).toBeVisible()
-})
-
-test('AC8.2: an overspent budget shows the over amount in the error colour', async () => {
-  renderBudgets({
-    budgets: [{ ...overBudget, spentMinor: 600_000, remainingMinor: -100_000 }],
-  })
-
-  const card = page.getByRole('article', { name: 'Groceries' })
   await expect.element(card.getByText('Over by ₹1,000.00')).toBeVisible()
 })
 

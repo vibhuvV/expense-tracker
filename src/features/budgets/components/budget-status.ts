@@ -5,6 +5,9 @@ import type { BudgetStatus } from '../schema'
  * and the dashboard's budget strip: a semantic badge + row tint from the
  * daisyUI status colours and a matching progress bar colour. The status
  * comes from the server's DTO — the UI never recomputes thresholds.
+ *
+ * `at_limit` is exactly 100 % used: paid to the limit, not an overrun, so
+ * it is informational (blue) with no row tint — unlike an overrun (red).
  */
 export const BUDGET_STATUS_STYLES: Record<
   BudgetStatus,
@@ -21,6 +24,12 @@ export const BUDGET_STATUS_STYLES: Record<
     badge: 'badge-warning badge-outline',
     bar: 'progress-warning',
     row: 'border-warning/50 bg-warning/10',
+  },
+  at_limit: {
+    label: 'At limit',
+    badge: 'badge-info badge-outline',
+    bar: 'progress-info',
+    row: '',
   },
   over: {
     label: 'Over',

@@ -49,8 +49,12 @@ const amountInput = z
   })
   .transform((value) => parseAmount(value))
 
-/** Budget status over the month (AC8.2) — see status.ts for the thresholds. */
-export const budgetStatusSchema = z.enum(['ok', 'warning', 'over'])
+/**
+ * Budget status over the month (AC8.2, as amended by FIN-02) — see
+ * status.ts for the thresholds. `at_limit` is exactly 100 % used: paid to
+ * the limit, not an overrun.
+ */
+export const budgetStatusSchema = z.enum(['ok', 'warning', 'at_limit', 'over'])
 export type BudgetStatus = z.infer<typeof budgetStatusSchema>
 
 /** One budget row as written (the setBudget/removeBudget return). */
@@ -63,7 +67,9 @@ export const budgetDto = z.object({
     .int()
     .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
   currency: z.string().length(3),
-  effectiveFrom: z.string().refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
+  effectiveFrom: z
+    .string()
+    .refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
   archivedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -94,7 +100,14 @@ export const budgetProgressDto = z.object({
     .int()
     .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
   status: budgetStatusSchema,
-  effectiveFrom: z.string().refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
+  /** Final text from the server (status.ts `budgetReason`): why this state. */
+  reason: z.string(),
+  /** The category's fixed/variable flag (AC2.7): a fixed commitment paid
+   * exactly to its limit reads "Paid in full" (AC8.4). */
+  categoryIsFixed: z.boolean(),
+  effectiveFrom: z
+    .string()
+    .refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
 })
 export type BudgetProgress = z.infer<typeof budgetProgressDto>
 
@@ -112,11 +125,34 @@ export const unbudgetedCategoryDto = z.object({
 })
 export type UnbudgetedCategory = z.infer<typeof unbudgetedCategoryDto>
 
+/**
+ * Budget coverage for one currency (AC8.5): how much of the month's
+ * spending sits in budgeted categories. Pure arithmetic on the two lists
+ * above, so it matches them by construction; archived categories are in
+ * neither part (AC8.6). `coveredPercent` is budgeted ÷ (budgeted +
+ * unbudgeted) as a display fraction — null when the share would mislead:
+ * no positive spending, or a net-refund month for one of the parts.
+ */
+export const budgetCoverageDto = z.object({
+  currency: z.string().length(3),
+  budgetedMinor: z
+    .number()
+    .int()
+    .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+  unbudgetedMinor: z
+    .number()
+    .int()
+    .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+  coveredPercent: z.number().min(0).max(1).nullable(),
+})
+export type BudgetCoverage = z.infer<typeof budgetCoverageDto>
+
 /** The month page payload (server fn listBudgetsForMonth). */
 export const budgetMonthDto = z.object({
   month: monthInput,
   budgets: z.array(budgetProgressDto),
   unbudgeted: z.array(unbudgetedCategoryDto),
+  coverage: z.array(budgetCoverageDto),
 })
 export type BudgetMonth = z.infer<typeof budgetMonthDto>
 

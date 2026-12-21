@@ -29,10 +29,12 @@
  * instead — setBudget/createGoal/addGoalEntry/achieveGoal — so
  * effective_from, revision rows, entry signing and the terminal achieved
  * state behave exactly as production. Budget amounts derive from the
- * seeded CURRENT month-to-date spend by integer math, so the OK / Warning
- * / Over states are deterministic, not random: the biggest category sits at
- * exactly 100 % (Over), the runner-up at ≥ 80 % (Warning; exactly 80 % when
- * the spend divides by 4), the next two at 50 % and ~33 % (OK). Goals: one
+ * seeded CURRENT month-to-date spend by integer math, so the Over / At
+ * limit / Warning / OK states are deterministic, not random: the biggest
+ * category is Over (its limit is 80 % of the spend, so 125 % used), the
+ * runner-up sits at exactly 100 % (At limit — paid to the limit, not an
+ * overrun), the third at ≥ 80 % (Warning; exactly 80 % when the spend
+ * divides by 4), the fourth at 50 % (OK). Goals: one
  * steadily funded with a far-out target (plus one withdrawal to demo
  * signed entries), one visibly behind with a meaningful required monthly
  * saving, one fully funded and ACHIEVED (terminal).
@@ -53,6 +55,7 @@ import { count, eq } from 'drizzle-orm'
 import { listCategories } from '../features/categories/server/service.ts'
 import { setBudget } from '../features/budgets/server/service.ts'
 import { budgetStatus } from '../features/budgets/status.ts'
+import type { BudgetStatus } from '../features/budgets/schema.ts'
 import {
   achieveGoal,
   addGoalEntry,
@@ -657,8 +660,17 @@ function amountString(minor: number): string {
 }
 
 /** The STATUS WORD the budgets page shows, for the run summary. */
-function statusWord(status: 'ok' | 'warning' | 'over'): string {
-  return status === 'over' ? 'Over' : status === 'warning' ? 'Warning' : 'OK'
+function statusWord(status: BudgetStatus): string {
+  switch (status) {
+    case 'over':
+      return 'Over'
+    case 'at_limit':
+      return 'At limit'
+    case 'warning':
+      return 'Warning'
+    default:
+      return 'OK'
+  }
 }
 
 /** Current month-to-date EXPENSE spend per category name, from the drafts. */
@@ -677,27 +689,32 @@ function monthSpendByCategory(
   return spend
 }
 
-type BudgetSlot = 'over' | 'warning' | 'ok' | 'savings'
+type BudgetSlot = 'over' | 'at_limit' | 'warning' | 'ok'
 
 /**
  * The budget amount for one demo state, from that category's month-to-date
  * spend (integer paise only):
- * - over:     budget = spent      → exactly 100 % (Over — the AC8.2 check)
+ * - over:     budget = ⌊4·spent/5⌋ → the spend is 125 % of it (Over — a
+ *             real overrun; exactly-met would be At limit, not Over)
+ * - at_limit: budget = spent      → exactly 100 % (At limit — AC8.2)
  * - warning:  budget = spent + ⌊spent/4⌋ → spent ≥ 80 % of it (Warning;
  *             exactly 80 % whenever the spend divides by 4)
  * - ok:       budget = spent × 2  → 50 %
- * - savings:  budget = spent × 3  → ~33 %
  */
 function budgetAmount(slot: BudgetSlot, spentMinor: number): number {
   const amount =
     slot === 'over'
-      ? spentMinor
-      : slot === 'warning'
-        ? spentMinor + Math.floor(spentMinor / 4)
-        : slot === 'ok'
-          ? spentMinor * 2
-          : spentMinor * 3
-  if (!Number.isSafeInteger(amount) || amount > MAX_AMOUNT_MINOR) {
+      ? Math.max(1, Math.floor((spentMinor * 4) / 5))
+      : slot === 'at_limit'
+        ? spentMinor
+        : slot === 'warning'
+          ? spentMinor + Math.floor(spentMinor / 4)
+          : spentMinor * 2
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    amount > MAX_AMOUNT_MINOR
+  ) {
     throw new Error(`seed bug: budget amount left the safe range`)
   }
   return amount
@@ -724,7 +741,7 @@ async function seedBudgets(
   currentMonth: string,
   now: Date,
 ): Promise<SeededBudget[]> {
-  const slots: BudgetSlot[] = ['over', 'warning', 'ok', 'savings']
+  const slots: BudgetSlot[] = ['over', 'at_limit', 'warning', 'ok']
   const ranked = [...monthSpendByCategory(drafts, currentMonth).entries()]
     .filter(
       ([name, minor]) =>
@@ -748,6 +765,14 @@ async function seedBudgets(
     const slot = slots[index]
     if (slot === undefined) continue
     const budgetMinor = budgetAmount(slot, spentMinor)
+    // Each slot is named after the status it must produce — a self-check
+    // that the demo really shows four distinct states.
+    const status = budgetStatus(spentMinor, budgetMinor)
+    if (status !== slot) {
+      throw new Error(
+        `seed bug: budget slot "${slot}" for ${name} computes status "${status}"`,
+      )
+    }
     await setBudget(
       scope,
       {
@@ -761,7 +786,7 @@ async function seedBudgets(
       name,
       budgetMinor,
       spentMinor,
-      statusWord: statusWord(budgetStatus(spentMinor, budgetMinor)),
+      statusWord: statusWord(status),
     })
   }
   return seeded

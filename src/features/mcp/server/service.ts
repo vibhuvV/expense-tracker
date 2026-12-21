@@ -42,7 +42,7 @@ import { listPaymentCards } from '../../payment-cards/server/service'
 import { paymentReview } from '../../transactions/payment-review'
 import { repairPayments } from '../../transactions/server/repair'
 import { dashboardMonth } from '../../insights/server/queries'
-import { budgetProgressForMonth } from '../../budgets/server/service'
+import { listForMonth } from '../../budgets/server/service'
 import { listGoals } from '../../goals/server/service'
 import { healthScore } from '../../health-score/server/queries'
 import {
@@ -672,10 +672,12 @@ export async function getMcpDashboardSummary(
   const today = todayIn(prefs.timeZone, now)
   const month = args.month ?? today.slice(0, 7)
 
-  const [spending, dashboard, budgets, goals, health] = await Promise.all([
+  const [spending, dashboard, budgetMonth, goals, health] = await Promise.all([
     getSpendingSummary(scope, today),
     dashboardMonth(scope, { month, today }),
-    budgetProgressForMonth(scope, month),
+    // The whole month view: its budgets carry the status reason and the
+    // coverage figure (FIN-02), not just the per-category progress.
+    listForMonth(scope, { month }),
     listGoals(scope, today),
     healthScore(scope, { today, now }),
   ])
@@ -710,7 +712,7 @@ export async function getMcpDashboardSummary(
       complete: total.unknownExpenseCount === 0,
       unknownExpenseCount: total.unknownExpenseCount,
     })),
-    budgets: budgets.map((budget) => ({
+    budgets: budgetMonth.budgets.map((budget) => ({
       category: budget.categoryName,
       status: budget.status,
       currency: budget.currency,
@@ -720,7 +722,12 @@ export async function getMcpDashboardSummary(
       spentDisplay: formatMoney(budget.spentMinor, budget.currency),
       remainingMinor: budget.remainingMinor,
       remainingDisplay: formatMoney(budget.remainingMinor, budget.currency),
+      // FIN-02: the same final text the budgets page shows, and the fixed
+      // flag that turns "at limit" into "paid in full".
+      reason: budget.reason,
+      categoryIsFixed: budget.categoryIsFixed,
     })),
+    budgetCoverage: budgetMonth.coverage,
     goals: goals.map((goal) => ({
       name: goal.name,
       status: goal.status,

@@ -25,9 +25,11 @@
  *    "Needs recorded income".
  *
  * 2. BUDGET DISCIPLINE (20). This month's budgeted categories, each
- *    scored with the budgets feature's own status: ok → full credit,
- *    warning → half, over → zero. points = 20 × (2×ok + warning) ÷
- *    (2×budgets). NO budgets at all → NEUTRAL, reason "Needs a budget".
+ *    scored with the budgets feature's own status: ok or at_limit (used
+ *    exactly to its limit — a commitment paid in full is not a failure,
+ *    AC16.4) → full credit, warning → half, over → zero. points =
+ *    20 × (2×(ok + at_limit) + warning) ÷ (2×budgets). NO budgets at all →
+ *    NEUTRAL, reason "Needs a budget".
  *
  * 3. FIXED-COST BURDEN (15). This month's fixed costs F (recurring-
  *    generated or is_fixed categories) against the window's average
@@ -76,6 +78,7 @@ import { shiftMonth } from '../../lib/dates'
 import { formatMoney, sumMinor } from '../../lib/money'
 import {
   healthScoreInputDto,
+  type HealthBudgetStatus,
   type HealthComponent,
   type HealthComponentId,
   type HealthInputRow,
@@ -399,10 +402,21 @@ function savingsRateComponent(input: HealthScoreInput): ComponentDraft {
 function budgetDisciplineComponent(input: HealthScoreInput): ComponentDraft {
   const component = HEALTH_SCORE.components.budgetDiscipline
   const maxPoints = component.maxPoints
-  const counts = { ok: 0, warning: 0, over: 0 }
+  // One bucket per budget status (the satisfies keeps a new status from
+  // landing uncounted); the literal type keeps indexed access defined.
+  const counts = {
+    ok: 0,
+    at_limit: 0,
+    warning: 0,
+    over: 0,
+  } satisfies Record<HealthBudgetStatus['status'], number>
   for (const budget of input.budgets) counts[budget.status] += 1
+  // On track = earning full credit: still under the limit, or used exactly
+  // to it (AC16.4 — a commitment paid in full is not a failure).
+  const onTrack = counts.ok + counts.at_limit
   const inputs: HealthInputRow[] = [
-    { label: 'Budgets on track', value: String(counts.ok) },
+    { label: 'Budgets on track', value: String(onTrack) },
+    { label: 'At limit', value: String(counts.at_limit) },
     { label: 'Budgets in warning', value: String(counts.warning) },
     { label: 'Over budget', value: String(counts.over) },
   ]
@@ -418,21 +432,26 @@ function budgetDisciplineComponent(input: HealthScoreInput): ComponentDraft {
     }
   }
 
-  // Half-point scale: ok = 2 half-points, warning = 1, over = 0.
-  const halfPoints = 2 * counts.ok + counts.warning
+  // Half-point scale: ok and at_limit = 2 half-points, warning = 1, over = 0.
+  const halfPoints = 2 * onTrack + counts.warning
   const maxHalfPoints = 2 * input.budgets.length
   const statusText = [
-    `${counts.ok} of ${input.budgets.length} budget${input.budgets.length === 1 ? '' : 's'} on track`,
+    `${onTrack} of ${input.budgets.length} budget${input.budgets.length === 1 ? '' : 's'} on track`,
     counts.warning > 0 ? `${counts.warning} in warning` : '',
     counts.over > 0 ? `${counts.over} over budget` : '',
   ]
     .filter(Boolean)
     .join(', ')
+  // The at-limit rule is spelled out only when it changed the result.
+  const atLimitNote =
+    counts.at_limit > 0
+      ? ' A budget used exactly to its limit counts as on track.'
+      : ''
   return {
     id: component.id,
     points: (maxPoints * halfPoints) / maxHalfPoints,
     neutral: false,
-    reason: `${statusText} — each on-track budget earns full credit, a warning half, an over budget none.`,
+    reason: `${statusText} — each on-track budget earns full credit, a warning half, an over budget none.${atLimitNote}`,
     inputs,
   }
 }

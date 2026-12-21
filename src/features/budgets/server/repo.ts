@@ -78,6 +78,9 @@ export interface EffectiveBudgetRow extends BudgetRow {
   categoryName: string
   categoryColor: string
   categoryIcon: string
+  /** The category's fixed/variable flag (AC2.7): a fixed commitment paid
+   * exactly to its limit reads "Paid in full" (AC8.4). */
+  categoryIsFixed: boolean
 }
 
 /**
@@ -103,6 +106,7 @@ export async function listEffectiveForMonth(
         createdAt: budgets.createdAt,
         updatedAt: budgets.updatedAt,
         ...categorySnapshot,
+        categoryIsFixed: categories.isFixed,
       })
       .from(budgets)
       .innerJoin(categories, joinCategory)

@@ -419,9 +419,10 @@ export async function listBudgetTrash(
 
 /**
  * The month view (AC8.2/AC8.5/AC8.6): budgeted categories with spent,
- * remaining and status, plus the unbudgeted list (expense categories with
- * spend but no active budget). Spent comes from the transactions aggregate:
- * soft-deleted excluded, recurring-generated included, per currency.
+ * remaining, status and its reason, the unbudgeted list (expense categories
+ * with spend but no active budget) and the coverage figure. Spent comes
+ * from the transactions aggregate: soft-deleted excluded, recurring-
+ * generated included, per currency.
  */
 export async function listForMonth(
   scope: Scope,
@@ -461,6 +462,7 @@ async function buildMonthView(
       categoryName: row.categoryName,
       categoryColor: row.categoryColor,
       categoryIcon: row.categoryIcon,
+      categoryIsFixed: row.categoryIsFixed,
     }),
   )
   return buildBudgetMonth(month, rowLikes, spentRows)

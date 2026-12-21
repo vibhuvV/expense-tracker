@@ -1,14 +1,17 @@
 /**
  * Budget status thresholds (task 6.1, AC8.2) — the ONE integer-exact
- * implementation shared by the budgets page (`listForMonth`) and the
- * dashboard's budget-warning insight rule (AC7.5 completion). Pure — no
- * SQL, no framework — so the boundary behaviour is unit-testable directly.
+ * implementation shared by the budgets page (`listForMonth`), the
+ * dashboard's budget insight rule (AC8.4), the health score (AC16.4) and
+ * the MCP summary. Pure — no SQL, no framework — so the boundary behaviour
+ * is unit-testable directly.
  *
- * States (AC8.2 / Phase 6 AC): OK below 80 %, WARNING at exactly 80 % or
- * more, OVER at exactly 100 % or more:
- *   spent <  80 % → 'ok'
- *   spent ≥  80 % → 'warning'      (80 % exactly IS a warning)
- *   spent ≥ 100 % → 'over'         (100 % exactly IS over)
+ * States (AC8.2, amended by FIN-02), decided on integer paise and never on
+ * a rounded percentage:
+ *   spent <  80 %       → 'ok'
+ *   spent ≥  80 %       → 'warning'    (80 % exactly IS a warning)
+ *   spent === budget    → 'at_limit'   (exactly 100 %: paid to the limit,
+ *                                       NOT an overrun)
+ *   spent >  budget     → 'over'       (above 100 %)
  *
  * The 80 % leg is `spent × 5 ≥ budget × 4`, evaluated WITHOUT floats and
  * WITHOUT overflowing 2^53: the warning threshold is computed as
@@ -20,6 +23,7 @@
  * stays 'ok' and the exact boundary fires. A float `spent / budget ≥ 0.8`
  * would be wrong at the boundary — 0.8 is not exactly representable.
  */
+import { formatMoney, sumMinor } from '../../lib/money'
 import type { BudgetStatus } from './schema'
 
 export const BUDGET_WARNING_NUMERATOR = 4 // 4/5 = 80 %
@@ -45,8 +49,44 @@ export function budgetWarningFloor(budgetMinor: number): number {
  * The month's status for one (spent, budget) pair, per currency — callers
  * never compare across currencies (ADR-0005).
  */
-export function budgetStatus(spentMinor: number, budgetMinor: number): BudgetStatus {
-  if (spentMinor >= budgetMinor) return 'over' // ≥ 100 % (100 % exactly IS over)
+export function budgetStatus(
+  spentMinor: number,
+  budgetMinor: number,
+): BudgetStatus {
+  // A stored budget is always positive, so this guard is unreachable through
+  // the API; it keeps the function total for a zero budget (AC8.2): no
+  // spending is not an overrun, any spending is over.
+  if (budgetMinor <= 0) return spentMinor > 0 ? 'over' : 'ok'
+  if (spentMinor > budgetMinor) return 'over' // above 100 %
+  if (spentMinor === budgetMinor) return 'at_limit' // exactly 100 %
   if (spentMinor >= budgetWarningFloor(budgetMinor)) return 'warning' // ≥ 80 %
   return 'ok'
+}
+
+/**
+ * The plain-language reason for one budget's status (AC8.2): final text,
+ * composed here on the server so every reader — the budgets page, MCP —
+ * shows the same words instead of recomposing its own. A fixed commitment
+ * (the category's `is_fixed` flag — FIN-02 D3) that lands exactly on its
+ * limit was planned, so it reads "Paid in full" rather than "fully used".
+ */
+export function budgetReason(
+  spentMinor: number,
+  budgetMinor: number,
+  currency: string,
+  categoryIsFixed: boolean,
+): string {
+  const budget = formatMoney(budgetMinor, currency)
+  switch (budgetStatus(spentMinor, budgetMinor)) {
+    case 'ok':
+      return `${formatMoney(sumMinor(budgetMinor, -spentMinor), currency)} left of ${budget}.`
+    case 'warning':
+      return `${formatMoney(sumMinor(budgetMinor, -spentMinor), currency)} left of ${budget} — 80 % or more used.`
+    case 'at_limit':
+      return categoryIsFixed
+        ? `Paid in full — exactly the ${budget} planned. Not an overrun.`
+        : `Fully used — ${formatMoney(spentMinor, currency)} of ${budget}. Anything more is over.`
+    case 'over':
+      return `${formatMoney(sumMinor(spentMinor, -budgetMinor), currency)} over the ${budget} limit.`
+  }
 }

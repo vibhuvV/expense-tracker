@@ -63,7 +63,13 @@ async function insertUser(
 ): Promise<string> {
   const [row] = await db
     .insert(users)
-    .values({ id: crypto.randomUUID(), name, email, emailVerified: true, timeZone })
+    .values({
+      id: crypto.randomUUID(),
+      name,
+      email,
+      emailVerified: true,
+      timeZone,
+    })
     .returning({ id: users.id })
   if (!row) throw new Error(`user insert returned no row for ${email}`)
   return row.id
@@ -94,7 +100,11 @@ function addExpense(
   amount: string,
   date = `${MONTH}-02`,
 ) {
-  return createTransaction(scope, { kind: 'expense', amount, date, categoryId }, NOW)
+  return createTransaction(
+    scope,
+    { kind: 'expense', amount, date, categoryId },
+    NOW,
+  )
 }
 
 async function revisionsOf(
@@ -102,7 +112,10 @@ async function revisionsOf(
   entityType: string,
 ): Promise<string[]> {
   const rows = await db
-    .select({ action: entityRevisions.action, createdAt: entityRevisions.createdAt })
+    .select({
+      action: entityRevisions.action,
+      createdAt: entityRevisions.createdAt,
+    })
     .from(entityRevisions)
     .where(
       and(
@@ -144,7 +157,11 @@ beforeEach(async () => {
 
 describe('time scoping across THREE months (the as-of selection)', () => {
   test('each month keeps the greatest effective_from ≤ its start; same-month re-sets stay one row', async () => {
-    const jan = await setBudget(scopeA, { categoryId: food, amount: '5000' }, NOW_JAN)
+    const jan = await setBudget(
+      scopeA,
+      { categoryId: food, amount: '5000' },
+      NOW_JAN,
+    )
     const mar = await setBudget(
       scopeA,
       { categoryId: food, amount: '6000', month: '2026-03' },
@@ -186,7 +203,10 @@ describe('time scoping across THREE months (the as-of selection)', () => {
     const june = await listForMonth(scopeA, { month: '2026-06' })
     expect(june.budgets).toHaveLength(0)
     expect(june.unbudgeted).toHaveLength(1)
-    expect(june.unbudgeted[0]).toMatchObject({ categoryId: food, spentMinor: 10_000 })
+    expect(june.unbudgeted[0]).toMatchObject({
+      categoryId: food,
+      spentMinor: 10_000,
+    })
 
     const july = await listForMonth(scopeA, { month: '2026-07' })
     expect(july.budgets).toHaveLength(1)
@@ -224,7 +244,11 @@ describe('remove archives EVERY row; only the current month can be restored', ()
 
     // A re-set for the CURRENT month cannot resurrect the archived history:
     // it inserts a fresh row (history is read-only, AC8.3).
-    const fresh = await setBudget(scopeA, { categoryId: food, amount: '5000' }, t2)
+    const fresh = await setBudget(
+      scopeA,
+      { categoryId: food, amount: '5000' },
+      t2,
+    )
     expect(await revisionsOf(scopeA, 'budget')).toEqual([
       'create',
       'create',
@@ -240,8 +264,16 @@ describe('remove archives EVERY row; only the current month can be restored', ()
   })
 
   test('a re-set after a remove ALWAYS writes a restore revision, even with an identical amount', async () => {
-    const original = await setBudget(scopeA, { categoryId: food, amount: '5000' }, NOW)
-    await removeBudget(scopeA, { categoryId: food }, new Date('2026-06-15T10:30:01.000Z'))
+    const original = await setBudget(
+      scopeA,
+      { categoryId: food, amount: '5000' },
+      NOW,
+    )
+    await removeBudget(
+      scopeA,
+      { categoryId: food },
+      new Date('2026-06-15T10:30:01.000Z'),
+    )
     const restored = await setBudget(
       scopeA,
       { categoryId: food, amount: '5000' },
@@ -276,7 +308,11 @@ describe('the setBudget month floor vs the user time zone (AC8.3, ADR-0006)', ()
     const scopeKiri: Scope = { userId: kiri }
     const kiriCategory = await category(scopeKiri, 'Food')
     // Default month is derived from the OWNER's zone → July.
-    const dto = await setBudget(scopeKiri, { categoryId: kiriCategory, amount: '5000' }, NOW_JUN30_NOON)
+    const dto = await setBudget(
+      scopeKiri,
+      { categoryId: kiriCategory, amount: '5000' },
+      NOW_JUN30_NOON,
+    )
     expect(dto.effectiveFrom).toBe('2026-07-01')
     // …and the previous month is already history there.
     const past = await appErrorOf(
@@ -299,7 +335,11 @@ describe('the setBudget month floor vs the user time zone (AC8.3, ADR-0006)', ()
     // Exactly one month earlier is refused; so is the far past.
     for (const month of ['2026-05', '2026-01']) {
       const error = await appErrorOf(
-        setBudget(scopeA, { categoryId: food, amount: '5000', month }, NOW_JUN30_NOON),
+        setBudget(
+          scopeA,
+          { categoryId: food, amount: '5000', month },
+          NOW_JUN30_NOON,
+        ),
       )
       expect(error.code, month).toBe('VALIDATION')
       expect(error.fieldErrors?.month, month).toBeTruthy()
@@ -340,7 +380,9 @@ describe('the foreign-currency contract through SQL (per-currency, never summed)
     // merged (the sort keys on raw minor units, so USD 900,000 leads).
     await addExpense(scopeA, imports, '250')
     const after = await listForMonth(scopeA, { month: MONTH })
-    expect(after.unbudgeted.map((row) => [row.currency, row.spentMinor])).toEqual([
+    expect(
+      after.unbudgeted.map((row) => [row.currency, row.spentMinor]),
+    ).toEqual([
       ['USD', 900_000],
       ['INR', 25_000],
     ])
@@ -368,10 +410,42 @@ describe('the status matrix through REAL SQL amounts (±1 paise at both threshol
   test('spent×5 vs budget×4, exactly equal and one paise either side', async () => {
     // Budget ₹50 → 5,000 paise; 80 % is exactly 4,000 paise (budget/5 whole).
     const cases = [
-      { name: 'Under', spend: '39.99', spentMinor: 3_999, status: 'ok', remaining: 1_001 },
-      { name: 'At80', spend: '40.00', spentMinor: 4_000, status: 'warning', remaining: 1_000 },
-      { name: 'Near100', spend: '49.99', spentMinor: 4_999, status: 'warning', remaining: 1 },
-      { name: 'At100', spend: '50.00', spentMinor: 5_000, status: 'over', remaining: 0 },
+      {
+        name: 'Under',
+        spend: '39.99',
+        spentMinor: 3_999,
+        status: 'ok',
+        remaining: 1_001,
+      },
+      {
+        name: 'At80',
+        spend: '40.00',
+        spentMinor: 4_000,
+        status: 'warning',
+        remaining: 1_000,
+      },
+      {
+        name: 'Near100',
+        spend: '49.99',
+        spentMinor: 4_999,
+        status: 'warning',
+        remaining: 1,
+      },
+      // Paid exactly to the limit (AC8.2 as amended): at limit, not over.
+      {
+        name: 'At100',
+        spend: '50.00',
+        spentMinor: 5_000,
+        status: 'at_limit',
+        remaining: 0,
+      },
+      {
+        name: 'Over100',
+        spend: '50.01',
+        spentMinor: 5_001,
+        status: 'over',
+        remaining: -1,
+      },
     ]
     const byCategory = new Map<string, string>()
     for (const c of cases) {
@@ -381,26 +455,37 @@ describe('the status matrix through REAL SQL amounts (±1 paise at both threshol
       byCategory.set(c.name, categoryId)
     }
     const view = await listForMonth(scopeA, { month: MONTH })
-    expect(view.budgets).toHaveLength(4)
+    expect(view.budgets).toHaveLength(5)
     for (const c of cases) {
-      expect(view.budgets.find((row) => row.categoryId === byCategory.get(c.name)))
-        .toMatchObject({
-          spentMinor: c.spentMinor,
-          status: c.status,
-          remainingMinor: c.remaining,
-        })
+      expect(
+        view.budgets.find((row) => row.categoryId === byCategory.get(c.name)),
+      ).toMatchObject({
+        spentMinor: c.spentMinor,
+        status: c.status,
+        remainingMinor: c.remaining,
+      })
     }
+    // Most urgent first: over, at limit, then the warnings by spend ratio.
+    expect(view.budgets.map((row) => row.categoryName)).toEqual([
+      'Cat Over100',
+      'Cat At100',
+      'Cat Near100',
+      'Cat At80',
+      'Cat Under',
+    ])
   })
 })
 
 describe('insight cards through the SQL seam (AC8.4): boundaries and order', () => {
-  test('budget 5,000: 4,000 → warning; 5,000 → critical; 3,999.99 → nothing; two breaches ordered', async () => {
+  test('budget 5,000: 5,001 → critical; 4,500 and 4,000 → warning; 5,000 → info; 3,999.99 → nothing', async () => {
     const over = await category(scopeA, 'Over Cat')
+    const atLimit = await category(scopeA, 'Limit Cat')
     const warnHi = await category(scopeA, 'Warn Hi')
     const warnLo = await category(scopeA, 'Warn Lo')
     const calm = await category(scopeA, 'Calm Cat')
     for (const [categoryId, spend] of [
-      [over, '5000'],
+      [over, '5001'],
+      [atLimit, '5000'],
       [warnHi, '4500'],
       [warnLo, '4000'],
       [calm, '3999.99'], // 79.998 % — one visible paisa below the ₹40 floor… 3,999.99/5,000
@@ -408,18 +493,26 @@ describe('insight cards through the SQL seam (AC8.4): boundaries and order', () 
       await setBudget(scopeA, { categoryId, amount: '5000' }, NOW)
       await addExpense(scopeA, categoryId, spend)
     }
-    const insights = await monthInsights(scopeA, { month: MONTH, today: '2026-06-15' })
-    const cards = insights.cards.filter((c) => c.id.startsWith('budget-warning'))
-    // Over leads, then the higher-spend warning; the 79.998 % category is silent.
+    const insights = await monthInsights(scopeA, {
+      month: MONTH,
+      today: '2026-06-15',
+    })
+    const cards = insights.cards.filter((c) =>
+      c.id.startsWith('budget-warning'),
+    )
+    // The overrun leads, then the warnings by spend, then the budget at its
+    // limit (informational); the 79.998 % category is silent.
     expect(cards.map((card) => card.id)).toEqual([
       `budget-warning:${over}:INR`,
       `budget-warning:${warnHi}:INR`,
       `budget-warning:${warnLo}:INR`,
+      `budget-warning:${atLimit}:INR`,
     ])
     expect(cards.map((card) => card.severity)).toEqual([
       'critical',
       'warning',
       'warning',
+      'info',
     ])
   })
 
@@ -432,8 +525,13 @@ describe('insight cards through the SQL seam (AC8.4): boundaries and order', () 
     await db
       .update(categoriesTable)
       .set({ isArchived: true })
-      .where(and(eq(categoriesTable.id, ghost), eq(categoriesTable.userId, userA)))
-    const insights = await monthInsights(scopeA, { month: MONTH, today: '2026-06-15' })
+      .where(
+        and(eq(categoriesTable.id, ghost), eq(categoriesTable.userId, userA)),
+      )
+    const insights = await monthInsights(scopeA, {
+      month: MONTH,
+      today: '2026-06-15',
+    })
     expect(
       insights.cards.find((card) => card.id.includes(ghost)),
     ).toBeUndefined()
@@ -452,8 +550,13 @@ describe('two-user isolation on the edge paths (ADR-0004)', () => {
       removeBudget(scopeB, { categoryId: crypto.randomUUID() }, NOW),
     )
     expect(unknown.code).toBe('NOT_FOUND')
-    const insights = await monthInsights(scopeB, { month: MONTH, today: '2026-06-15' })
-    expect(insights.cards.filter((c) => c.id.startsWith('budget-warning'))).toHaveLength(0)
+    const insights = await monthInsights(scopeB, {
+      month: MONTH,
+      today: '2026-06-15',
+    })
+    expect(
+      insights.cards.filter((c) => c.id.startsWith('budget-warning')),
+    ).toHaveLength(0)
     expect(await budgetRowCount()).toBe(1) // untouched
   })
 })

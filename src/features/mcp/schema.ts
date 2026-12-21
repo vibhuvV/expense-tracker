@@ -15,6 +15,7 @@
  */
 import { z } from 'zod'
 
+import { budgetCoverageDto, budgetStatusSchema } from '../budgets/schema'
 import { savingsRateDto } from '../insights/schema'
 import {
   listQuery,
@@ -364,7 +365,8 @@ export const dashboardSummaryDto = z.object({
   budgets: z.array(
     z.object({
       category: z.string(),
-      status: z.enum(['ok', 'warning', 'over']),
+      /** The budgets feature's status — `at_limit` is exactly 100 % used. */
+      status: budgetStatusSchema,
       currency: z.string().length(3),
       budgetMinor: z
         .number()
@@ -381,8 +383,20 @@ export const dashboardSummaryDto = z.object({
         .int()
         .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
       remainingDisplay: z.string(),
+      /** FIN-02: final text from the server — why this status. */
+      reason: z.string(),
+      /** FIN-02: the category is a fixed commitment; paid exactly to its
+       * limit it reads "Paid in full" and raises no insight card. */
+      categoryIsFixed: z.boolean(),
     }),
   ),
+  /**
+   * FIN-02: per currency, how much of the month's spending sits in
+   * budgeted categories — the budgets page's own coverage figure. A
+   * currency is absent when its spending cannot be totalled safely;
+   * `coveredPercent` is null when no meaningful share exists.
+   */
+  budgetCoverage: z.array(budgetCoverageDto),
   goals: z.array(
     z.object({
       name: z.string(),

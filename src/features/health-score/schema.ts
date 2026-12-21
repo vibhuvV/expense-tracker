@@ -27,6 +27,7 @@
 import { z } from 'zod'
 
 import { isIsoDate } from '../../lib/dates'
+import { budgetStatusSchema } from '../budgets/schema'
 
 const monthInput = z
   .string()
@@ -67,12 +68,13 @@ export const healthMonthTotalsDto = z.object({
 })
 export type HealthMonthTotals = z.infer<typeof healthMonthTotalsDto>
 
-/** One budgeted category's status for the score month (budgets' AC8.2
- * statuses, reused verbatim — ok | warning | over). */
+/** One budgeted category's status for the score month: the budgets
+ * feature's AC8.2 statuses, reused verbatim (ok | warning | at_limit |
+ * over) so the score can never drift from the budgets page. */
 export const healthBudgetStatusDto = z.object({
   categoryId: z.string(),
   categoryName: z.string(),
-  status: z.enum(['ok', 'warning', 'over']),
+  status: budgetStatusSchema,
 })
 export type HealthBudgetStatus = z.infer<typeof healthBudgetStatusDto>
 

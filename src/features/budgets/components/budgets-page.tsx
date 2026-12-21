@@ -18,7 +18,11 @@ import { BUDGET_STATUS_STYLES } from './budget-status'
 import { budgetMonthQuery, invalidateBudgets } from '../client/queries'
 import { readBudgetError } from '../client/request-error'
 import { setBudgetInput } from '../schema'
-import type { BudgetProgress, UnbudgetedCategory } from '../schema'
+import type {
+  BudgetCoverage,
+  BudgetProgress,
+  UnbudgetedCategory,
+} from '../schema'
 import { removeBudget, setBudget } from '../server/functions'
 import { BudgetDialog } from './budget-dialog'
 import { BudgetHistoryDialog } from './budget-history-dialog'
@@ -34,9 +38,11 @@ interface BudgetsPageProps {
 
 /**
  * The budgets page (AC8.1–AC8.6): per-category progress for the viewed
- * month, the unbudgeted list with one-click set, and set/edit/remove.
- * The month lives in the URL; all mutations go through the feature's
- * server functions with the raw amount string — the contract parses it.
+ * month with the reason for each status, how much of the month's spending
+ * has a budget, the unbudgeted list with one-click set, and set/edit/
+ * remove. The month lives in the URL; all mutations go through the
+ * feature's server functions with the raw amount string — the contract
+ * parses it.
  */
 export function BudgetsPage({
   userId,
@@ -204,6 +210,8 @@ export function BudgetsPage({
             </p>
           )}
 
+          <BudgetCoverage coverage={data.coverage} />
+
           <section aria-label={`Budgets for ${formatMonthHeading(month)}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">Budgets</h2>
@@ -316,7 +324,15 @@ function BudgetCard({
   const Icon = appearance?.Icon ?? Wallet
   const status = BUDGET_STATUS_STYLES[budget.status]
   const over = budget.status === 'over'
-  const fullySpent = budget.remainingMinor === 0
+  const atLimit = budget.status === 'at_limit'
+  // A fixed commitment paid exactly to its limit was the plan, not a
+  // squeeze: its badge says so (AC8.4).
+  const badge =
+    atLimit && budget.categoryIsFixed ? 'Paid in full' : status.label
+  // The server's reason is printed where the amounts alone do not explain
+  // the state: a warning rests on the 80 % line, and "at limit" is neither
+  // under nor over. OK and over state themselves ("₹X left", "Over by ₹X").
+  const showReason = budget.status === 'warning' || atLimit
 
   return (
     <li>
@@ -343,9 +359,7 @@ function BudgetCard({
               <h3 id={nameId} className="font-medium wrap-anywhere">
                 {budget.categoryName}
               </h3>
-              <span className={`badge badge-sm ${status.badge}`}>
-                {status.label}
-              </span>
+              <span className={`badge badge-sm ${status.badge}`}>{badge}</span>
             </div>
             {/* The browser clamps the fill when spent passes the budget —
                 the ratio never becomes client-side float math. */}
@@ -367,8 +381,10 @@ function BudgetCard({
                   value={formatMoney(budget.budgetMinor, budget.currency)}
                 />
               </span>
-              {fullySpent ? (
-                <span className="text-base-content/60">Fully spent</span>
+              {atLimit ? (
+                <span className="text-base-content/60">
+                  Fully used — nothing over
+                </span>
               ) : over ? (
                 <span className="font-medium text-error">
                   Over by{' '}
@@ -385,6 +401,11 @@ function BudgetCard({
                 </span>
               )}
             </div>
+            {showReason && (
+              <p className="mt-1 text-sm text-base-content/70">
+                {budget.reason}
+              </p>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <BudgetHistoryDialog userId={userId} budget={budget} />
@@ -417,6 +438,58 @@ function BudgetCard({
         </div>
       </article>
     </li>
+  )
+}
+
+/**
+ * AC8.5: how much of the month's spending has a budget, per currency — the
+ * server's coverage figure, printed to one decimal. A currency with no
+ * share to report (nothing spent, or a net-refund month) prints no line.
+ * Under it, the rule readers most often get wrong: budgets count
+ * consumption only.
+ */
+function BudgetCoverage({ coverage }: { coverage: BudgetCoverage[] }) {
+  const lines = coverage.filter((entry) => entry.coveredPercent !== null)
+  return (
+    <div className="space-y-1 text-sm text-base-content/80">
+      {lines.map((entry) => {
+        const covered = entry.coveredPercent ?? 0
+        // The month's spending, when it is a number money can print: two
+        // safe parts can still add up past the safe-integer range.
+        const spendingMinor = entry.budgetedMinor + entry.unbudgetedMinor
+        const ofSpending = Number.isSafeInteger(spendingMinor) ? (
+          <>
+            {' ('}
+            <Money
+              value={formatMoney(entry.budgetedMinor, entry.currency)}
+              className="font-medium"
+            />{' '}
+            of <Money value={formatMoney(spendingMinor, entry.currency)} />)
+          </>
+        ) : null
+        return (
+          <p key={entry.currency}>
+            Budgets cover {(covered * 100).toFixed(1)}% of this month's spending
+            {ofSpending}.
+            {/* Nothing unbudgeted: the sentence ends at the share. */}
+            {entry.unbudgetedMinor > 0 ? (
+              <>
+                {' '}
+                <Money
+                  value={formatMoney(entry.unbudgetedMinor, entry.currency)}
+                  className="font-medium"
+                />{' '}
+                has no budget.
+              </>
+            ) : null}
+          </p>
+        )
+      })}
+      <p className="text-base-content/60">
+        Budgets track consumption only. Investment contributions and card
+        repayments are never counted.
+      </p>
+    </div>
   )
 }
 

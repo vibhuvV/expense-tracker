@@ -49,6 +49,7 @@ const scoreFixture: HealthScoreDto = {
         '1 of 2 budgets on track, 1 over budget — each on-track budget earns full credit, a warning half, an over budget none.',
       inputs: [
         { label: 'Budgets on track', value: '1' },
+        { label: 'At limit', value: '0' },
         { label: 'Budgets in warning', value: '0' },
         { label: 'Over budget', value: '1' },
       ],
@@ -253,5 +254,53 @@ test('"How this is calculated" expands with the weights and thresholds', async (
     .toBeVisible()
   await expect
     .element(page.getByText(/net-worth change over 6 months/))
+    .toBeVisible()
+})
+
+test('AC16.4: the published formula says a budget used exactly to its limit counts as on track', async () => {
+  renderCard()
+
+  await page.getByText('How this is calculated').click()
+  await expect
+    .element(
+      page.getByText(
+        /each on-track budget earns full credit \(a budget used exactly to its limit counts as on track\)/,
+      ),
+    )
+    .toBeVisible()
+})
+
+test('AC16.4: a budget at its limit is listed in the inputs, at full points, with the reason', async () => {
+  renderCard({
+    ...scoreFixture,
+    total: 78.5, // +10: budget discipline 10 → 20
+    components: scoreFixture.components.map((component) =>
+      component.id === 'budget-discipline'
+        ? {
+            ...component,
+            points: 20,
+            status: 'ok',
+            reason:
+              '1 of 1 budget on track — each on-track budget earns full credit, a warning half, an over budget none. A budget used exactly to its limit counts as on track.',
+            inputs: [
+              { label: 'Budgets on track', value: '1' },
+              { label: 'At limit', value: '1' },
+              { label: 'Budgets in warning', value: '0' },
+              { label: 'Over budget', value: '0' },
+            ],
+          }
+        : component,
+    ),
+  })
+
+  await page.getByText('Budget discipline').first().click()
+  await expect.element(page.getByText('20 / 20')).toBeVisible()
+  await expect.element(page.getByText('At limit').first()).toBeVisible()
+  await expect
+    .element(
+      page.getByText(
+        '1 of 1 budget on track — each on-track budget earns full credit, a warning half, an over budget none. A budget used exactly to its limit counts as on track.',
+      ),
+    )
     .toBeVisible()
 })

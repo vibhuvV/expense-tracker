@@ -228,10 +228,12 @@ export const ruleExpenseDto = z.object({
 export type RuleExpense = z.infer<typeof ruleExpenseDto>
 
 /**
- * One budgeted category's month status (Phase 6, AC8.4 — the budget-warning
- * rule's input). Spent and budget are the SAME currency (never compared
- * across currencies, ADR-0005); the rule derives ok/warning/over with the
- * budgets feature's integer-exact thresholds.
+ * One budgeted category's month status (Phase 6, AC8.4 — the budget-rule's
+ * input). Spent and budget are the SAME currency (never compared across
+ * currencies, ADR-0005); the rule derives ok/warning/at_limit/over with
+ * the budgets feature's integer-exact thresholds. `categoryIsFixed` is the
+ * category's fixed/variable flag (AC2.7): a fixed commitment paid exactly
+ * to its limit raises no card (FIN-02).
  */
 export const ruleBudgetDto = z.object({
   categoryId: z.string(),
@@ -239,6 +241,7 @@ export const ruleBudgetDto = z.object({
   currency: z.string().length(3),
   budgetMinor: safeAmount,
   spentMinor: safeAmount,
+  categoryIsFixed: z.boolean(),
 })
 export type RuleBudget = z.infer<typeof ruleBudgetDto>
 

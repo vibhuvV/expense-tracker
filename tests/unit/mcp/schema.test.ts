@@ -20,6 +20,11 @@ import {
   mcpReceiptDto,
   mcpTransactionEntryDto,
 } from '../../../src/features/mcp/schema'
+import {
+  budgetCoverageDto,
+  budgetStatusSchema,
+} from '../../../src/features/budgets/schema'
+import { healthBudgetStatusDto } from '../../../src/features/health-score/schema'
 import { isIsoDate } from '../../../src/lib/dates'
 
 /** A minimal valid call — one field varied per case. */
@@ -330,6 +335,83 @@ describe('dashboardSummaryDto — incomeAfterSpendingAndInvestments (FIN-01)', (
       shape.incomeAfterSpendingAndInvestments.parse(undefined),
     ).toThrow()
     expect(shape.incomeAfterSpendingAndInvestments.parse([])).toEqual([])
+  })
+})
+
+describe('dashboardSummaryDto — budgets (FIN-02)', () => {
+  const budgetRow = dashboardSummaryDto.shape.budgets.element
+  /** Pocket Money, ₹10,000 of ₹10,000 — the roadmap's at-limit row. */
+  const atLimit = {
+    category: 'Pocket Money',
+    status: 'at_limit',
+    currency: 'INR',
+    budgetMinor: 10_00_000,
+    budgetDisplay: '₹10,000.00',
+    spentMinor: 10_00_000,
+    spentDisplay: '₹10,000.00',
+    remainingMinor: 0,
+    remainingDisplay: '₹0.00',
+    reason: 'Fully used — ₹10,000.00 of ₹10,000.00. Anything more is over.',
+    categoryIsFixed: false,
+  }
+
+  test('a budget spent exactly to its limit is at_limit on the wire, not over', () => {
+    expect(budgetRow.parse(atLimit)).toEqual(atLimit)
+    expect(budgetStatusSchema.options).toEqual([
+      'ok',
+      'warning',
+      'at_limit',
+      'over',
+    ])
+  })
+
+  test('the status enum is the budgets contract — one list, reused by the health score', () => {
+    expect(budgetRow.shape.status).toBe(budgetStatusSchema)
+    expect(healthBudgetStatusDto.shape.status).toBe(budgetStatusSchema)
+  })
+
+  test('reason and the fixed flag are required, never defaulted', () => {
+    expect(() => budgetRow.parse({ ...atLimit, reason: undefined })).toThrow()
+    expect(() =>
+      budgetRow.parse({ ...atLimit, categoryIsFixed: undefined }),
+    ).toThrow()
+    expect(() =>
+      budgetRow.parse({ ...atLimit, categoryIsFixed: 'no' }),
+    ).toThrow()
+  })
+
+  test('budgetCoverage is required, reuses the budgets contract and may be empty', () => {
+    const coverage = dashboardSummaryDto.shape.budgetCoverage
+    expect(coverage.element).toBe(budgetCoverageDto)
+    expect(coverage.parse([])).toEqual([])
+    expect(
+      coverage.parse([
+        {
+          currency: 'INR',
+          budgetedMinor: 42_68_305,
+          unbudgetedMinor: 10_90_000,
+          coveredPercent: 42_68_305 / 53_58_305,
+        },
+        // A month with no share to report.
+        {
+          currency: 'USD',
+          budgetedMinor: 0,
+          unbudgetedMinor: 0,
+          coveredPercent: null,
+        },
+      ]),
+    ).toHaveLength(2)
+    expect(() =>
+      coverage.parse([
+        {
+          currency: 'INR',
+          budgetedMinor: 1,
+          unbudgetedMinor: 1,
+          coveredPercent: 1.5,
+        },
+      ]),
+    ).toThrow()
+    expect(() => coverage.parse(undefined)).toThrow()
   })
 })
 
