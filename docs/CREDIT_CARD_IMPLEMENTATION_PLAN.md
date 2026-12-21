@@ -20,6 +20,10 @@ Outstanding includes unbilled activity. Never present it as a statement amount d
 | Card purchase refund | 0 | − | 0 | − |
 | Opening amount owed | 0 | 0 | 0 | Initial value |
 
+The authoritative sign table has since moved to [Architecture §8, "Reporting
+contract"](ARCHITECTURE.md) (FIN-01) — the table above is the original proposal, kept for the
+plan's history.
+
 Use the event date in the user's calendar. Net savings remains income less spending under
 current category rules. Leave investments and SIP classification unchanged. Cash flow covers
 recorded movements only. Mark it incomplete when expenses have unknown payment methods.

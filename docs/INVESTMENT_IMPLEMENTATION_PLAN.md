@@ -69,6 +69,10 @@ Leave manual net worth accounts unchanged.
 | Monthly SIP | 0 | 0 | ₹25,000 | −₹25,000 |
 | One-time investment | 0 | 0 | ₹5,000 | −₹5,000 |
 
+The authoritative sign table has since moved to [Architecture §8, "Reporting
+contract"](ARCHITECTURE.md) (FIN-01) — the example above is the original proposal, kept for the
+plan's history.
+
 **Acceptance** — Show ₹60,000 net savings, a 60% savings rate and ₹30,000 net cash inflow.
 Never add contributions to savings twice. Retain the zero-income guard and currency separation.
 

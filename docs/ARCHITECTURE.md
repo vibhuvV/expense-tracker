@@ -412,6 +412,71 @@ Aggregates are computed in SQL, never in JavaScript loops (ADR-0002). Read model
 - **Health score** (`features/health-score/`) is a pure function: savings rate 40, budget discipline 20, fixed-cost burden 15, subscription load 10, net-worth momentum 15 — the subscription-load component replaced the subscription-audit insight card (BACKLOG #39). Missing data gives a neutral score for that component, explained in the UI.
 - **Net worth.** Current balances = latest snapshot per account (`distinct on (account_id) … order by as_of_date desc`). History = monthly points from a `generate_series` date axis joined to each account's latest snapshot on or before the date.
 
+### Reporting contract
+
+The ONE definition of what a recorded row means for money is `src/db/reporting.ts`
+(`isContribution`, `isSpending`, `signedExpenseMinor`, `spendingMinor`, `cashFlowMinor`,
+`debtMinor`). Every reader — dashboard, budgets, calendar, CSV export, the paginated list and MCP —
+composes those expressions; no surface keeps its own sign rule, so two surfaces cannot disagree.
+The contract below holds per currency, per calendar month in the user's time zone, live rows only
+(`deleted_at is null`). It replaces the partial tables in the
+[credit card](CREDIT_CARD_IMPLEMENTATION_PLAN.md) and [investment](INVESTMENT_IMPLEMENTATION_PLAN.md)
+plans; a contract test suite (`tests/server/reporting-contract.server.test.ts`, one December
+fixture) holds every surface to the same numbers.
+
+| Recorded row | Income | Consumption | Contributions | Cash & Bank flow | Card debt |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Income | + | 0 | 0 | + | 0 |
+| Cash & Bank expense | 0 | + | 0 | − | 0 |
+| Card expense (purchase, fee, interest) | 0 | + | 0 | 0 | + |
+| Contribution in an investment category, after opt-in | 0 | 0 | + | − from Cash & Bank, 0 on a card | + on a card |
+| Card refund | 0 | − | − for a refunded contribution | 0 | − |
+| Repayment (transfer) | 0 | 0 | 0 | − | − |
+| Expense with an unknown payment method | 0 | + | + for a contribution | 0, and the total is marked incomplete | 0 |
+| Goal entry | 0 | 0 | 0 | 0 | 0 |
+
+The figures derived from it:
+
+| Figure | Wire name | Definition |
+| --- | --- | --- |
+| Income | `kpis.income` | Sum of income rows. |
+| Consumption | `kpis.expenses` | Sum of spending rows; a refund is negative in the month received. |
+| Investment contributions | `investments` | Sum of contribution rows. Before opt-in it is an estimate from current category flags and the rows stay in consumption. |
+| Net savings | `kpis.savings` | Income − consumption. Includes contributions after opt-in. |
+| Income after spending and investments | `afterSpendingAndInvestments` (dashboard), `incomeAfterSpendingAndInvestments` (MCP) | Savings − contributions. Present only after opt-in; before goals, upcoming bills and opening balances; never a balance. |
+| Savings rate | `kpis.savingsRate` | Savings ÷ income; null when income is zero. |
+| Recorded Cash & Bank flow | `cashFlow` | Income − Cash & Bank expenses − Cash & Bank contributions − repayments. |
+| Card outstanding | `outstandingMinor` | Opening amount + card activity from the opening date through the chosen day. Includes unbilled activity; never an amount due. |
+
+**Completeness.** A period is complete for cash flow when no expense has an unknown payment method
+(`cashFlow[].unknownExpenseCount`). Nothing is synced, so "last sync" does not apply. Money is never
+invented to close a gap: an unknown method still counts as spending and contributes nothing to cash
+flow.
+
+**Reporting glossary.** *Consumption* — spending that is not an investment contribution; refunds
+reverse it in the month received. *Contribution* — an expense in an investment category, counted
+only after the per-user opt-in; before opt-in the same rows stay in consumption and the dashboard
+shows an estimate. *Income after spending and investments* — net savings minus the month's
+contributions; the money left before goals and upcoming bills, not an account balance. *Recorded
+Cash & Bank flow* — the movement of the single built-in Cash & Bank account during the month, which
+has no stored or displayed balance. *Card outstanding* — opening amount plus card activity from the
+opening date onward, including unbilled activity; never presented as a statement amount due.
+*Complete* — no expense in the period lacks a payment method, so cash flow is not understated.
+
+### Mutation protection (idempotency inventory)
+
+What keeps a recorded figure from being written twice (FIN-01):
+
+| Operation | Protection |
+| --- | --- |
+| MCP add and bulk add | Request-id ledger; claim and write in one transaction; a failed bulk rolls back. |
+| Recurring materialiser | Unique `(rule_id, due_date)`; ledger row inserted first; guarded by `users.last_recurring_run_on`. |
+| MCP payment edits | `expectedUpdatedAt`; a stale row rolls back the batch. |
+| Payment repair apply and undo | Request id and review digest. |
+| Card settings | `expectedRevision`. |
+| Rules, budgets, goals, net worth | Per-user advisory lock inside the write transaction. |
+| Browser transaction edits | None — the later save wins. Accepted for a single owner; revisit with shared accounts. |
+
 ## 9. Errors, logging, caching
 
 **Errors.** `AppError(code, message, { fieldErrors })` with codes `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION`, `CONFLICT`, `RATE_LIMITED`. Middleware maps them to `{ code, message, requestId }` with the right HTTP status. Unexpected errors become a generic message plus a logged request id; stack traces never reach the client. Forms show `fieldErrors` inline; everything else shows a daisyUI alert or toast.
