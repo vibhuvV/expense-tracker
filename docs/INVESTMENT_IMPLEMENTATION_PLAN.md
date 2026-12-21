@@ -38,6 +38,9 @@ Leave manual net worth accounts unchanged.
 - In total, 19 of 20 journeys passed across runs. The PWA install test reported `in-incognito`.
   Its unchanged assertions passed separately in a temporary non-incognito profile. The full suite
   still needs a single clean run with the pinned browser in CI.
+- The first combined pre-push run passed 1,358 tests and hit the default 15-second limit on a
+  dashboard refund browser test. Extended the optional slow-host setting to match the standalone
+  client run (60 seconds). Default local and CI timeouts remain unchanged.
 - No production migration, deployment, ChatGPT refresh or live-account testing performed.
   The historical review loads all matching records for one account to verify a single snapshot.
   Large histories may take longer to display.

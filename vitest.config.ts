@@ -49,6 +49,7 @@ export default defineConfig({
       defineProject({
         test: {
           name: 'client',
+          ...(slowHost ? { testTimeout: 60_000 } : {}),
           include: ['tests/client/**/*.test.{ts,tsx}'],
           browser: {
             enabled: true,
