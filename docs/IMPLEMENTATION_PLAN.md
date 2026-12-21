@@ -5,6 +5,10 @@ Tick the progress table at the end when a phase is done, and append a five-line 
 
 Next proposal after credit cards — [Investment contributions and spending](INVESTMENT_IMPLEMENTATION_PLAN.md).
 
+Next proposal after investment reporting — the [P0 implementation plans](P0_IMPLEMENTATION_PLANS.md)
+(reporting contract, budget status, rollover and annual budgets, upcoming obligations), from the
+[product roadmap](NEW_FEATURES_PRD.md). Proposed; awaiting owner approval.
+
 ## How each phase runs
 
 1. The orchestrator turns the task table into briefs and assigns owners ([docs/AGENTS.md](AGENTS.md)).
