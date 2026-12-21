@@ -152,19 +152,21 @@ export function KpiCards({
             <AmountLines totals={kpis.savings} signed />
           </div>
           {afterSpendingAndInvestments && (
-            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-t border-white/20 pt-4">
-              <div className="min-w-0">
-                <h3 className="text-sm font-medium">
-                  After spending and investments
-                </h3>
-                <p className="mt-1 text-xs text-white/70">
-                  Income left after consumption and this month's contributions —
-                  before goals and upcoming bills. Not your account balance.
-                </p>
-              </div>
-              <div className="min-w-0 text-lg font-semibold tabular-nums">
+            // Stacked like the savings block above: AmountLines sizes its
+            // text in container-query units, so its wrapper must span the
+            // panel's full width — a content-sized flex cell would compute
+            // a zero-height line.
+            <div className="space-y-1 border-t border-white/20 pt-4">
+              <h3 className="text-sm font-medium">
+                After spending and investments
+              </h3>
+              <div className="text-lg font-semibold tabular-nums">
                 <AmountLines totals={afterSpendingAndInvestments} />
               </div>
+              <p className="text-xs text-white/70">
+                Income left after consumption and this month's contributions —
+                before goals and upcoming bills. Not your account balance.
+              </p>
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/20 pt-4">

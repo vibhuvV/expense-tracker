@@ -217,12 +217,16 @@ test('review a SIP and open its monthly contribution from the dashboard', async 
   await dialog.getByLabel('Refund to this card').check()
   await save()
 
-  // 5,000 SIP + 300 purchase − 25 refund: consumption counts each row once,
-  // and only the repayment moves recorded cash.
+  // 5,000 SIP + 300 purchase − 25 refund: each row counts exactly once —
+  // the SIP as a contribution (investments), the card rows as consumption
+  // (300 − 25), the residual absorbing both, and only the repayment moving
+  // recorded cash.
   await page.goto('/dashboard')
-  await expect(
-    page.getByText('₹5,275.00', { exact: true }).first(),
-  ).toBeVisible()
+  // ₹275 shows twice: the Expenses KPI and its "new" month-over-month badge.
+  await expect(kpis.getByText('₹275.00', { exact: true }).first()).toBeVisible()
+  await expect(kpis.getByText('₹5,000.00', { exact: true })).toBeVisible()
+  await expect(kpis.getByText('-₹5,275.00', { exact: true })).toBeVisible()
   const cashFlow = page.getByRole('region', { name: 'Cash & Bank flow' })
-  await expect(cashFlow.getByText('-₹1,000.00', { exact: true })).toBeVisible()
+  // Both the SIP (5,000) and the repayment (1,000) leave Cash & Bank.
+  await expect(cashFlow.getByText('-₹6,000.00', { exact: true })).toBeVisible()
 })
