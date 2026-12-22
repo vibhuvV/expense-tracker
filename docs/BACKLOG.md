@@ -84,7 +84,7 @@ Record task outcomes and timing with consent. Leave financial details out of stu
 These are proposed experiments, not observed results. Use sample data until privacy work (#20) and release gates (#26, #37 and Phase 9) are addressed.
 
 **Keep optional work separate.** Prioritize corrections to automatically posted bills (#5) if people repeatedly find incorrect entries.
-Try annual budgets (#10) when irregular expenses cause surprises. Defer dashboard customization (#50) until people can identify information they repeatedly struggle to find.
+Annual budgets and rollover (#10) are delivered by BUD-01. Defer dashboard customization (#50) until people can identify information they repeatedly struggle to find.
 
 ## Idea register
 
@@ -99,7 +99,7 @@ Try annual budgets (#10) when irregular expenses cause surprises. Defer dashboar
 | 7 | Per-rule month-end policy (clamp versus skip) and "every N" interval | Clamp covers the known cases; interval needs UI and tests | Phase 4 |
 | 8 | Treat investment categories as savings (toggle for savings rate and health score) | Spec counts them as spending (assumption A7) | Phase 5 |
 | 9 | Bill reminders by email or push, from the upcoming projection | No notifications in iteration 1 | Phases 4 and 9 |
-| 10 | Yearly budgets and budget rollover | Monthly budgets only | Phase 6 |
+| 10 | ~~Yearly budgets and budget rollover~~ **Retired by BUD-01** (`phase/13-budget-periods`): a budget has a period kind — monthly (default), rollover or annual — with the allowance derived on read (ADR-0019; PRD AC8.7–AC8.10). Negative carry-forward, a custom year start and manual allowance adjustments stay deferred ([P0 plans](P0_IMPLEMENTATION_PLANS.md) §6) | Monthly stays the default; existing budgets are unchanged until their owner opts in | Retired by BUD-01 |
 | 11 | PostgreSQL row-level security as defence in depth | Application-layer ownership is enforced and tested; RLS can be added without changing queries | — |
 | 12 | Upgrades: Drizzle v1 when it becomes `latest`; TypeScript 7 when typescript-eslint supports it; an automated update bot afterwards | Pinned on purpose (ADR-0012) | — |
 | 13 | Production email provider and sending domain (with its own ADR) | Chosen at deployment | Phase 9 |

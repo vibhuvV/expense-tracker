@@ -46,7 +46,7 @@ See the [delivery plan](CREDIT_CARD_IMPLEMENTATION_PLAN.md) and [ADR-0018](DECIS
 | A6 | Month-end policy: a rule on the 29th–31st runs on the last day of a shorter month, then returns to the original day. |
 | A7 | Until opt-in, investment outflows count as spending. After opt-in, savings equal income minus consumption spending. Savings include contributions. Divide savings by income for the savings rate, leaving it undefined at zero income. |
 | A8 | Transactions are not linked to net-worth accounts in iteration 1. |
-| A9 | Budgets are monthly, per expense category; changes apply from the current month on. |
+| A9 | Budgets are per expense category with a period kind — monthly by default; rollover or annual on opt-in; changes apply from the current month on. Allowances are derived on read, so a backdated transaction recalculates later carried allowance; the forms warn, they do not block. |
 | A10 | A transaction has a calendar day, not a time. Days are interpreted in the user's timezone (default Asia/Kolkata). |
 
 ## 5. Features, stories and acceptance criteria
@@ -139,12 +139,16 @@ sign in with Google · keep a public deployment closed to strangers.
 
 ### F8 Budgets
 
-- **AC8.1** Set, edit and remove a monthly budget per expense category.
-- **AC8.2** Per category: budget, spent, remaining and a progress bar. States, computed in integer paise and never from rounded percentages: OK (< 80 % used), Warning (≥ 80 % and < 100 %), At limit (exactly 100 % — not an overrun), Over (> 100 %). Every budget carries a plain-language reason for its state, composed on the server and shown wherever the state is. A zero budget cannot be stored; a zero budget with no spending is not an overrun, and with any spending it is over.
-- **AC8.3** A change applies from the current month on; earlier months keep the value they had.
+- **AC8.1** Set, edit and remove a budget per expense category. A budget remains one row per category per month and carries a period kind — `monthly` (reset, the default), `rollover` or `annual`, mutually exclusive. Existing budgets behave exactly as they do today until their owner opts in.
+- **AC8.2** Per category: budget, spent, remaining and a progress bar. The state and the remaining figure compare spend with the allowance — base plus carried-in for a rollover budget, the limit otherwise (AC8.7, AC8.8). States, computed in integer paise and never from rounded percentages: OK (< 80 % used), Warning (≥ 80 % and < 100 %), At limit (exactly 100 % — not an overrun), Over (> 100 %). Every budget carries a plain-language reason for its state, composed on the server and shown wherever the state is. A zero budget cannot be stored; a zero budget with no spending is not an overrun, and with any spending it is over.
+- **AC8.3** A change applies from the current month on; earlier months keep the value they had, and past months are refused. An amount edit keeps the current month. Switching the period defaults to the next month — a period changed mid-month has ambiguous carry — though the server still accepts the current month when a client sends it.
 - **AC8.4** The dashboard shows a budget summary and budget cards: a warning card from 80 %, a critical card when a budget is exceeded, and an informational card when a budget is used exactly to its limit. A fixed commitment (a category marked fixed) that is paid exactly to its limit raises no card.
 - **AC8.5** Unbudgeted categories are listed with their spend and a one-click "Set budget". The page states how much of the month's spending has a budget and how much does not, and that budgets count consumption only: investment contributions and card repayments are never counted.
 - **AC8.6** Budgets of archived categories are hidden and not counted.
+- **AC8.7** A rollover budget carries unused allowance into the next month. Contiguous rollover rows for one category form a run; months before the run never contribute, and the run's first row carries an explicit opening carry-in typed by the user (default zero, never computed). Each month of the run: allowance = carry-in + base; carry-out = max(0, allowance − spend), clipped to an optional cap; only a positive remainder carries, and a deficit resets to zero next month. The travel fixture pins this in paise: base 5,000, opening 0, nothing spent for two months, then 12,000 spent in the third — carry-in 10,000, allowance 15,000, carry-out 3,000, and the fourth month's allowance is 8,000.
+- **AC8.8** An annual budget limits the calendar year containing the viewed month: spend counts from 1 January through the end of the viewed month, including months before the row existed; the allowance is the limit, and nothing carries. The dialog suggests funding limit ÷ 12 a month, rounded to the paisa, and shows pace — used against the months elapsed (1–12). Switching to annual defaults to next January; choosing the current year is deliberate, and the preview shows the year-to-date spend.
+- **AC8.9** Every reader agrees on the allowance: the budget card, the dashboard strip, the insight rule, the health score and MCP show the same breakdown — base plus carried in — from the same derived figures. The budget card states that carried allowance is permission to spend, not money set aside.
+- **AC8.10** Adding or editing a transaction dated in an earlier month shows a non-blocking warning: past reports and any carried budget allowance from that month onward are recalculated. The warning never blocks the save.
 
 ### F9 "Where can I cut?"
 

@@ -23,6 +23,7 @@ To add one: copy the template, use the next number, link it from the table, and 
 | [0016](0016-calendar-day-grid-read-model.md) | /calendar day-grid read model | accepted |
 | [0017](0017-external-mcp-surface.md) | External MCP surface (OAuth resource model) | accepted |
 | [0018](0018-credit-card-repayments.md) | Credit card purchases and repayments | proposed |
+| [0019](0019-derived-budget-allowance.md) | Derived budget allowance (BUD-01 rollover and annual) | accepted |
 
 **Amended 2026-12-11:** [0009](0009-feature-folders-and-service-layer.md) appendix — testing seam (signatures unchanged; connection substitution); [0013](0013-test-strategy.md) — the `vi.mock` idiom binding server tests to the harness pool (task 1.7).
 
