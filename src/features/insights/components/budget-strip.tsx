@@ -117,10 +117,10 @@ export function BudgetStrip({
                       annual one measures the year to date (only when the
                       carry is non-zero; monthly rows keep the bare line). */}
                   {budget.periodKind === 'rollover' &&
-                    (budget.carryInMinor ?? 0) > 0 && (
+                    budget.carryInMinor > 0 && (
                       <p className="text-xs text-base-content/60">
                         includes{' '}
-                        {formatMoney(budget.carryInMinor ?? 0, budget.currency)}{' '}
+                        {formatMoney(budget.carryInMinor, budget.currency)}{' '}
                         carried in
                       </p>
                     )}

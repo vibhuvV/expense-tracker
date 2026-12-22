@@ -239,6 +239,10 @@ Slice a is tasks 4.1–4.10 with rollover only; slice b reopens 4.3, 4.6, 4.7 an
   index; cap nothing silently — an unreasonable history should fail loudly, not miscompute.
 - Two features change one wire shape. FIN-02 lands first; this plan only adds nullable-or-constant
   fields.
+- Known limitation, accepted at review: the dialog's annual preview shows the year-to-date spend only
+  when EDITING an annual row (the wire carries it there). A fresh switch to annual cannot show YTD
+  client-side because no annual fold exists for that category yet; the preview then shows the funding
+  figure only. A follow-up could put the month's YTD on the unbudgeted read.
 
 ## Rollback
 

@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 import { Modal } from '../../../components/modal'
 import { formatMonthHeading } from '../../../components/format'
-import { formatMoney, parseAmount } from '../../../lib/money'
+import { AmountParseError, formatMoney, parseAmount } from '../../../lib/money'
 import { budgetPeriodKindSchema, type BudgetPeriodKind } from '../contracts'
 import {
   budgetMonthOptions,
@@ -239,7 +239,13 @@ export function BudgetDialog({
   const [capTouched, setCapTouched] = useState(false)
   const editing = budget !== undefined
   const title = editing ? 'Edit budget' : 'Set budget'
-  const monthOptions = budgetMonthOptions(currentMonth, month)
+  // The horizon must reach every default a period switch can select (the
+  // furthest is annual's next January) — a controlled select whose value
+  // has no option would silently render with no match.
+  const monthOptions = budgetMonthOptions(
+    currentMonth,
+    defaultPeriodMonth('annual', month),
+  )
   const clearField = (name: string) => {
     if (fields[name]) setFields((previous) => ({ ...previous, [name]: '' }))
     if (message) setMessage(undefined)
@@ -640,14 +646,30 @@ export function BudgetDialog({
                         chosenMonth: values.month,
                       })
                     let preview: string | undefined
+                    // The untouched carry field holds '0': parse it
+                    // zero-tolerantly (parseAmount alone rejects zero with
+                    // AmountParseError('zero'), which would swallow the whole
+                    // preview in the catch below — the common case is a new
+                    // rollover budget with no carry typed yet).
+                    const carryMinor = () => {
+                      try {
+                        return parseAmount(values.openingCarry)
+                      } catch (error) {
+                        if (
+                          error instanceof AmountParseError &&
+                          error.reason === 'zero'
+                        ) {
+                          return 0
+                        }
+                        throw error
+                      }
+                    }
                     try {
                       preview = budgetPreviewLine({
                         periodKind: values.periodKind,
                         amountMinor: parseAmount(values.amount),
                         openingCarryMinor:
-                          values.periodKind === 'rollover'
-                            ? parseAmount(values.openingCarry)
-                            : 0,
+                          values.periodKind === 'rollover' ? carryMinor() : 0,
                         month: values.month,
                         currency: budget?.currency ?? 'INR',
                         yearToDate:

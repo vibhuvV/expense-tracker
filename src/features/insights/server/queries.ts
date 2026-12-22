@@ -313,11 +313,10 @@ export async function monthInsights(
     budgetMinor: budget.budgetMinor,
     spentMinor: budget.spentMinor,
     categoryIsFixed: budget.categoryIsFixed,
-    // BUD-01: the period fields the card's words need. assemble.ts always
-    // puts them on the seam's wire; the fallbacks are its documented monthly
-    // constants for a row without a period fold.
-    periodKind: budget.periodKind ?? 'monthly',
-    carryInMinor: budget.carryInMinor ?? 0,
+    // BUD-01: the period fields the card's words need — always on the
+    // seam's wire (assemble.ts writes them for every budget).
+    periodKind: budget.periodKind,
+    carryInMinor: budget.carryInMinor,
   }))
   return { month, cards: runInsightRules(buildReadModel(rows, budgets)) }
 }

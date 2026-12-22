@@ -18,7 +18,7 @@
  * byte-identical to the pre-BUD-01 text.
  */
 import { budgetStatus } from '../../budgets/status'
-import { formatMoney } from '../../../lib/money'
+import { formatMoney, sumMinor } from '../../../lib/money'
 import type { InsightCard, InsightSeverity, InsightsReadModel } from '../schema'
 import { budgetsLink } from './links'
 import { RULE_IDS } from './thresholds'
@@ -43,10 +43,16 @@ export function budgetWarningRule(model: InsightsReadModel): InsightCard[] {
     const limit = formatMoney(budget.budgetMinor, budget.currency)
     // What the spend is measured against, in words (BUD-01 plan §Readers):
     // the allowance with its carried-in part for a rollover month, year-to-
-    // date framing for an annual one; monthly stays exactly as before.
+    // date framing for an annual one; monthly stays exactly as before. A
+    // zero carry-in reads as a plain allowance — the dashboard strip
+    // suppresses its line the same way, so the two readers word it alike.
+    const carriedIn =
+      budget.periodKind === 'rollover' && budget.carryInMinor > 0
+        ? ` (${formatMoney(budget.carryInMinor, budget.currency)} carried in)`
+        : ''
     const subject =
       budget.periodKind === 'rollover'
-        ? `${budget.categoryName} budget allowance (${formatMoney(budget.carryInMinor, budget.currency)} carried in)`
+        ? `${budget.categoryName} budget allowance${carriedIn}`
         : budget.periodKind === 'annual'
           ? `${budget.categoryName} annual budget, year to date`
           : `${budget.categoryName} budget`
@@ -69,10 +75,10 @@ export function budgetWarningRule(model: InsightsReadModel): InsightCard[] {
             : `${budget.categoryName} budget reached 80%`,
       body:
         status === 'over'
-          ? `You've spent ${spent} of your ${limit} ${subject} — ${formatMoney(budget.spentMinor - budget.budgetMinor, budget.currency)} over.`
+          ? `You've spent ${spent} of your ${limit} ${subject} — ${formatMoney(sumMinor(budget.spentMinor, -budget.budgetMinor), budget.currency)} over.`
           : status === 'at_limit'
             ? `You've spent ${spent} of your ${limit} ${subject} — exactly at the limit, not over it. Anything more is an overrun.`
-            : `You've spent ${spent} of your ${limit} ${subject} — ${formatMoney(budget.budgetMinor - budget.spentMinor, budget.currency)} left${budget.periodKind === 'monthly' ? ' this month' : ''}.`,
+            : `You've spent ${spent} of your ${limit} ${subject} — ${formatMoney(sumMinor(budget.budgetMinor, -budget.spentMinor), budget.currency)} left${budget.periodKind === 'monthly' ? ' this month' : ''}.`,
       reason:
         'This card appears when a category spends 80% or more of its budget: a warning from 80%, an informational note at exactly 100% (used to the limit, not over) and a critical card above 100%.',
       link: budgetsLink(model.month),

@@ -310,6 +310,25 @@ describe('budgetWarningRule: period-aware copy (BUD-01, plan §Readers)', () => 
     )
   })
 
+  test('a rollover month with zero carry-in reads as a plain allowance (like the strip)', () => {
+    // ₹10,000.00 of a ₹12,000.00 allowance (no carry) = above 80 % →
+    // warning, and the sentence carries no "(₹0.00 carried in)" part.
+    const cards = budgetWarningRule(
+      emptyModel({
+        budgets: [
+          budget('travel', 1_000_000, 1_200_000, 'INR', false, {
+            periodKind: 'rollover',
+            carryInMinor: 0,
+          }),
+        ],
+      }),
+    )
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.body).toBe(
+      "You've spent ₹10,000.00 of your ₹12,000.00 travel budget allowance — ₹2,000.00 left.",
+    )
+  })
+
   test('an annual budget frames spend as year to date', () => {
     // ₹48,000.00 of the ₹60,000.00 year limit = exactly 80 % → warning.
     const cards = budgetWarningRule(

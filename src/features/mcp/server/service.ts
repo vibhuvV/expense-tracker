@@ -758,27 +758,24 @@ export async function getMcpDashboardSummary(
       reason: budget.reason,
       categoryIsFixed: budget.categoryIsFixed,
       // BUD-01 (D7): the allowance's parts on the wire, additive — a reader
-      // that ignores them still compares spent with budgetMinor. assemble.ts
-      // always puts the period fields on the seam's wire; the fallbacks are
-      // its documented monthly constants for a row without a period fold.
-      periodKind: budget.periodKind ?? 'monthly',
-      baseMinor: budget.baseMinor ?? budget.budgetMinor,
-      baseDisplay: formatMoney(
-        budget.baseMinor ?? budget.budgetMinor,
-        budget.currency,
-      ),
-      carryInMinor: budget.carryInMinor ?? 0,
-      carryInDisplay: formatMoney(budget.carryInMinor ?? 0, budget.currency),
-      carryOutMinor: budget.carriesOutMinor ?? null,
+      // that ignores them still compares spent with budgetMinor. The fields
+      // are always on the seam's wire (assemble.ts writes them for every
+      // budget); the MCP schema keeps them optional-in-type so pre-BUD-01
+      // fixtures keep parsing.
+      periodKind: budget.periodKind,
+      baseMinor: budget.baseMinor,
+      baseDisplay: formatMoney(budget.baseMinor, budget.currency),
+      carryInMinor: budget.carryInMinor,
+      carryInDisplay: formatMoney(budget.carryInMinor, budget.currency),
+      carryOutMinor: budget.carriesOutMinor,
       carryOutDisplay:
-        budget.carriesOutMinor === null || budget.carriesOutMinor === undefined
+        budget.carriesOutMinor === null
           ? null
           : formatMoney(budget.carriesOutMinor, budget.currency),
-      annualMonthsElapsed: budget.annualMonthsElapsed ?? null,
-      monthlyFundingMinor: budget.monthlyFundingMinor ?? null,
+      annualMonthsElapsed: budget.annualMonthsElapsed,
+      monthlyFundingMinor: budget.monthlyFundingMinor,
       monthlyFundingDisplay:
-        budget.monthlyFundingMinor === null ||
-        budget.monthlyFundingMinor === undefined
+        budget.monthlyFundingMinor === null
           ? null
           : formatMoney(budget.monthlyFundingMinor, budget.currency),
       text: budgetText(budget),

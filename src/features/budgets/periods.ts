@@ -11,9 +11,11 @@
  * - A run starts at the first month whose GOVERNING row (the greatest
  *   effective_from ≤ that month, never an archived one — the same rule
  *   listEffectiveForMonth applies) is rollover after a month governed by
- *   nothing or by another period. Archived rows stop governing (ADR-0015),
- *   so a gap opens where the only candidate rows are archived — months
- *   before the run never contribute.
+ *   nothing or by another period. Archived rows are dropped before the
+ *   walk (ADR-0015): the last live row keeps governing the months it
+ *   covered, so a run CONTINUES across a mid-run archived row — a run
+ *   begins only where no live row governs before it, and months before
+ *   the run never contribute.
  * - The run's FIRST row supplies the explicit opening carry-in; mid-run
  *   rows never re-open it (their opening column is kept 0 by the service).
  * - Per month of a run: allowance = carry-in + base; carry-out =
@@ -38,8 +40,8 @@ import { mulDivRound, sumMinor } from '../../lib/money'
 
 import type { BudgetPeriodKind } from './contracts'
 
-/** One budget row as the fold reads it (the caller's row history,
- * archived rows included — they stop governing but end runs). */
+/** One budget row as the fold reads it (the caller's row history; archived
+ * rows may appear but never govern — they are dropped before the walk). */
 export interface BudgetPeriodRow {
   /** First day of the month this row governs (ISO `YYYY-MM-DD`). */
   effectiveFrom: string

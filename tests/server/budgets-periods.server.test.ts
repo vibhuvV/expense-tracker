@@ -831,26 +831,44 @@ describe('annual budgets (D6)', () => {
     })
   })
 
-  test('switching to annual defaults to NEXT January (D6); December keeps its monthly row', async () => {
+  test('switching to annual defaults to NEXT January (D6) — even mid-year; December keeps its monthly row', async () => {
     const food = await category(scopeA, 'Food')
+    // A MARCH switch proves the rule beyond the December coincidence (where
+    // "next month" happens to be January): an omitted month must land on the
+    // first January strictly after now, never on April of the same year.
+    const marchRow = await setBudget(
+      scopeA,
+      { categoryId: food, amount: '2000' },
+      NOW_MAR,
+    )
+    const annual = await setBudget(
+      scopeA,
+      { categoryId: food, amount: '60000', periodKind: 'annual' },
+      after(NOW_MAR),
+    )
+    expect(annual.effectiveFrom).toBe('2027-01-01')
+
+    // D5 still governs a non-annual switch: December's monthly switch with
+    // no explicit month lands on the next month, which there IS January.
     const decemberRow = await setBudget(
       scopeA,
       { categoryId: food, amount: '2000' },
       NOW_DEC,
     )
-    const annual = await setBudget(
+    const rollover = await setBudget(
       scopeA,
-      { categoryId: food, amount: '60000', periodKind: 'annual' },
+      { categoryId: food, amount: '5000', periodKind: 'rollover' },
       after(NOW_DEC),
     )
-    expect(annual.effectiveFrom).toBe('2026-01-01')
+    expect(rollover.effectiveFrom).toBe('2026-01-01')
+    expect(rollover.id).not.toBe(decemberRow.id)
 
-    const december = await singleBudget(scopeA, '2025-12')
-    expect(december).toMatchObject({
-      id: decemberRow.id,
+    const march = await singleBudget(scopeA, '2026-03')
+    expect(march).toMatchObject({
+      id: marchRow.id,
       periodKind: 'monthly',
     })
-    const january = await singleBudget(scopeA, '2026-01')
+    const january = await singleBudget(scopeA, '2027-01')
     expect(january).toMatchObject({
       id: annual.id,
       periodKind: 'annual',

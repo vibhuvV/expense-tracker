@@ -18,4 +18,4 @@ A stored per-month carry table would go stale on every backdated edit and would 
 ## Consequences
 - There is no cache to invalidate: a backdated edit changes later months the moment they are read, and the transaction forms warn instead of blocking (AC8.10).
 - The fold is the future backfill — if a stored table is ever adopted, the same fold fills and refreshes it, so no work is lost.
-- Only users with rollover or annual budgets pay one extra aggregate query per month view.
+- Only users with rollover or annual budgets pay more per month view: two statements, the row history and one grouped spend-by-month aggregate (Architecture §8). A user with only monthly budgets runs exactly the two queries it ran before.

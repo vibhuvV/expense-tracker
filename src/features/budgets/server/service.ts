@@ -187,7 +187,10 @@ export async function setBudget(
   return repo.inWriteTransaction(scope, async (tx) => {
     // D5 (AC8.3): an explicit month always wins; the default stays the
     // current month unless the request switches the period kind relative to
-    // the row governing the current month — that lands on the next month.
+    // the row governing the current month — that lands on the next month
+    // (D6 refines an annual switch to the next JANUARY: a mid-year annual
+    // start is a deliberate pick, never the silent default). Anchored on the
+    // user's CURRENT month — API callers that omit the month mean "from now".
     let month = data.month ?? currentMonth
     if (data.month === undefined && data.periodKind !== undefined) {
       const governingNow = await repo.findGoverningRow(
@@ -197,7 +200,10 @@ export async function setBudget(
         tx,
       )
       if (governingNow?.periodKind !== data.periodKind) {
-        month = shiftMonth(currentMonth, 1)
+        month =
+          data.periodKind === 'annual'
+            ? `${Number(currentMonth.slice(0, 4)) + 1}-01`
+            : shiftMonth(currentMonth, 1)
       }
     }
     const effectiveFrom = monthRange(month).start

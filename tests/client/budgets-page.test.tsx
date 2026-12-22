@@ -785,6 +785,15 @@ test('BUD-01: switching to rollover defaults to July, shows the carry fields, an
     .getByRole('combobox', { name: 'Category' })
     .selectOptions(GROCERIES)
   await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('5000')
+  // The UNTOUCHED carry field ('0') must still produce the preview — the
+  // common case is a new rollover budget with no carry typed yet.
+  await expect
+    .element(
+      dialog.getByText(
+        'From July 2026: ₹5,000.00 a month + ₹0.00 carried in = ₹5,000.00 allowance.',
+      ),
+    )
+    .toBeVisible()
   await dialog.getByRole('textbox', { name: 'Opening carry-in' }).fill('2000')
   await expect
     .element(

@@ -5,9 +5,12 @@
  * the allowance itself is always the server's fold (plan decision D4/D7),
  * never recomputed here.
  *
- * Calendar rules follow the same decisions the server applies (D5/D6):
- * a period switch defaults to the next month, an annual switch to the
- * next January. Arithmetic is integer-only through src/lib/money.
+ * CALENDAR DEFAULTS — a CLIENT-OWNED convenience, not a mirror of the
+ * server: these anchor on the VIEWED month so the live dialog shows where
+ * a switch lands. The server bounds every request (month ≥ current, and
+ * D5/D6 defaults of its own when a caller omits the month); the dialog
+ * always sends an explicit month, so the two never disagree on a save.
+ * Arithmetic is integer-only through src/lib/money.
  */
 import { formatMonthHeading } from '../../../components/format'
 import { shiftMonth } from '../../../lib/dates'
@@ -131,9 +134,12 @@ export function budgetPreviewLine(input: BudgetPreviewInput): string {
 /**
  * A percentage for DISPLAY only (integer, nearest) — state and status
  * never depend on it (AC8.2's rule: thresholds are decided on paise).
- * `whole` of zero yields 0 rather than dividing by zero.
+ * Float arithmetic is deliberate here, exactly like the coverage figure's
+ * display fraction: a display percentage must never throw (exact integer
+ * scaling can overflow past 2^53 at absurd magnitudes), and rounding for
+ * DISPLAY is not money arithmetic. `whole` of zero yields 0.
  */
 export function integerPercent(part: number, whole: number): number {
   if (whole <= 0) return 0
-  return mulDivRound(part, 100, whole)
+  return Math.round((part / whole) * 100)
 }
