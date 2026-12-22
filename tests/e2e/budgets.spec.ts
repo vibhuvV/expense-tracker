@@ -149,3 +149,67 @@ test('set a budget, see it track spending to its limit, then remove it (AC8.1/AC
   )
   expect(scrollWidth).toBeLessThanOrEqual(375)
 })
+
+test('set a carry-forward budget with an opening carry, move to the next month, see the carried allowance (AC8.7)', async ({
+  page,
+}) => {
+  const email = `budgets-rollover-${randomUUID()}@example.test`
+  const password = 'correct-horse-battery'
+  await page.setViewportSize({ width: 375, height: 812 })
+
+  await page.goto('/signup')
+  await page.getByLabel('Name').fill('Budgets Rollover E2E')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await submitSignUp(page)
+  await expect(
+    page.getByRole('heading', { name: 'Check your email to verify' }),
+  ).toBeVisible()
+  const mail = await readMail(
+    (item) => item.to === email && item.subject.startsWith('Verify'),
+  )
+  await page.goto(linkFrom(mail))
+  await expect(
+    page.getByRole('heading', { name: 'Email verified' }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Sign in' }).click()
+  await signIn(page, email, password)
+
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('link', { name: 'Budgets', exact: true }).click()
+  await expect(page).toHaveURL('/budgets')
+
+  // Set a carry-forward budget with a small opening carry. Picking the
+  // period moves "Applies from" to the next month on its own (D5) — the
+  // server's fold then derives the allowance from the stored run.
+  await page.getByRole('button', { name: 'Set budget' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Set budget' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Category' }).selectOption({
+    label: 'Groceries',
+  })
+  await dialog.getByRole('radio', { name: /Carry forward/ }).click()
+  await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('5000')
+  await dialog.getByRole('textbox', { name: 'Opening carry-in' }).fill('1000')
+  await dialog.getByRole('button', { name: 'Save budget' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Budget saved for Groceries.')).toBeVisible()
+
+  // Move the month forward (the URL carries ?month=YYYY-MM): the next
+  // month's card shows the allowance's parts — ₹5,000 this month plus the
+  // ₹1,000 opening carry, with the fold's ₹6,000 allowance.
+  await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(page).toHaveURL(/\/budgets\?month=\d{4}-\d{2}$/)
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect(card).toBeVisible()
+  await expect(
+    card.getByText(/this month \+ .* carried in = .* allowance/),
+  ).toBeVisible()
+  await expect(card.getByText('₹6,000.00').first()).toBeVisible()
+  await expect(card.getByText(/carries forward/)).toBeVisible()
+  await expect(
+    card.getByText(
+      'Carried allowance is permission to spend, not money set aside.',
+    ),
+  ).toBeVisible()
+})
