@@ -522,6 +522,70 @@ describe('monthInsights: cards over the same SQL (AC7.5)', () => {
     ])
   })
 
+  test('a rollover budget card names the carried-in allowance (BUD-01)', async () => {
+    const travel = await category(scopeA, 'Travel', 'expense')
+    // The run's first month carries an explicit opening carry: allowance =
+    // ₹10,000.00 carried in + ₹5,000.00 base = ₹15,000.00 (the roadmap's
+    // carry fixture); ₹12,000.00 spent is exactly 80 % → warning.
+    await setBudget(
+      scopeA,
+      {
+        categoryId: travel,
+        amount: '5,000',
+        month: MONTH,
+        periodKind: 'rollover',
+        openingCarry: '10,000',
+      },
+      NOW,
+    )
+    await addTxn(scopeA, travel, { amount: '12,000', date: `${MONTH}-05` })
+
+    const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
+    const card = insights.cards.find(
+      (entry) => entry.id === `budget-warning:${travel}:INR`,
+    )
+    expect(card).toMatchObject({
+      severity: 'warning',
+      title: 'Travel budget reached 80%',
+    })
+    expect(card?.body).toBe(
+      "You've spent ₹12,000.00 of your ₹15,000.00 Travel budget allowance (₹10,000.00 carried in) — ₹3,000.00 left.",
+    )
+    // The thresholds ran off the seam's status (against the allowance), not
+    // recomputed from spent/base.
+    expect(card?.reason).toContain('80%')
+  })
+
+  test('an annual budget card reads as year to date (BUD-01)', async () => {
+    const travel = await category(scopeA, 'Travel', 'expense')
+    await setBudget(
+      scopeA,
+      {
+        categoryId: travel,
+        amount: '60,000',
+        month: MONTH,
+        periodKind: 'annual',
+      },
+      NOW,
+    )
+    // The annual fold counts spend from 1 January — the March row predates
+    // the budget row and still counts (D6).
+    await addTxn(scopeA, travel, { amount: '30,000', date: '2026-03-20' })
+    await addTxn(scopeA, travel, { amount: '18,000', date: `${MONTH}-05` })
+
+    const insights = await monthInsights(scopeA, { month: MONTH, today: TODAY })
+    const card = insights.cards.find(
+      (entry) => entry.id === `budget-warning:${travel}:INR`,
+    )
+    expect(card).toMatchObject({
+      severity: 'warning',
+      title: 'Travel budget reached 80%',
+    })
+    expect(card?.body).toBe(
+      "You've spent ₹48,000.00 of your ₹60,000.00 Travel annual budget, year to date — ₹12,000.00 left.",
+    )
+  })
+
   test('an empty month produces no cards and empty aggregates', async () => {
     const view = await dashboardMonth(scopeA, { month: MONTH, today: TODAY })
     expect(view.kpis).toEqual({

@@ -15,6 +15,7 @@
  */
 import { z } from 'zod'
 
+import { budgetPeriodKindSchema } from '../budgets/contracts'
 import { budgetCoverageDto, budgetStatusSchema } from '../budgets/schema'
 import { savingsRateDto } from '../insights/schema'
 import {
@@ -368,6 +369,13 @@ export const dashboardSummaryDto = z.object({
       /** The budgets feature's status — `at_limit` is exactly 100 % used. */
       status: budgetStatusSchema,
       currency: z.string().length(3),
+      /**
+       * BUD-01 (D7): the ALLOWANCE the status was computed against —
+       * monthly → base, rollover → carry-in + base, annual → the limit —
+       * so a reader that ignores the period fields below still compares
+       * spend with the right number. `spentMinor` is the month's spend
+       * (year to date for an annual budget).
+       */
       budgetMinor: z
         .number()
         .int()
@@ -388,6 +396,60 @@ export const dashboardSummaryDto = z.object({
       /** FIN-02: the category is a fixed commitment; paid exactly to its
        * limit it reads "Paid in full" and raises no insight card. */
       categoryIsFixed: z.boolean(),
+      /**
+       * BUD-01 period fields (plan §Readers, MCP row) — additive. Optional
+       * IN THE TYPE only so pre-BUD-01 fixtures keep parsing (the same
+       * transition as budgetProgressDto); the summary service ALWAYS puts
+       * them on the wire, with the monthly constants 'monthly', base, 0 and
+       * nulls for a row without a period fold.
+       */
+      periodKind: budgetPeriodKindSchema.optional(),
+      /** The configured limit of the row governing the month. */
+      baseMinor: z
+        .number()
+        .int()
+        .refine(Number.isSafeInteger, 'Amount is not a safe integer.')
+        .optional(),
+      baseDisplay: z.string().optional(),
+      /** Unused allowance brought into this month (0 monthly/annual). */
+      carryInMinor: z
+        .number()
+        .int()
+        .refine(Number.isSafeInteger, 'Amount is not a safe integer.')
+        .optional(),
+      carryInDisplay: z.string().optional(),
+      /** What flows to the next month; null when the period carries nothing. */
+      carryOutMinor: z
+        .number()
+        .int()
+        .refine(Number.isSafeInteger, 'Amount is not a safe integer.')
+        .nullable()
+        .optional(),
+      carryOutDisplay: z.string().nullable().optional(),
+      /** Annual only: 1–12, the viewed month's number in its year. */
+      annualMonthsElapsed: z
+        .number()
+        .int()
+        .min(1)
+        .max(12)
+        .nullable()
+        .optional(),
+      /** Annual only: limit ÷ 12, rounded to the paisa. */
+      monthlyFundingMinor: z
+        .number()
+        .int()
+        .refine(Number.isSafeInteger, 'Amount is not a safe integer.')
+        .nullable()
+        .optional(),
+      monthlyFundingDisplay: z.string().nullable().optional(),
+      /**
+       * The period-aware text line the summary renders: `reason` extended,
+       * per period, with the facts only this row carries — a rollover month
+       * states what carries forward, an annual one its months elapsed and
+       * the about-X-a-month funding. For a monthly budget it is exactly
+       * `reason` (the wording never changed). Always on the wire.
+       */
+      text: z.string().optional(),
     }),
   ),
   /**

@@ -43,6 +43,7 @@ import { paymentReview } from '../../transactions/payment-review'
 import { repairPayments } from '../../transactions/server/repair'
 import { dashboardMonth } from '../../insights/server/queries'
 import { listForMonth } from '../../budgets/server/service'
+import type { BudgetProgress } from '../../budgets/schema'
 import { listGoals } from '../../goals/server/service'
 import { healthScore } from '../../health-score/server/queries'
 import {
@@ -655,6 +656,36 @@ function moneyRow(total: { currency: string; amountMinor: number }): {
 }
 
 /**
+ * The period-aware text line for one budget row (BUD-01 task 4.6): the
+ * budgets feature's server-composed reason stays the wording (Architecture
+ * §3 — never recomposed here); the line appends, per period, only the facts
+ * this row carries that the reason leaves out — what carries forward for a
+ * rollover month, months elapsed and the about-X-a-month funding for an
+ * annual one. For `monthly` the text is EXACTLY the reason, so the
+ * connector's monthly wording never changed (D7: `budgetMinor`/`reason`
+ * already compare spend with the right number).
+ */
+function budgetText(budget: BudgetProgress): string {
+  if (budget.periodKind === 'rollover') {
+    const carryOut = budget.carriesOutMinor ?? null
+    // Over and at-limit reasons already end with "nothing carries to next
+    // month", and those months carry out zero — only a remainder adds words.
+    return carryOut !== null && carryOut > 0
+      ? `${budget.reason} ${formatMoney(carryOut, budget.currency)} carries to next month.`
+      : budget.reason
+  }
+  if (budget.periodKind === 'annual') {
+    const months = budget.annualMonthsElapsed
+    const funding = budget.monthlyFundingMinor
+    // typeof narrows the nullable-optional seam fields to a plain number.
+    return typeof months === 'number' && typeof funding === 'number'
+      ? `${budget.reason} ${months} of 12 months elapsed, about ${formatMoney(funding, budget.currency)} a month.`
+      : budget.reason
+  }
+  return budget.reason
+}
+
+/**
  * The dashboard's aggregates for one month (default: the current month in
  * the user's timezone), assembled from the SAME read seams the dashboard
  * route renders — insights KPIs/deltas model, budgets' typed progress seam,
@@ -726,6 +757,31 @@ export async function getMcpDashboardSummary(
       // flag that turns "at limit" into "paid in full".
       reason: budget.reason,
       categoryIsFixed: budget.categoryIsFixed,
+      // BUD-01 (D7): the allowance's parts on the wire, additive — a reader
+      // that ignores them still compares spent with budgetMinor. assemble.ts
+      // always puts the period fields on the seam's wire; the fallbacks are
+      // its documented monthly constants for a row without a period fold.
+      periodKind: budget.periodKind ?? 'monthly',
+      baseMinor: budget.baseMinor ?? budget.budgetMinor,
+      baseDisplay: formatMoney(
+        budget.baseMinor ?? budget.budgetMinor,
+        budget.currency,
+      ),
+      carryInMinor: budget.carryInMinor ?? 0,
+      carryInDisplay: formatMoney(budget.carryInMinor ?? 0, budget.currency),
+      carryOutMinor: budget.carriesOutMinor ?? null,
+      carryOutDisplay:
+        budget.carriesOutMinor === null || budget.carriesOutMinor === undefined
+          ? null
+          : formatMoney(budget.carriesOutMinor, budget.currency),
+      annualMonthsElapsed: budget.annualMonthsElapsed ?? null,
+      monthlyFundingMinor: budget.monthlyFundingMinor ?? null,
+      monthlyFundingDisplay:
+        budget.monthlyFundingMinor === null ||
+        budget.monthlyFundingMinor === undefined
+          ? null
+          : formatMoney(budget.monthlyFundingMinor, budget.currency),
+      text: budgetText(budget),
     })),
     budgetCoverage: budgetMonth.coverage,
     goals: goals.map((goal) => ({

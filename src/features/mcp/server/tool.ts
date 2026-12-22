@@ -341,7 +341,10 @@ function buildMcpServer(): McpServer {
           ),
           summary.budgets.length === 0
             ? 'Budgets: none this month.'
-            : `Budgets:\n${summary.budgets.map((b) => `- ${b.category}: ${b.spentDisplay} of ${b.budgetDisplay} (${b.status}), ${b.remainingDisplay} left. ${b.reason}`).join('\n')}`,
+            : // BUD-01: `text` is the period-aware line (rollover carry, annual
+              // year-to-date pace); for monthly budgets it is exactly `reason`
+              // (the fallback only covers a pre-BUD-01 row, never produced).
+              `Budgets:\n${summary.budgets.map((b) => `- ${b.category}: ${b.spentDisplay} of ${b.budgetDisplay} (${b.status}), ${b.remainingDisplay} left. ${b.text ?? b.reason}`).join('\n')}`,
           // The share is printed only where one exists (spending, and no
           // net-refund month); the structured output keeps every amount.
           ...summary.budgetCoverage.flatMap(

@@ -308,9 +308,16 @@ export async function monthInsights(
     categoryId: budget.categoryId,
     categoryName: budget.categoryName,
     currency: budget.currency,
+    // D7: budgetMinor is already the allowance the status was computed
+    // against, so the rule's thresholds need no period arithmetic.
     budgetMinor: budget.budgetMinor,
     spentMinor: budget.spentMinor,
     categoryIsFixed: budget.categoryIsFixed,
+    // BUD-01: the period fields the card's words need. assemble.ts always
+    // puts them on the seam's wire; the fallbacks are its documented monthly
+    // constants for a row without a period fold.
+    periodKind: budget.periodKind ?? 'monthly',
+    carryInMinor: budget.carryInMinor ?? 0,
   }))
   return { month, cards: runInsightRules(buildReadModel(rows, budgets)) }
 }

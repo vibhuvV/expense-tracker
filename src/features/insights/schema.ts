@@ -19,6 +19,7 @@
  */
 import { z } from 'zod'
 
+import { budgetPeriodKindSchema } from '../budgets/contracts'
 import { isIsoDate } from '../../lib/dates'
 
 const monthInput = z
@@ -234,6 +235,16 @@ export type RuleExpense = z.infer<typeof ruleExpenseDto>
  * the budgets feature's integer-exact thresholds. `categoryIsFixed` is the
  * category's fixed/variable flag (AC2.7): a fixed commitment paid exactly
  * to its limit raises no card (FIN-02).
+ *
+ * BUD-01 (D7): `budgetMinor` is the ALLOWANCE the status was computed
+ * against (monthly → base; rollover → carry-in + base; annual → the limit),
+ * and `spentMinor` is the month's spend (year to date for annual) — so the
+ * rule's percentages stay right for every period. `periodKind` and
+ * `carryInMinor` let the card's words name the carried-in part (rollover) or
+ * frame spend as year to date (annual); for a monthly budget they are the
+ * constants 'monthly' and 0 and the copy is unchanged. The SQL layer fills
+ * them from the budgets seam; the monthly constants are the documented
+ * fallback for a row without a period fold.
  */
 export const ruleBudgetDto = z.object({
   categoryId: z.string(),
@@ -242,6 +253,9 @@ export const ruleBudgetDto = z.object({
   budgetMinor: safeAmount,
   spentMinor: safeAmount,
   categoryIsFixed: z.boolean(),
+  periodKind: budgetPeriodKindSchema,
+  /** Unused allowance carried into the allowance (0 for monthly/annual). */
+  carryInMinor: safeAmount,
 })
 export type RuleBudget = z.infer<typeof ruleBudgetDto>
 

@@ -987,7 +987,8 @@ describe('getMcpDashboardSummary — the read tool', () => {
     ])
 
     // Budget statuses reuse the budgets feature's typed seam, and each row
-    // carries the server-composed reason (FIN-02).
+    // carries the server-composed reason (FIN-02) — plus the BUD-01 period
+    // fields, whose monthly constants leave `text` exactly the reason.
     expect(summary.budgets).toHaveLength(1)
     expect(summary.budgets[0]).toMatchObject({
       category: 'Coffee',
@@ -996,6 +997,17 @@ describe('getMcpDashboardSummary — the read tool', () => {
       status: 'ok',
       reason: '₹500.00 left of ₹2,000.00.',
       categoryIsFixed: false,
+      periodKind: 'monthly',
+      baseMinor: 200_000,
+      baseDisplay: '₹2,000.00',
+      carryInMinor: 0,
+      carryInDisplay: '₹0.00',
+      carryOutMinor: null,
+      carryOutDisplay: null,
+      annualMonthsElapsed: null,
+      monthlyFundingMinor: null,
+      monthlyFundingDisplay: null,
+      text: '₹500.00 left of ₹2,000.00.',
     })
     // Coverage: all of this month's spending sits under a budget.
     expect(summary.budgetCoverage).toEqual([
@@ -1059,6 +1071,113 @@ describe('getMcpDashboardSummary — the read tool', () => {
       status: 'at_limit',
       categoryIsFixed: true,
       reason: 'Paid in full — exactly the ₹1,000.00 planned. Not an overrun.',
+    })
+  })
+
+  test('budget rows carry the period fields and the period text line (BUD-01)', async () => {
+    // A rollover run starting this month with an explicit opening carry:
+    // allowance = ₹10,000.00 carried in + ₹5,000.00 base = ₹15,000.00; the
+    // month's ₹12,000.00 spend is exactly 80 % of it.
+    const travel = await createCategory(
+      scopeA,
+      { name: 'Travel', kind: 'expense', color: '#3b82f6', icon: 'tag' },
+      NOW,
+    )
+    await setBudget(
+      scopeA,
+      {
+        categoryId: travel.id,
+        amount: '5,000.00',
+        month: '2026-06',
+        periodKind: 'rollover',
+        openingCarry: '10,000.00',
+      },
+      NOW,
+    )
+    await createTransaction(
+      scopeA,
+      {
+        kind: 'expense',
+        amount: '12,000.00',
+        date: NOW.toISOString().slice(0, 10),
+        categoryId: travel.id,
+      },
+      NOW,
+    )
+    // An annual limit on the calendar year (D6): the March row predates the
+    // budget row and still counts — ₹48,000.00 year to date, exactly 80 %.
+    const repairs = await createCategory(
+      scopeA,
+      { name: 'Repairs', kind: 'expense', color: '#3b82f6', icon: 'tag' },
+      NOW,
+    )
+    await setBudget(
+      scopeA,
+      {
+        categoryId: repairs.id,
+        amount: '60,000.00',
+        month: '2026-06',
+        periodKind: 'annual',
+      },
+      NOW,
+    )
+    await createTransaction(
+      scopeA,
+      {
+        kind: 'expense',
+        amount: '30,000.00',
+        date: '2026-03-20',
+        categoryId: repairs.id,
+      },
+      NOW,
+    )
+    await createTransaction(
+      scopeA,
+      {
+        kind: 'expense',
+        amount: '18,000.00',
+        date: '2026-06-02',
+        categoryId: repairs.id,
+      },
+      NOW,
+    )
+
+    const rows = (await getMcpDashboardSummary(scopeA, {}, NOW)).budgets
+    expect(rows.find((row) => row.category === 'Travel')).toMatchObject({
+      status: 'warning',
+      budgetMinor: 1_500_000,
+      budgetDisplay: '₹15,000.00',
+      baseMinor: 500_000,
+      baseDisplay: '₹5,000.00',
+      carryInMinor: 1_000_000,
+      carryInDisplay: '₹10,000.00',
+      carryOutMinor: 300_000,
+      carryOutDisplay: '₹3,000.00',
+      annualMonthsElapsed: null,
+      monthlyFundingMinor: null,
+      monthlyFundingDisplay: null,
+      reason:
+        '₹3,000.00 left of the ₹15,000.00 allowance (₹10,000.00 carried in) — 80 % or more used.',
+      text: '₹3,000.00 left of the ₹15,000.00 allowance (₹10,000.00 carried in) — 80 % or more used. ₹3,000.00 carries to next month.',
+    })
+    expect(rows.find((row) => row.category === 'Repairs')).toMatchObject({
+      status: 'warning',
+      budgetMinor: 6_000_000,
+      budgetDisplay: '₹60,000.00',
+      baseMinor: 6_000_000,
+      baseDisplay: '₹60,000.00',
+      carryInMinor: 0,
+      carryInDisplay: '₹0.00',
+      carryOutMinor: null,
+      carryOutDisplay: null,
+      annualMonthsElapsed: 6,
+      monthlyFundingMinor: 500_000,
+      monthlyFundingDisplay: '₹5,000.00',
+      spentMinor: 4_800_000,
+      spentDisplay: '₹48,000.00',
+      reason:
+        '₹12,000.00 left of the ₹60,000.00 annual budget (year to date) — 80 % or more used.',
+      text: '₹12,000.00 left of the ₹60,000.00 annual budget (year to date) — 80 % or more used. 6 of 12 months elapsed, about ₹5,000.00 a month.',
     })
   })
 

@@ -112,6 +112,21 @@ export function BudgetStrip({
                     max={budget.budgetMinor}
                     aria-label={`${budget.categoryName}: ${status.label}`}
                   />
+                  {/* BUD-01 (AC8.9): the period context the fraction needs —
+                      a rollover fraction includes carried-in allowance, an
+                      annual one measures the year to date (only when the
+                      carry is non-zero; monthly rows keep the bare line). */}
+                  {budget.periodKind === 'rollover' &&
+                    (budget.carryInMinor ?? 0) > 0 && (
+                      <p className="text-xs text-base-content/60">
+                        includes{' '}
+                        {formatMoney(budget.carryInMinor ?? 0, budget.currency)}{' '}
+                        carried in
+                      </p>
+                    )}
+                  {budget.periodKind === 'annual' && (
+                    <p className="text-xs text-base-content/60">year to date</p>
+                  )}
                 </div>
                 <span
                   className={`badge badge-xs shrink-0 ${status.badge}`}

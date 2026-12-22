@@ -47,6 +47,7 @@ function budget(
   budgetMinor = 100_000,
   currency = 'INR',
   categoryIsFixed = false,
+  overrides: Partial<RuleBudget> = {},
 ): RuleBudget {
   return {
     categoryId,
@@ -55,6 +56,9 @@ function budget(
     budgetMinor,
     spentMinor,
     categoryIsFixed,
+    periodKind: 'monthly',
+    carryInMinor: 0,
+    ...overrides,
   }
 }
 
@@ -261,5 +265,75 @@ describe('budgetWarningRule: card shape and order', () => {
         .filter((card) => card.id.startsWith(RULE_IDS.budget))
         .map((card) => card.id),
     ).toEqual(['budget-warning:over:INR', 'budget-warning:warn:INR'])
+  })
+})
+
+describe('budgetWarningRule: period-aware copy (BUD-01, plan §Readers)', () => {
+  test('a rollover month names the carried-in part of the allowance', () => {
+    // The roadmap's carry fixture: ₹10,000 carried + ₹5,000 base = a
+    // ₹15,000.00 allowance; ₹12,000.00 spent is exactly 80 % → warning.
+    const cards = budgetWarningRule(
+      emptyModel({
+        budgets: [
+          budget('travel', 1_200_000, 1_500_000, 'INR', false, {
+            periodKind: 'rollover',
+            carryInMinor: 1_000_000,
+          }),
+        ],
+      }),
+    )
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toMatchObject({
+      id: 'budget-warning:travel:INR',
+      severity: 'warning',
+      title: 'travel budget reached 80%',
+    })
+    expect(cards[0]?.body).toBe(
+      "You've spent ₹12,000.00 of your ₹15,000.00 travel budget allowance (₹10,000.00 carried in) — ₹3,000.00 left.",
+    )
+  })
+
+  test('a rollover overrun is measured against the allowance, carry named', () => {
+    const cards = budgetWarningRule(
+      emptyModel({
+        budgets: [
+          budget('travel', 1_600_000, 1_500_000, 'INR', false, {
+            periodKind: 'rollover',
+            carryInMinor: 1_000_000,
+          }),
+        ],
+      }),
+    )
+    expect(cards[0]?.severity).toBe('critical')
+    expect(cards[0]?.body).toBe(
+      "You've spent ₹16,000.00 of your ₹15,000.00 travel budget allowance (₹10,000.00 carried in) — ₹1,000.00 over.",
+    )
+  })
+
+  test('an annual budget frames spend as year to date', () => {
+    // ₹48,000.00 of the ₹60,000.00 year limit = exactly 80 % → warning.
+    const cards = budgetWarningRule(
+      emptyModel({
+        budgets: [
+          budget('travel', 4_800_000, 6_000_000, 'INR', false, {
+            periodKind: 'annual',
+          }),
+        ],
+      }),
+    )
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.severity).toBe('warning')
+    expect(cards[0]?.body).toBe(
+      "You've spent ₹48,000.00 of your ₹60,000.00 travel annual budget, year to date — ₹12,000.00 left.",
+    )
+  })
+
+  test('monthly copy stays byte-identical to the pre-BUD-01 text', () => {
+    const cards = budgetWarningRule(
+      emptyModel({ budgets: [budget('food', 80_000)] }),
+    )
+    expect(cards[0]?.body).toBe(
+      "You've spent ₹800.00 of your ₹1,000.00 Food & Dining budget — ₹200.00 left this month.",
+    )
   })
 })
