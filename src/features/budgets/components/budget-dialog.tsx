@@ -97,8 +97,9 @@ interface BudgetDialogProps {
    * Receives the validated draft: the amounts stay the RAW user strings —
    * the page's mutation hands them to setBudget, whose schema parses them.
    * `openingCarry` travels only when its field was shown AND typed into
-   * (an untouched field inherits the row's stored carry), `carryCap` only
-   * when non-empty.
+   * (an untouched field inherits the row's stored carry); `carryCap` travels
+   * only when typed into — as the typed string, or as an explicit null when
+   * the prefilled cap was emptied (null CLEARS the stored cap).
    */
   onSave: (value: {
     categoryId: string
@@ -106,7 +107,7 @@ interface BudgetDialogProps {
     month: string
     periodKind: BudgetPeriodKind
     openingCarry?: string
-    carryCap?: string
+    carryCap?: string | null
   }) => Promise<unknown>
 }
 
@@ -228,10 +229,14 @@ export function BudgetDialog({
   const carryCapInput = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<string>()
   const [fields, setFields] = useState<Record<string, string>>({})
-  // The opening carry travels only when the user typed into the field:
-  // an untouched '0' must never overwrite a stored opening carry (the wire
-  // does not carry one to prefill — see openingCarryVisible).
+  // The opening carry and the cap travel only when the user typed into
+  // their field: an untouched field inherits the row's stored setting, so
+  // merely opening and saving the dialog never rewrites history. Both are
+  // prefilled from the wire (openingCarryMinor / carryCapMinor) so the user
+  // SEES the stored values; emptying a prefilled cap sends an explicit null,
+  // which the server reads as "clear the cap".
   const [carryTouched, setCarryTouched] = useState(false)
+  const [capTouched, setCapTouched] = useState(false)
   const editing = budget !== undefined
   const title = editing ? 'Edit budget' : 'Set budget'
   const monthOptions = budgetMonthOptions(currentMonth, month)
@@ -243,13 +248,17 @@ export function BudgetDialog({
   const form = useForm({
     defaultValues: {
       categoryId: budget?.categoryId ?? '',
-      amount: budget
-        ? formatMoney(budget.baseMinor ?? budget.budgetMinor, budget.currency)
-        : '',
+      amount: budget ? formatMoney(budget.baseMinor, budget.currency) : '',
       month,
       periodKind: budget?.periodKind ?? 'monthly',
-      openingCarry: '0',
-      carryCap: '',
+      openingCarry:
+        budget && budget.openingCarryMinor > 0
+          ? formatMoney(budget.openingCarryMinor, budget.currency)
+          : '0',
+      carryCap:
+        budget?.carryCapMinor != null
+          ? formatMoney(budget.carryCapMinor, budget.currency)
+          : '',
     },
     // A submit click must always revalidate fresh (see transaction-dialog):
     // a latched stale onBlur error would flip canSubmit false and make the
@@ -276,8 +285,8 @@ export function BudgetDialog({
         periodKind: value.periodKind,
       }
       if (showCarry && carryTouched) payload.openingCarry = value.openingCarry
-      if (value.periodKind === 'rollover' && value.carryCap.trim() !== '') {
-        payload.carryCap = value.carryCap
+      if (value.periodKind === 'rollover' && capTouched) {
+        payload.carryCap = value.carryCap.trim() === '' ? null : value.carryCap
       }
       try {
         await onSave(payload)
@@ -328,6 +337,7 @@ export function BudgetDialog({
     form.setFieldValue('openingCarry', '0', { dontUpdateMeta: true })
     form.setFieldValue('carryCap', '', { dontUpdateMeta: true })
     setCarryTouched(false)
+    setCapTouched(false)
     form.setFieldValue('periodKind', next, { dontUpdateMeta: true })
   }
 
@@ -339,13 +349,17 @@ export function BudgetDialog({
    */
   const draftFor = () => ({
     categoryId: budget?.categoryId ?? '',
-    amount: budget
-      ? formatMoney(budget.baseMinor ?? budget.budgetMinor, budget.currency)
-      : '',
+    amount: budget ? formatMoney(budget.baseMinor, budget.currency) : '',
     month,
     periodKind: budget?.periodKind ?? 'monthly',
-    openingCarry: '0',
-    carryCap: '',
+    openingCarry:
+      budget && budget.openingCarryMinor > 0
+        ? formatMoney(budget.openingCarryMinor, budget.currency)
+        : '0',
+    carryCap:
+      budget?.carryCapMinor != null
+        ? formatMoney(budget.carryCapMinor, budget.currency)
+        : '',
   })
 
   const open = () => {
@@ -354,6 +368,7 @@ export function BudgetDialog({
     setMessage(undefined)
     setFields({})
     setCarryTouched(false)
+    setCapTouched(false)
     dialog.current?.showModal()
     amountInput.current?.focus()
   }
@@ -636,9 +651,7 @@ export function BudgetDialog({
                         month: values.month,
                         currency: budget?.currency ?? 'INR',
                         yearToDate:
-                          editing &&
-                          budget.periodKind === 'annual' &&
-                          budget.baseMinor !== undefined
+                          editing && budget.periodKind === 'annual'
                             ? {
                                 spentMinor: budget.spentMinor,
                                 year: month.slice(0, 4),
@@ -711,13 +724,13 @@ export function BudgetDialog({
                                     onBlur={field.handleBlur}
                                     onChange={(next) => {
                                       clearField('carryCap')
+                                      setCapTouched(true)
                                       field.handleChange(next)
                                     }}
                                   />
                                   <p className="text-xs text-base-content/70">
                                     The most allowance one month may carry
-                                    forward. Leave empty to keep the current
-                                    setting.
+                                    forward. Empty it to remove the cap.
                                   </p>
                                 </div>
                               )

@@ -219,7 +219,13 @@ export async function setBudget(
     // are inherited; the stored month row keeps its own when omitted.
     let openingCarry =
       data.openingCarry ?? (existing ? existing.openingCarryMinor : 0)
-    let carryCap = data.carryCap ?? governing?.carryCapMinor ?? null
+    // The cap distinguishes OMITTED (inherit — the usual amount-only edit)
+    // from an explicit null, which CLEARS it: the edit dialog prefills the
+    // stored cap and sends null when the user empties the field.
+    let carryCap =
+      data.carryCap === undefined
+        ? (governing?.carryCapMinor ?? null)
+        : data.carryCap
 
     if (periodKind !== 'rollover') {
       // Explicit carry settings on a non-rollover row are refused...
@@ -600,6 +606,9 @@ async function buildMonthView(
       categoryColor: row.categoryColor,
       categoryIcon: row.categoryIcon,
       categoryIsFixed: row.categoryIsFixed,
+      periodKind: row.periodKind,
+      openingCarryMinor: row.openingCarryMinor,
+      carryCapMinor: row.carryCapMinor,
     }),
   )
   const periodRows = budgetRows.filter((row) => row.periodKind !== 'monthly')

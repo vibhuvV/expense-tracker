@@ -125,6 +125,8 @@ type BudgetFields = Pick<
       | 'carriesOutMinor'
       | 'annualMonthsElapsed'
       | 'monthlyFundingMinor'
+      | 'openingCarryMinor'
+      | 'carryCapMinor'
     >
   >
 
@@ -149,6 +151,8 @@ const budgetRow = (partial: BudgetFields): BudgetProgress => {
     baseMinor,
     carryInMinor,
     periodKind,
+    openingCarryMinor: partial.openingCarryMinor ?? 0,
+    carryCapMinor: partial.carryCapMinor ?? null,
     carriesOutMinor:
       partial.carriesOutMinor ??
       (periodKind === 'rollover'
@@ -251,6 +255,7 @@ const rolloverCappedBudget = budgetRow({
   baseMinor: 500_000,
   carryInMinor: 1_000_000,
   carriesOutMinor: 500_000, // a cap clips what flows on
+  carryCapMinor: 500_000, // the stored knob the edit dialog prefills
 })
 const annualBudget = budgetRow({
   id: 'budget-annual',
@@ -941,6 +946,76 @@ test('BUD-01: editing a rollover budget prefills the base, keeps June and the pe
       periodKind: 'rollover',
     },
   })
+})
+
+test('BUD-01: the edit dialog prefills the stored carry settings and an emptied cap clears it', async () => {
+  renderBudgets({ budgets: [rolloverCappedBudget] })
+  setBudgetResolved()
+
+  await page.getByRole('button', { name: 'Edit Groceries budget' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit budget' })
+  // The stored knobs are visible: the row's ₹5,000 cap (the opening carry
+  // is 0, so the carry field keeps its 0 placeholder value).
+  const cap = dialog.getByRole('textbox', {
+    name: 'Cap on carried allowance (optional)',
+  })
+  await expect.element(cap).toHaveValue('₹5,000.00')
+
+  // Saving with the cap untouched inherits it — nothing about the cap travels.
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  expect(vi.mocked(setBudget).mock.lastCall?.[0].data).not.toHaveProperty(
+    'carryCap',
+  )
+  await expect
+    .element(page.getByText('Budget saved for Groceries.'))
+    .toBeVisible()
+
+  // Re-open and EMPTY the prefilled cap: an explicit null clears it.
+  vi.mocked(setBudget).mockClear()
+  await page.getByRole('button', { name: 'Edit Groceries budget' }).click()
+  const reopened = page.getByRole('dialog', { name: 'Edit budget' })
+  await reopened
+    .getByRole('textbox', { name: 'Cap on carried allowance (optional)' })
+    .fill('')
+  await reopened.getByRole('button', { name: 'Save changes' }).click()
+  expect(vi.mocked(setBudget).mock.lastCall?.[0].data).toMatchObject({
+    categoryId: GROCERIES,
+    carryCap: null,
+  })
+})
+
+test('BUD-01: the edit dialog shows a stored opening carry; untouched it is inherited', async () => {
+  renderBudgets({
+    budgets: [
+      budgetRow({
+        id: 'budget-rollover-opening',
+        categoryId: GROCERIES,
+        categoryName: 'Groceries',
+        status: 'ok',
+        spentMinor: 1_090_000,
+        remainingMinor: 410_000,
+        periodKind: 'rollover',
+        baseMinor: 500_000,
+        carryInMinor: 1_000_000,
+        openingCarryMinor: 1_000_000,
+      }),
+    ],
+  })
+  setBudgetResolved()
+
+  await page.getByRole('button', { name: 'Edit Groceries budget' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit budget' })
+  // The stored opening carry is visible in the field (it was the run's
+  // first month — this very row typed it).
+  await expect
+    .element(dialog.getByRole('textbox', { name: 'Opening carry-in' }))
+    .toHaveValue('₹10,000.00')
+
+  // Untouched → omitted → the server keeps the stored carry.
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  expect(vi.mocked(setBudget).mock.lastCall?.[0].data).not.toHaveProperty(
+    'openingCarry',
+  )
 })
 
 test('BUD-01 helpers: D5/D6 month defaults, run-start visibility, preview lines', () => {

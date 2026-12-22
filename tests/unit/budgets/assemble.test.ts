@@ -28,6 +28,9 @@ function budget(overrides: Partial<BudgetRowLike> = {}): BudgetRowLike {
     categoryColor: '#3b82f6',
     categoryIcon: 'utensils',
     categoryIsFixed: false,
+    periodKind: 'monthly',
+    openingCarryMinor: 0,
+    carryCapMinor: null,
     ...overrides,
   }
 }
@@ -495,6 +498,34 @@ describe('buildBudgetMonth with the period fold (BUD-01, D7)', () => {
       monthlyFundingMinor: null,
       reason:
         '₹4,100.00 left of the ₹15,000.00 allowance (₹10,000.00 carried in).',
+    })
+  })
+
+  test('mirrors the governing row’s stored carry settings onto the wire', () => {
+    // The edit dialog prefills from these: the fold derives the carry, the
+    // ROW stores the opening/cap knobs (plan §Model rule 3, §Readers).
+    const view = buildBudgetMonth(
+      MONTH,
+      [
+        budget({
+          periodKind: 'rollover',
+          openingCarryMinor: 1_000_000,
+          carryCapMinor: 300_000,
+        }),
+      ],
+      [spent({ total: 1_090_000 })],
+      new Map([['food|INR', ROLLOVER_JUNE]]),
+    )
+    expect(view.budgets[0]).toMatchObject({
+      openingCarryMinor: 1_000_000,
+      carryCapMinor: 300_000,
+    })
+    // A monthly row stores 0/null (the SQL check enforces it) — the edit
+    // dialog has nothing to prefill.
+    const monthly = buildBudgetMonth(MONTH, [budget()], [])
+    expect(monthly.budgets[0]).toMatchObject({
+      openingCarryMinor: 0,
+      carryCapMinor: null,
     })
   })
 

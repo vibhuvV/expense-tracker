@@ -176,7 +176,7 @@ test('visual: account screens at phone and desktop widths in both themes', async
   await dialog
     .getByRole('combobox', { name: 'Category' })
     .selectOption({ label: 'Groceries' })
-  await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('5000')
+  await dialog.getByRole('textbox', { name: 'Monthly limit' }).fill('5000')
   await dialog.getByRole('button', { name: 'Save budget' }).click()
   await expect(dialog).toBeHidden()
   await page.getByRole('button', { name: 'Set budget' }).first().click()
@@ -184,7 +184,7 @@ test('visual: account screens at phone and desktop widths in both themes', async
   await dialog
     .getByRole('combobox', { name: 'Category' })
     .selectOption({ label: 'Transport' })
-  await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('1200')
+  await dialog.getByRole('textbox', { name: 'Monthly limit' }).fill('1200')
   await dialog.getByRole('button', { name: 'Save budget' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('article', { name: 'Transport' })).toBeVisible()

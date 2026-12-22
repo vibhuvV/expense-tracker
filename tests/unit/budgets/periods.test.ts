@@ -541,6 +541,9 @@ function budget(overrides: Partial<BudgetRowLike> = {}): BudgetRowLike {
     categoryColor: '#123456',
     categoryIcon: 'plane',
     categoryIsFixed: false,
+    periodKind: 'monthly',
+    openingCarryMinor: 0,
+    carryCapMinor: null,
     ...overrides,
   }
 }

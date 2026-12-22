@@ -207,6 +207,20 @@ describe('the December fixture at the limit', () => {
       remainingDisplay: '₹0.00',
       reason: AT_LIMIT_REASON,
       categoryIsFixed: false,
+      // BUD-01: a monthly budget carries the period constants, and its text
+      // line is exactly the reason (the connector's monthly wording never
+      // changed).
+      periodKind: 'monthly',
+      baseMinor: POCKET_MONEY,
+      baseDisplay: '₹10,000.00',
+      carryInMinor: 0,
+      carryInDisplay: '₹0.00',
+      carryOutMinor: null,
+      carryOutDisplay: null,
+      annualMonthsElapsed: null,
+      monthlyFundingMinor: null,
+      monthlyFundingDisplay: null,
+      text: AT_LIMIT_REASON,
     })
     expect(row('Travel')).toMatchObject({
       status: 'over',

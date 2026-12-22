@@ -17,6 +17,7 @@ import type {
   BudgetProgress,
   UnbudgetedCategory,
 } from './schema'
+import type { BudgetPeriodKind } from './contracts'
 import type { BudgetPeriodMonth } from './periods'
 import { budgetReason, budgetStatus } from './status'
 
@@ -32,6 +33,12 @@ export interface BudgetRowLike {
   categoryIcon: string
   /** The category's fixed/variable flag (AC2.7) — drives the at-limit wording. */
   categoryIsFixed: boolean
+  /** BUD-01: the row's own period settings, mirrored onto the wire so the
+   * edit dialog can prefill them (the fold carries the derived carry, not
+   * the stored knobs). Monthly rows always carry 0/null (checked in SQL). */
+  periodKind: BudgetPeriodKind
+  openingCarryMinor: number
+  carryCapMinor: number | null
 }
 
 /** One (category, currency) expense total for the month, with the joined
@@ -117,6 +124,10 @@ export function buildBudgetMonth(
       carriesOutMinor: period?.carriesOutMinor ?? null,
       annualMonthsElapsed: period?.annualMonthsElapsed ?? null,
       monthlyFundingMinor: period?.monthlyFundingMinor ?? null,
+      // The governing row's own knobs — the fold derives the carry, the ROW
+      // stores the settings, and the edit dialog prefills from the wire.
+      openingCarryMinor: row.openingCarryMinor,
+      carryCapMinor: row.carryCapMinor,
     }
     return { progress, monthSpent }
   })

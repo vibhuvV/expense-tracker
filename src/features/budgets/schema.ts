@@ -142,10 +142,9 @@ export type BudgetDto = z.infer<typeof budgetDto>
  * compares spend with the right number. For a monthly budget every new field
  * is a constant.
  *
- * The fields are optional IN THE TYPE only so existing BudgetProgress
- * fixtures keep compiling until the UI wave extends them — assemble.ts
- * always puts them on the wire, with the monthly constants for rows without
- * a period fold.
+ * Every field is always on the wire: assemble.ts writes them for every
+ * budget (the monthly constants for rows without a period fold), so readers
+ * can rely on them outright.
  */
 export const budgetProgressDto = z.object({
   /** The effective budget row's id. */
@@ -170,23 +169,28 @@ export const budgetProgressDto = z.object({
     .string()
     .refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
   /** BUD-01 period fields (plan §Contracts, D7) — always on the wire. */
-  periodKind: budgetPeriodKindSchema.optional(),
+  periodKind: budgetPeriodKindSchema,
   /** The configured limit of the row governing the month. */
-  baseMinor: safeAmountMinor.optional(),
+  baseMinor: safeAmountMinor,
   /** Unused allowance brought in: 0 for monthly and annual. */
-  carryInMinor: safeAmountMinor.optional(),
+  carryInMinor: safeAmountMinor,
   /** What flows to the next month; null when the period carries nothing. */
-  carriesOutMinor: safeAmountMinor.nullable().optional(),
+  carriesOutMinor: safeAmountMinor.nullable(),
   /** Annual only: 1–12, the viewed month's number in its year. */
   annualMonthsElapsed: safeAmountMinor
     .nullable()
     .refine(
       (value) => value === null || (value >= 1 && value <= 12),
       'Months elapsed must be between 1 and 12.',
-    )
-    .optional(),
+    ),
   /** Annual only: limit ÷ 12, rounded to the paisa. */
-  monthlyFundingMinor: safeAmountMinor.nullable().optional(),
+  monthlyFundingMinor: safeAmountMinor.nullable(),
+  /** The governing row's stored opening carry (0 except on a run's first
+   * month) — so the edit dialog can show what it would keep or change. */
+  openingCarryMinor: safeAmountMinor,
+  /** The governing row's stored cap, null when uncapped — the edit dialog
+   * prefills it and an emptied field sends `carryCap: null` to clear it. */
+  carryCapMinor: safeAmountMinor.nullable(),
 })
 export type BudgetProgress = z.infer<typeof budgetProgressDto>
 

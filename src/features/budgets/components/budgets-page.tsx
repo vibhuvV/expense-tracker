@@ -80,7 +80,8 @@ export function BudgetsPage({
       month: string
       periodKind: BudgetPeriodKind
       openingCarry?: string
-      carryCap?: string
+      /** Explicit null CLEARS a stored cap (the dialog emptied its field). */
+      carryCap?: string | null
       name: string
     }) =>
       setBudget({
@@ -338,7 +339,7 @@ interface BudgetCardProps {
     month: string
     periodKind: BudgetPeriodKind
     openingCarry?: string
-    carryCap?: string
+    carryCap?: string | null
   }) => Promise<unknown>
   /** Return a user-facing error to keep the confirm dialog open. */
   onRemove: () => Promise<void | string>
@@ -417,15 +418,12 @@ function BudgetCard({
             {rollover && (
               <p className="mt-2 text-sm text-base-content/80">
                 <Money
-                  value={formatMoney(
-                    budget.baseMinor ?? budget.budgetMinor,
-                    budget.currency,
-                  )}
+                  value={formatMoney(budget.baseMinor, budget.currency)}
                   className="font-medium"
                 />{' '}
                 this month +{' '}
                 <Money
-                  value={formatMoney(budget.carryInMinor ?? 0, budget.currency)}
+                  value={formatMoney(budget.carryInMinor, budget.currency)}
                   className="font-medium"
                 />{' '}
                 carried in ={' '}
