@@ -6,7 +6,15 @@ import { page } from 'vitest/browser'
 import type { CategoryDto } from '../../src/features/categories/schema'
 import { budgetReason } from '../../src/features/budgets/status'
 import { BudgetsPage } from '../../src/features/budgets/components/budgets-page'
+import {
+  budgetMonthOptions,
+  budgetPreviewLine,
+  defaultPeriodMonth,
+  integerPercent,
+  openingCarryVisible,
+} from '../../src/features/budgets/client/period-form'
 import { budgetsKeys } from '../../src/features/budgets/client/queries'
+import { mulDivRound } from '../../src/lib/money'
 import type {
   BudgetCoverage,
   BudgetMonth,
@@ -90,6 +98,13 @@ const expenseCategories: CategoryDto[] = [
   },
 ]
 
+/**
+ * Every period field is REQUIRED here (BUD-01 task 4.7): assemble.ts always
+ * puts them on the wire, so a fixture that omits one no longer mirrors what
+ * the server sends. The type still declares them optional (schema.ts is the
+ * wire's source of truth and is another wave's file) — this helper is the
+ * tightened fixture the brief asks for.
+ */
 type BudgetFields = Pick<
   BudgetProgress,
   | 'id'
@@ -99,18 +114,52 @@ type BudgetFields = Pick<
   | 'spentMinor'
   | 'remainingMinor'
 > &
-  Partial<Pick<BudgetProgress, 'categoryIsFixed'>>
+  Partial<
+    Pick<
+      BudgetProgress,
+      | 'categoryIsFixed'
+      | 'budgetMinor'
+      | 'periodKind'
+      | 'baseMinor'
+      | 'carryInMinor'
+      | 'carriesOutMinor'
+      | 'annualMonthsElapsed'
+      | 'monthlyFundingMinor'
+    >
+  >
 
 const budgetRow = (partial: BudgetFields): BudgetProgress => {
-  const budgetMinor = 500_000
+  const periodKind = partial.periodKind ?? 'monthly'
+  const baseMinor = partial.baseMinor ?? 500_000
+  const carryInMinor = partial.carryInMinor ?? 0
+  // The allowance (D7): monthly and annual → base; rollover → carry + base.
+  const budgetMinor =
+    partial.budgetMinor ??
+    (periodKind === 'rollover' ? baseMinor + carryInMinor : baseMinor)
   const categoryIsFixed = partial.categoryIsFixed ?? false
+  const period =
+    periodKind === 'monthly' ? undefined : { periodKind, carryInMinor }
   return {
     categoryColor: '#22c55e',
     categoryIcon: 'shopping-cart',
     currency: 'INR',
-    budgetMinor,
     effectiveFrom: `${MONTH}-01`,
     ...partial,
+    budgetMinor,
+    baseMinor,
+    carryInMinor,
+    periodKind,
+    carriesOutMinor:
+      partial.carriesOutMinor ??
+      (periodKind === 'rollover'
+        ? Math.max(0, budgetMinor - partial.spentMinor)
+        : null),
+    annualMonthsElapsed:
+      partial.annualMonthsElapsed ??
+      (periodKind === 'annual' ? Number(MONTH.slice(5, 7)) : null),
+    monthlyFundingMinor:
+      partial.monthlyFundingMinor ??
+      (periodKind === 'annual' ? mulDivRound(baseMinor, 1, 12) : null),
     // The server composes the reason from these same fields (status.ts);
     // the fixture uses that function so the page is never re-deriving it.
     categoryIsFixed,
@@ -119,6 +168,7 @@ const budgetRow = (partial: BudgetFields): BudgetProgress => {
       budgetMinor,
       'INR',
       categoryIsFixed,
+      period,
     ),
   }
 }
@@ -163,6 +213,56 @@ const overBudget = budgetRow({
   status: 'over',
   spentMinor: 600_000, // 120 % — a real overrun
   remainingMinor: -100_000,
+})
+
+// BUD-01 period fixtures — the plan's readers table, in paise:
+// base 5,000 + carry-in 10,000 = 15,000 allowance (the travel fixture).
+const rolloverBudget = budgetRow({
+  id: 'budget-rollover',
+  categoryId: GROCERIES,
+  categoryName: 'Groceries',
+  status: 'ok',
+  spentMinor: 1_090_000,
+  remainingMinor: 410_000,
+  periodKind: 'rollover',
+  baseMinor: 500_000,
+  carryInMinor: 1_000_000,
+})
+const rolloverOverBudget = budgetRow({
+  id: 'budget-rollover-over',
+  categoryId: GROCERIES,
+  categoryName: 'Groceries',
+  status: 'over',
+  spentMinor: 1_599_182, // the plan's "first month over" figure
+  remainingMinor: -99_182,
+  periodKind: 'rollover',
+  baseMinor: 500_000,
+  carryInMinor: 1_000_000,
+  carriesOutMinor: 0,
+})
+const rolloverCappedBudget = budgetRow({
+  id: 'budget-rollover-capped',
+  categoryId: GROCERIES,
+  categoryName: 'Groceries',
+  status: 'ok',
+  spentMinor: 700_000,
+  remainingMinor: 800_000,
+  periodKind: 'rollover',
+  baseMinor: 500_000,
+  carryInMinor: 1_000_000,
+  carriesOutMinor: 500_000, // a cap clips what flows on
+})
+const annualBudget = budgetRow({
+  id: 'budget-annual',
+  categoryId: GROCERIES,
+  categoryName: 'Groceries',
+  status: 'ok',
+  spentMinor: 1_200_000, // YEAR TO DATE (D7)
+  remainingMinor: 4_800_000,
+  periodKind: 'annual',
+  baseMinor: 6_000_000, // ₹60,000 for the year
+  annualMonthsElapsed: 3,
+  monthlyFundingMinor: 500_000, // about ₹5,000 a month
 })
 
 /** The roadmap's December coverage: 79.66 % of ₹53,583.05 is budgeted. */
@@ -335,6 +435,109 @@ test('an over card does not repeat its overrun as a reason', async () => {
   await expect.element(card.getByText(/over the/)).not.toBeInTheDocument()
 })
 
+test('BUD-01: a rollover card breaks the allowance into its parts and points forward', async () => {
+  renderBudgets({ budgets: [rolloverBudget] })
+
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect
+    .element(
+      card.getByText(
+        /₹5,000\.00 this month \+ ₹10,000\.00 carried in = ₹15,000\.00 allowance/,
+      ),
+    )
+    .toBeVisible()
+  await expect
+    .element(card.getByText(/Spent ₹10,900\.00 of ₹15,000\.00/))
+    .toBeVisible()
+  await expect
+    .element(card.getByText(/₹4,100\.00 left · carries forward/))
+    .toBeVisible()
+  // The standing line (AC8.9) rides on every rollover card.
+  await expect
+    .element(
+      card.getByText(
+        'Carried allowance is permission to spend, not money set aside.',
+      ),
+    )
+    .toBeVisible()
+})
+
+test('BUD-01: an over rollover card says nothing carries to next month', async () => {
+  renderBudgets({ budgets: [rolloverOverBudget] })
+
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect
+    .element(card.getByText(/₹991\.82 over — nothing carries to next month/))
+    .toBeVisible()
+  // The carry still broke the allowance down.
+  await expect.element(card.getByText(/₹10,000\.00 carried in/)).toBeVisible()
+})
+
+test('BUD-01: a cap clipping the carry-out is named on the card', async () => {
+  renderBudgets({ budgets: [rolloverCappedBudget] })
+
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect
+    .element(
+      card.getByText(/₹8,000\.00 left · ₹5,000\.00 carries forward \(capped\)/),
+    )
+    .toBeVisible()
+})
+
+test('BUD-01: an annual card shows year-to-date use, pace and the elapsed gap', async () => {
+  renderBudgets({ budgets: [annualBudget] })
+
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect
+    .element(
+      card.getByText(
+        /₹12,000\.00 of ₹60,000\.00 used this year · 3 of 12 months elapsed/,
+      ),
+    )
+    .toBeVisible()
+  await expect.element(card.getByText(/₹48,000\.00 left/)).toBeVisible()
+  // Pace: the funding figure plus the used-versus-elapsed percentages,
+  // display-rounded only — the status itself came from the server.
+  await expect
+    .element(
+      card.getByText(
+        /About ₹5,000\.00 a month · 20% used · 25% of the year elapsed/,
+      ),
+    )
+    .toBeVisible()
+  // No rollover copy on an annual card.
+  await expect.element(card.getByText(/carried in/)).not.toBeInTheDocument()
+  await expect
+    .element(
+      card.getByText(
+        'Carried allowance is permission to spend, not money set aside.',
+      ),
+    )
+    .not.toBeInTheDocument()
+})
+
+test('BUD-01: a future month is labelled projected', async () => {
+  renderBudgets({ month: '2026-07', budgets: [rolloverBudget] })
+
+  const card = page.getByRole('article', { name: 'Groceries' })
+  await expect
+    .element(card.getByText('Projected', { exact: true }))
+    .toBeVisible()
+  await expect
+    .element(
+      card.getByText('Projected — the allowance assumes no further spend.'),
+    )
+    .toBeVisible()
+
+  cleanup()
+  // The current month carries no such label.
+  renderBudgets({ budgets: [rolloverBudget] })
+  const currentCard = page.getByRole('article', { name: 'Groceries' })
+  await expect
+    .element(currentCard.getByText('Projected', { exact: true }))
+    .not.toBeInTheDocument()
+})
+
 test("AC8.5: the page states how much of the month's spending has a budget, and what budgets never count", async () => {
   renderBudgets({ coverage })
 
@@ -430,6 +633,7 @@ test('AC8.5: the unbudgeted one-click set saves the raw amount and invalidates b
       categoryId: EATING_OUT,
       amount: '2,000', // the RAW string — the server parses it
       month: MONTH,
+      periodKind: 'monthly', // the one-click set is the plain monthly budget
     },
   })
   const invalidated = invalidateSpy.mock.calls.map((call) => call[0]?.queryKey)
@@ -483,8 +687,7 @@ test('AC8.1: remove asks for confirmation and reports the removal', async () => 
     .toBeVisible()
 })
 
-test('AC8.1: the set-budget dialog saves against the viewed month', async () => {
-  renderBudgets({ budgets: [okBudget] })
+const setBudgetResolved = () =>
   vi.mocked(setBudget).mockResolvedValue({
     id: 'budget-new',
     categoryId: GROCERIES,
@@ -496,26 +699,344 @@ test('AC8.1: the set-budget dialog saves against the viewed month', async () => 
     updatedAt: '2026-06-15T00:00:00.000Z',
   })
 
+test('AC8.1: the set-budget dialog saves against the viewed month, monthly by default', async () => {
+  renderBudgets({ budgets: [okBudget] })
+  setBudgetResolved()
+
   await page.getByRole('button', { name: 'Set budget' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Set budget' })
   await expect.element(dialog).toBeVisible()
+  // Monthly is the default period, with its one line of help; the carry
+  // fields belong to rollover only and stay hidden.
   await expect
-    .element(dialog.getByText(/Monthly limit for June 2026/))
+    .element(dialog.getByRole('radio', { name: /^Monthly/ }))
+    .toBeChecked()
+  await expect
+    .element(dialog.getByText('Resets every month — what today’s budgets do.'))
+    .toBeVisible()
+  await expect
+    .element(dialog.getByRole('textbox', { name: 'Opening carry-in' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(
+      dialog.getByRole('textbox', {
+        name: 'Cap on carried allowance (optional)',
+      }),
+    )
+    .not.toBeInTheDocument()
+
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOptions(GROCERIES)
+  await dialog.getByRole('textbox', { name: 'Monthly limit' }).fill('5000')
+  await expect
+    .element(
+      dialog.getByText(
+        'From June 2026: ₹5,000.00 a month = ₹5,000.00 allowance.',
+      ),
+    )
+    .toBeVisible()
+  await dialog.getByRole('button', { name: 'Save budget' }).click()
+
+  expect(setBudget).toHaveBeenCalledWith({
+    data: {
+      categoryId: GROCERIES,
+      amount: '5000',
+      month: MONTH,
+      periodKind: 'monthly',
+    },
+  })
+  await expect
+    .element(page.getByText('Budget saved for Groceries.'))
+    .toBeVisible()
+})
+
+test('BUD-01: switching to rollover defaults to July, shows the carry fields, and sends them', async () => {
+  renderBudgets({ budgets: [okBudget] })
+  setBudgetResolved()
+
+  await page.getByRole('button', { name: 'Set budget' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Set budget' })
+  await dialog.getByRole('radio', { name: /Carry forward/ }).click()
+
+  // D5: a period switch applies from the NEXT month; the labelled select
+  // carries the choice ("July 2026" among its options).
+  const month = dialog.getByRole('combobox', { name: 'Applies from' })
+  await expect.element(month).toHaveValue('2026-07')
+  expect(
+    [...(month.element() as HTMLSelectElement).querySelectorAll('option')].map(
+      (option) => option.textContent,
+    ),
+  ).toContain('July 2026')
+  await expect
+    .element(
+      dialog.getByText(
+        'Unused allowance this budget starts with — only for the first month of a carry-forward run.',
+      ),
+    )
     .toBeVisible()
 
   await dialog
     .getByRole('combobox', { name: 'Category' })
     .selectOptions(GROCERIES)
   await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('5000')
-  await expect.element(dialog.getByText(/Sets a limit of/)).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'Opening carry-in' }).fill('2000')
+  await expect
+    .element(
+      dialog.getByText(
+        'From July 2026: ₹5,000.00 a month + ₹2,000.00 carried in = ₹7,000.00 allowance.',
+      ),
+    )
+    .toBeVisible()
   await dialog.getByRole('button', { name: 'Save budget' }).click()
 
+  // An untouched, empty cap is omitted — the server inherits — while the
+  // typed opening carry travels as the RAW string.
   expect(setBudget).toHaveBeenCalledWith({
-    data: { categoryId: GROCERIES, amount: '5000', month: MONTH },
+    data: {
+      categoryId: GROCERIES,
+      amount: '5000',
+      month: '2026-07',
+      periodKind: 'rollover',
+      openingCarry: '2000',
+    },
   })
   await expect
     .element(page.getByText('Budget saved for Groceries.'))
     .toBeVisible()
+})
+
+test('BUD-01: switching to annual defaults to next January and previews the funding figure', async () => {
+  renderBudgets({ budgets: [okBudget] })
+  setBudgetResolved()
+
+  await page.getByRole('button', { name: 'Set budget' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Set budget' })
+  await dialog.getByRole('radio', { name: /^Annual/ }).click()
+
+  // D6/AC8.8: next January (choosing the current year is deliberate); the
+  // carry fields belong to rollover only.
+  await expect
+    .element(dialog.getByRole('combobox', { name: 'Applies from' }))
+    .toHaveValue('2027-01')
+  await expect
+    .element(dialog.getByRole('textbox', { name: 'Opening carry-in' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(
+      dialog.getByRole('textbox', {
+        name: 'Cap on carried allowance (optional)',
+      }),
+    )
+    .not.toBeInTheDocument()
+
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOptions(GROCERIES)
+  await dialog.getByRole('textbox', { name: 'Annual limit' }).fill('60000')
+  await expect
+    .element(
+      dialog.getByText(
+        'From January 2027: ₹60,000.00 for the year — about ₹5,000.00 a month.',
+      ),
+    )
+    .toBeVisible()
+  await dialog.getByRole('button', { name: 'Save budget' }).click()
+
+  expect(setBudget).toHaveBeenCalledWith({
+    data: {
+      categoryId: GROCERIES,
+      amount: '60000',
+      month: '2027-01',
+      periodKind: 'annual',
+    },
+  })
+})
+
+test('BUD-01: a cap is sent on a rollover budget', async () => {
+  renderBudgets({ budgets: [okBudget] })
+  setBudgetResolved()
+
+  await page.getByRole('button', { name: 'Set budget' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Set budget' })
+  await dialog.getByRole('radio', { name: /Carry forward/ }).click()
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOptions(GROCERIES)
+  await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('5000')
+  await dialog
+    .getByRole('textbox', { name: 'Cap on carried allowance (optional)' })
+    .fill('10000')
+  await dialog.getByRole('button', { name: 'Save budget' }).click()
+
+  expect(setBudget).toHaveBeenCalledWith({
+    data: {
+      categoryId: GROCERIES,
+      amount: '5000',
+      month: '2026-07',
+      periodKind: 'rollover',
+      carryCap: '10000',
+    },
+  })
+})
+
+test('BUD-01: a server refusal on the opening carry lands next to the field', async () => {
+  renderBudgets({ budgets: [okBudget] })
+  const message =
+    'An opening carry is only for the first month of a carry-forward run.'
+  vi.mocked(setBudget).mockRejectedValue(
+    Response.json(
+      {
+        code: 'VALIDATION',
+        message,
+        requestId: 'test-request',
+        fieldErrors: { openingCarry: message },
+      },
+      { status: 422 },
+    ),
+  )
+
+  await page.getByRole('button', { name: 'Set budget' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Set budget' })
+  await dialog.getByRole('radio', { name: /Carry forward/ }).click()
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOptions(GROCERIES)
+  await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('5000')
+  await dialog.getByRole('textbox', { name: 'Opening carry-in' }).fill('8000')
+  await dialog.getByRole('button', { name: 'Save budget' }).click()
+
+  const carry = dialog.getByRole('textbox', { name: 'Opening carry-in' })
+  await expect.element(carry).toHaveAttribute('aria-invalid', 'true')
+  await expect.element(dialog.getByText(message)).toBeVisible()
+})
+
+test('BUD-01: editing a rollover budget prefills the base, keeps June and the period', async () => {
+  renderBudgets({ budgets: [rolloverBudget] })
+  setBudgetResolved()
+
+  await page.getByRole('button', { name: 'Edit Groceries budget' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit budget' })
+  await expect
+    .element(dialog.getByRole('radio', { name: /Carry forward/ }))
+    .toBeChecked()
+  // AC8.3: an amount edit keeps the viewed month — no D5 jump.
+  await expect
+    .element(dialog.getByRole('combobox', { name: 'Applies from' }))
+    .toHaveValue(MONTH)
+  // The input holds the BASE limit, never the carried allowance.
+  await expect
+    .element(dialog.getByRole('textbox', { name: 'Monthly amount' }))
+    .toHaveValue('₹5,000.00')
+  await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('6000')
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+
+  // No openingCarry travels: the field was shown but never typed into, so
+  // the run's stored opening carry is inherited, not overwritten.
+  expect(setBudget).toHaveBeenCalledWith({
+    data: {
+      categoryId: GROCERIES,
+      amount: '6000',
+      month: MONTH,
+      periodKind: 'rollover',
+    },
+  })
+})
+
+test('BUD-01 helpers: D5/D6 month defaults, run-start visibility, preview lines', () => {
+  expect(defaultPeriodMonth('monthly', '2026-06')).toBe('2026-07')
+  expect(defaultPeriodMonth('rollover', '2026-06')).toBe('2026-07')
+  expect(defaultPeriodMonth('annual', '2026-06')).toBe('2027-01')
+  expect(defaultPeriodMonth('annual', '2026-12')).toBe('2027-01')
+
+  // Create mode: every rollover month starts a run.
+  expect(
+    openingCarryVisible({
+      editing: false,
+      viewedMonth: '2026-06',
+      chosenMonth: '2026-06',
+    }),
+  ).toBe(true)
+  // Provable mid-run: the month before the chosen one is the viewed month,
+  // governed by the very rollover row being edited.
+  expect(
+    openingCarryVisible({
+      editing: true,
+      budgetPeriodKind: 'rollover',
+      viewedMonth: '2026-06',
+      chosenMonth: '2026-07',
+    }),
+  ).toBe(false)
+  // In doubt (two months forward, or a same-month edit) → show the field.
+  expect(
+    openingCarryVisible({
+      editing: true,
+      budgetPeriodKind: 'rollover',
+      viewedMonth: '2026-06',
+      chosenMonth: '2026-08',
+    }),
+  ).toBe(true)
+  expect(
+    openingCarryVisible({
+      editing: true,
+      budgetPeriodKind: 'rollover',
+      viewedMonth: '2026-06',
+      chosenMonth: '2026-06',
+    }),
+  ).toBe(true)
+
+  // The options horizon always reaches next January.
+  expect(budgetMonthOptions('2026-06', '2026-06')).toContain('2027-01')
+
+  expect(
+    budgetPreviewLine({
+      periodKind: 'monthly',
+      amountMinor: 500_000,
+      openingCarryMinor: 0,
+      month: '2026-06',
+      currency: 'INR',
+    }),
+  ).toBe('From June 2026: ₹5,000.00 a month = ₹5,000.00 allowance.')
+  expect(
+    budgetPreviewLine({
+      periodKind: 'rollover',
+      amountMinor: 500_000,
+      openingCarryMinor: 1_000_000,
+      month: '2026-07',
+      currency: 'INR',
+    }),
+  ).toBe(
+    'From July 2026: ₹5,000.00 a month + ₹10,000.00 carried in = ₹15,000.00 allowance.',
+  )
+  expect(
+    budgetPreviewLine({
+      periodKind: 'annual',
+      amountMinor: 6_000_000,
+      openingCarryMinor: 0,
+      month: '2027-01',
+      currency: 'INR',
+      yearToDate: { year: '2026', spentMinor: 1_200_000 },
+    }),
+  ).toBe(
+    'From January 2027: ₹60,000.00 for the year — about ₹5,000.00 a month. ₹12,000.00 is already spent in 2026 (year to date).',
+  )
+  expect(
+    budgetPreviewLine({
+      periodKind: 'annual',
+      amountMinor: 6_000_000,
+      openingCarryMinor: 0,
+      month: '2027-01',
+      currency: 'INR',
+    }),
+  ).toBe(
+    'From January 2027: ₹60,000.00 for the year — about ₹5,000.00 a month.',
+  )
+
+  // Display-only percentages, integer-exact (mulDivRound semantics).
+  expect(integerPercent(1_200_000, 6_000_000)).toBe(20)
+  expect(integerPercent(3, 12)).toBe(25)
+  expect(integerPercent(1_234_567, 6_000_000)).toBe(21) // 20.576… → 21
+  expect(integerPercent(500, 0)).toBe(0)
 })
 
 test('AC8.6: with no budgets and no unbudgeted spending the page shows the empty state', async () => {

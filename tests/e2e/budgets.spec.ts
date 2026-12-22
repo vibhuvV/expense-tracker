@@ -47,7 +47,7 @@ test('set a budget, see it track spending to its limit, then remove it (AC8.1/AC
   await dialog.getByRole('combobox', { name: 'Category' }).selectOption({
     label: 'Groceries',
   })
-  await dialog.getByRole('textbox', { name: 'Monthly amount' }).fill('5000')
+  await dialog.getByRole('textbox', { name: 'Monthly limit' }).fill('5000')
   await dialog.getByRole('button', { name: 'Save budget' }).click()
   await expect(dialog).toBeHidden()
 

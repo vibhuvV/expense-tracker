@@ -20,7 +20,7 @@ import { TooltipButton } from '../../../components/tooltip-button'
 import { addDays } from '../../../lib/dates'
 import { formatMoney, parseAmount } from '../../../lib/money'
 import { useDateFormat } from '../../../hooks/use-date-format'
-import { formatDay } from '../../../components/format'
+import { formatDay, monthOf } from '../../../components/format'
 import { getCategoryIcon } from '../../categories/client/appearance'
 import type { CategoryDto } from '../../categories/schema'
 import {
@@ -777,6 +777,22 @@ export const TransactionDialog = forwardRef<
                         ))}
                       </div>
                       <ErrorText id={`${id}-date-error`} message={error} />
+                      {/* BUD-01 D11: a non-blocking heads-up for a date in
+                          an earlier month than the dialog's "today" (the
+                          server-provided day, like everywhere else). Derived
+                          allowance means backdated edits recalculate later
+                          months the moment they are read — the user should
+                          know before saving, but saving stays allowed. */}
+                      {monthOf(field.state.value) < monthOf(today) && (
+                        <p
+                          role="status"
+                          className="text-sm text-warning wrap-anywhere"
+                        >
+                          This date is in a closed month. Past reports and any
+                          carried budget allowance from that month onward are
+                          recalculated.
+                        </p>
+                      )}
                     </div>
                   )
                 }}

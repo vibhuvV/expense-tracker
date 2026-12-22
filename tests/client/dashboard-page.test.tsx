@@ -499,6 +499,83 @@ test('FIN-02: the strip labels a budget paid exactly to its limit At limit — n
     .not.toBeInTheDocument()
 })
 
+test('BUD-01: the strip says when a rollover fraction includes carried-in allowance', async () => {
+  renderDashboard({
+    budgets: {
+      month: MONTH,
+      budgets: [
+        {
+          ...budgetsFixture.budgets[0]!,
+          id: 'budget-rollover',
+          periodKind: 'rollover',
+          baseMinor: 500_000,
+          carryInMinor: 1_000_000,
+          budgetMinor: 1_500_000,
+          spentMinor: 1_090_000,
+          remainingMinor: 410_000,
+          status: 'ok',
+          carriesOutMinor: 410_000,
+          annualMonthsElapsed: null,
+          monthlyFundingMinor: null,
+          reason:
+            '₹4,100.00 left of the ₹15,000.00 allowance (₹10,000.00 carried in).',
+        },
+      ],
+      unbudgeted: [],
+      coverage: [],
+    },
+  })
+
+  const strip = page.getByRole('region', { name: 'Budgets for June 2026' })
+  await expect
+    .element(strip.getByText('includes ₹10,000.00 carried in'))
+    .toBeVisible()
+  await expect.element(strip.getByText('year to date')).not.toBeInTheDocument()
+})
+
+test('BUD-01: the strip frames an annual budget as year to date', async () => {
+  renderDashboard({
+    budgets: {
+      month: MONTH,
+      budgets: [
+        {
+          ...budgetsFixture.budgets[0]!,
+          id: 'budget-annual',
+          periodKind: 'annual',
+          baseMinor: 6_000_000,
+          carryInMinor: 0,
+          budgetMinor: 6_000_000,
+          spentMinor: 1_200_000, // year to date
+          remainingMinor: 4_800_000,
+          status: 'ok',
+          carriesOutMinor: null,
+          annualMonthsElapsed: 3,
+          monthlyFundingMinor: 500_000,
+          reason:
+            '₹48,000.00 left of the ₹60,000.00 annual budget (year to date).',
+        },
+      ],
+      unbudgeted: [],
+      coverage: [],
+    },
+  })
+
+  const strip = page.getByRole('region', { name: 'Budgets for June 2026' })
+  await expect.element(strip.getByText('year to date')).toBeVisible()
+  await expect.element(strip.getByText(/carried in/)).not.toBeInTheDocument()
+})
+
+test('BUD-01: a monthly budget keeps the bare strip line — no period framing', async () => {
+  renderDashboard()
+
+  const strip = page.getByRole('region', { name: 'Budgets for June 2026' })
+  await expect
+    .element(strip.getByRole('progressbar', { name: 'Groceries: Warning' }))
+    .toBeVisible()
+  await expect.element(strip.getByText(/carried in/)).not.toBeInTheDocument()
+  await expect.element(strip.getByText('year to date')).not.toBeInTheDocument()
+})
+
 test('Phase 6: the goals widget shows active goals and links out', async () => {
   const { onSeeAllGoals } = renderDashboard()
 

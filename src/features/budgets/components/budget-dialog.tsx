@@ -1,27 +1,81 @@
 import { useForm } from '@tanstack/react-form'
 import { Plus } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type Ref } from 'react'
 import { z } from 'zod'
 
-import { Money } from '../../../components/money'
 import { Modal } from '../../../components/modal'
 import { formatMonthHeading } from '../../../components/format'
 import { formatMoney, parseAmount } from '../../../lib/money'
+import { budgetPeriodKindSchema, type BudgetPeriodKind } from '../contracts'
+import {
+  budgetMonthOptions,
+  budgetPreviewLine,
+  defaultPeriodMonth,
+  openingCarryVisible,
+} from '../client/period-form'
 import { readBudgetError } from '../client/request-error'
 import { setBudgetInput, type BudgetProgress } from '../schema'
 
 /**
- * The dialog validates the RAW draft (the amount is still the user's
- * string) against the feature contract's own field schemas — one source
- * of truth, no duplicated messages. The `.in` half of the amount pipe
+ * The dialog validates the RAW draft (the amounts are still the user's
+ * strings) against the feature contract's own field schemas — one source
+ * of truth, no duplicated messages. The `.in` half of each amount pipe
  * keeps the contract's checks and messages but drops the TRANSFORM (the
- * same reasoning as the transaction dialog): the raw string must reach
- * the server, where the schema parses it into paise exactly once.
+ * same reasoning as the transaction dialog): the raw strings must reach
+ * the server, where the schema parses them into paise exactly once.
+ * An empty cap string means "leave the cap as it is" — the server inherits
+ * omitted fields — so it bypasses the contract's amount checks.
  */
+/**
+ * The cap field holds a string (empty = leave the cap as it is), while the
+ * contract's carryCap input also admits null to CLEAR — a type the form
+ * never has. Delegating to the contract schema via safeParse keeps every
+ * rejection message single-sourced; the empty string bypasses it.
+ */
+const carryCapDraft = z.string().superRefine((value, ctx) => {
+  if (value === '') return
+  const parsed = setBudgetInput.shape.carryCap.unwrap().in.safeParse(value)
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      ctx.addIssue({ code: 'custom', message: issue.message })
+    }
+  }
+})
+
 const draftSchema = z.strictObject({
   categoryId: setBudgetInput.shape.categoryId,
   amount: setBudgetInput.shape.amount.in,
+  month: setBudgetInput.shape.month.unwrap(),
+  periodKind: budgetPeriodKindSchema,
+  openingCarry: setBudgetInput.shape.openingCarry.unwrap().in,
+  carryCap: carryCapDraft,
 })
+
+/**
+ * The period radio's copy (AC8.7–AC8.9, plan §Readers): one line of help
+ * each, always visible — touch users get no hover explanations.
+ */
+const PERIOD_OPTIONS: ReadonlyArray<{
+  kind: BudgetPeriodKind
+  label: string
+  help: string
+}> = [
+  {
+    kind: 'monthly',
+    label: 'Monthly',
+    help: 'Resets every month — what today’s budgets do.',
+  },
+  {
+    kind: 'rollover',
+    label: 'Carry forward',
+    help: 'Unused allowance carries into the next month.',
+  },
+  {
+    kind: 'annual',
+    label: 'Annual',
+    help: 'One limit for the calendar year, measured year to date.',
+  },
+]
 
 /** One pickable category for create mode (an active expense category). */
 export interface BudgetCategoryOption {
@@ -30,19 +84,41 @@ export interface BudgetCategoryOption {
 }
 
 interface BudgetDialogProps {
-  /** The month the budget takes effect from (the page's URL month). */
+  /** The month the page is viewing — the dialog's starting month. */
   month: string
+  /** The current month ("today") — the earliest month the server accepts. */
+  currentMonth: string
   /** Active expense categories — create mode only (edit fixes the row). */
   categories?: BudgetCategoryOption[]
   /** Present → edit that budget's amount; absent → create a new one. */
   budget?: BudgetProgress
   disabled?: boolean
   /**
-   * Receives the validated draft: the amount stays the RAW user string —
-   * the page's mutation hands it to setBudget, whose schema parses it.
+   * Receives the validated draft: the amounts stay the RAW user strings —
+   * the page's mutation hands them to setBudget, whose schema parses them.
+   * `openingCarry` travels only when its field was shown AND typed into
+   * (an untouched field inherits the row's stored carry), `carryCap` only
+   * when non-empty.
    */
-  onSave: (value: { categoryId: string; amount: string }) => Promise<unknown>
+  onSave: (value: {
+    categoryId: string
+    amount: string
+    month: string
+    periodKind: BudgetPeriodKind
+    openingCarry?: string
+    carryCap?: string
+  }) => Promise<unknown>
 }
+
+/** Server field errors this dialog can place next to their field. */
+const INLINE_FIELDS = [
+  'amount',
+  'categoryId',
+  'month',
+  'periodKind',
+  'openingCarry',
+  'carryCap',
+]
 
 function fieldError(errors: readonly unknown[]): string | undefined {
   for (const error of errors) {
@@ -73,16 +149,72 @@ function ErrorText({ id, message }: { id: string; message?: string }) {
   )
 }
 
+function AmountInput({
+  id,
+  label,
+  inputRef,
+  value,
+  error,
+  errorId,
+  placeholder,
+  onBlur,
+  onChange,
+}: {
+  id: string
+  label: string
+  inputRef?: Ref<HTMLInputElement>
+  value: string
+  error?: string
+  errorId: string
+  placeholder: string
+  onBlur: () => void
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="block text-sm font-medium">
+        {label}
+      </label>
+      <div className="relative">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-sm text-base-content/60"
+        >
+          ₹
+        </span>
+        <input
+          ref={inputRef}
+          id={id}
+          className="input w-full pl-8 tabular-nums"
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder={placeholder}
+          value={value}
+          aria-invalid={!!error}
+          aria-describedby={error ? errorId : undefined}
+          onBlur={onBlur}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </div>
+      <ErrorText id={errorId} message={error} />
+    </div>
+  )
+}
+
 /**
- * Set/edit budget dialog (AC8.1/AC8.3). Trigger-based like the category
- * dialog: the trigger opens the native <dialog> synchronously inside the
- * click (the pattern the transaction dialog documents for Chromium radio
- * clicks). One value per month — the dialog states the month it applies
- * to; the server refuses past months, the client mirrors that with a
- * disabled note.
+ * Set/edit budget dialog (AC8.1/AC8.3, BUD-01 AC8.7/AC8.8). Trigger-based
+ * like the category dialog: the trigger opens the native <dialog>
+ * synchronously inside the click (the pattern the transaction dialog
+ * documents for Chromium radio clicks). The period radios follow D5/D6:
+ * switching the period moves the "Applies from" month to the next month
+ * (annual: the next January), an amount edit keeps the chosen month, and
+ * an explicit pick always wins. The preview is composed client-side from
+ * the typed figures assuming no further spend — the server's fold stays
+ * the source of truth for real months.
  */
 export function BudgetDialog({
   month,
+  currentMonth,
   categories = [],
   budget,
   disabled,
@@ -92,10 +224,17 @@ export function BudgetDialog({
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const amountInput = useRef<HTMLInputElement>(null)
+  const openingCarryInput = useRef<HTMLInputElement>(null)
+  const carryCapInput = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<string>()
   const [fields, setFields] = useState<Record<string, string>>({})
+  // The opening carry travels only when the user typed into the field:
+  // an untouched '0' must never overwrite a stored opening carry (the wire
+  // does not carry one to prefill — see openingCarryVisible).
+  const [carryTouched, setCarryTouched] = useState(false)
   const editing = budget !== undefined
   const title = editing ? 'Edit budget' : 'Set budget'
+  const monthOptions = budgetMonthOptions(currentMonth, month)
   const clearField = (name: string) => {
     if (fields[name]) setFields((previous) => ({ ...previous, [name]: '' }))
     if (message) setMessage(undefined)
@@ -104,7 +243,13 @@ export function BudgetDialog({
   const form = useForm({
     defaultValues: {
       categoryId: budget?.categoryId ?? '',
-      amount: budget ? formatMoney(budget.budgetMinor, budget.currency) : '',
+      amount: budget
+        ? formatMoney(budget.baseMinor ?? budget.budgetMinor, budget.currency)
+        : '',
+      month,
+      periodKind: budget?.periodKind ?? 'monthly',
+      openingCarry: '0',
+      carryCap: '',
     },
     // A submit click must always revalidate fresh (see transaction-dialog):
     // a latched stale onBlur error would flip canSubmit false and make the
@@ -116,8 +261,26 @@ export function BudgetDialog({
     onSubmit: async ({ value }) => {
       setMessage(undefined)
       setFields({})
+      const showCarry =
+        value.periodKind === 'rollover' &&
+        openingCarryVisible({
+          editing,
+          budgetPeriodKind: budget?.periodKind,
+          viewedMonth: month,
+          chosenMonth: value.month,
+        })
+      const payload: Parameters<typeof onSave>[0] = {
+        categoryId: value.categoryId,
+        amount: value.amount,
+        month: value.month,
+        periodKind: value.periodKind,
+      }
+      if (showCarry && carryTouched) payload.openingCarry = value.openingCarry
+      if (value.periodKind === 'rollover' && value.carryCap.trim() !== '') {
+        payload.carryCap = value.carryCap
+      }
       try {
-        await onSave({ categoryId: value.categoryId, amount: value.amount })
+        await onSave(payload)
         dialog.current?.close()
       } catch (error) {
         const details = await readBudgetError(
@@ -128,24 +291,69 @@ export function BudgetDialog({
         setFields(details.fields)
         if (
           reported.length === 0 ||
-          reported.some((field) => !['amount', 'categoryId'].includes(field))
+          reported.some((field) => !INLINE_FIELDS.includes(field))
         ) {
           setMessage(details.message)
         }
-        if (details.fields.amount) {
+        const focusTarget = details.fields.amount
+          ? amountInput
+          : details.fields.openingCarry
+            ? openingCarryInput
+            : details.fields.carryCap
+              ? carryCapInput
+              : undefined
+        if (focusTarget) {
           requestAnimationFrame(() => {
-            if (dialog.current?.open) amountInput.current?.focus()
+            if (dialog.current?.open) focusTarget.current?.focus()
           })
         }
       }
     },
   })
 
+  /**
+   * D5/D6: a period switch moves the effective month to its default (the
+   * next month; annual the next January) and resets the carry fields, so
+   * a value typed for a rollover month never leaks into another period.
+   * The month stays user-editable afterwards; an amount edit never moves
+   * it (AC8.3).
+   */
+  const switchPeriod = (next: BudgetPeriodKind) => {
+    clearField('periodKind')
+    clearField('openingCarry')
+    clearField('carryCap')
+    form.setFieldValue('month', defaultPeriodMonth(next, month), {
+      dontUpdateMeta: true,
+    })
+    form.setFieldValue('openingCarry', '0', { dontUpdateMeta: true })
+    form.setFieldValue('carryCap', '', { dontUpdateMeta: true })
+    setCarryTouched(false)
+    form.setFieldValue('periodKind', next, { dontUpdateMeta: true })
+  }
+
+  /**
+   * The draft a fresh open starts from — built from the CURRENT props, not
+   * the mount-time form defaults: the page can navigate months without
+   * remounting this component, and the dialog must always open on the
+   * month being viewed.
+   */
+  const draftFor = () => ({
+    categoryId: budget?.categoryId ?? '',
+    amount: budget
+      ? formatMoney(budget.baseMinor ?? budget.budgetMinor, budget.currency)
+      : '',
+    month,
+    periodKind: budget?.periodKind ?? 'monthly',
+    openingCarry: '0',
+    carryCap: '',
+  })
+
   const open = () => {
     if (disabled || form.state.isSubmitting) return
-    form.reset()
+    form.reset(draftFor())
     setMessage(undefined)
     setFields({})
+    setCarryTouched(false)
     dialog.current?.showModal()
     amountInput.current?.focus()
   }
@@ -160,7 +368,9 @@ export function BudgetDialog({
             className={`btn ${editing ? 'btn-ghost btn-sm' : 'btn-primary'}`}
             aria-disabled={disabled || submitting || undefined}
             aria-haspopup="dialog"
-            aria-label={budget ? `Edit ${budget.categoryName} budget` : undefined}
+            aria-label={
+              budget ? `Edit ${budget.categoryName} budget` : undefined
+            }
             onClick={open}
           >
             {!editing && <Plus aria-hidden="true" className="size-4" />}
@@ -214,11 +424,12 @@ export function BudgetDialog({
       >
         <div className="space-y-4">
           <p className="text-sm text-base-content/70">
-            Monthly limit for <strong>{formatMonthHeading(month)}</strong>
             {editing ? (
-              <> — applies to {budget.categoryName}.</>
+              <>
+                Applies to <strong>{budget.categoryName}</strong>.
+              </>
             ) : (
-              <> — one value per category.</>
+              <>One value per expense category.</>
             )}
           </p>
           {message && (
@@ -229,6 +440,45 @@ export function BudgetDialog({
           <form.Subscribe selector={(state) => state.isSubmitting}>
             {(submitting) => (
               <fieldset disabled={submitting} className="min-w-0 space-y-4">
+                <form.Subscribe selector={(state) => state.values.periodKind}>
+                  {(periodKind) => (
+                    <fieldset className="space-y-1">
+                      <legend className="block text-sm font-medium">
+                        Period
+                      </legend>
+                      <div className="space-y-1">
+                        {PERIOD_OPTIONS.map((option) => (
+                          <label
+                            key={option.kind}
+                            className={`flex cursor-pointer items-start gap-2 rounded-field border px-3 py-2 text-sm ${
+                              periodKind === option.kind
+                                ? 'border-primary bg-primary/5'
+                                : 'border-base-300'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name={`${id}-period`}
+                              value={option.kind}
+                              className="radio radio-primary radio-sm mt-0.5"
+                              checked={periodKind === option.kind}
+                              onChange={() => switchPeriod(option.kind)}
+                            />
+                            <span>
+                              <span className="font-medium">
+                                {option.label}
+                              </span>
+                              <span className="block text-xs text-base-content/70">
+                                {option.help}
+                              </span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  )}
+                </form.Subscribe>
+
                 {!editing && (
                   <form.Field
                     name="categoryId"
@@ -280,70 +530,209 @@ export function BudgetDialog({
                   </form.Field>
                 )}
 
-                <form.Field
-                  name="amount"
-                  validators={{
-                    onBlur: setBudgetInput.shape.amount.in,
-                  }}
-                >
+                <form.Field name="month">
                   {(field) => {
-                    const error =
-                      fields.amount || fieldError(field.state.meta.errors)
-                    let preview: string | undefined
-                    try {
-                      preview = formatMoney(
-                        parseAmount(field.state.value),
-                        budget?.currency ?? 'INR',
-                      )
-                    } catch {
-                      // Instant-feedback preview only; the schema reports why.
-                    }
+                    const error = fields.month
                     return (
                       <div className="space-y-1">
                         <label
-                          htmlFor={`${id}-amount`}
+                          htmlFor={`${id}-month`}
                           className="block text-sm font-medium"
                         >
-                          Monthly amount
+                          Applies from
                         </label>
-                        <div className="relative">
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-sm text-base-content/60"
-                          >
-                            ₹
-                          </span>
-                          <input
-                            ref={amountInput}
-                            id={`${id}-amount`}
-                            className="input w-full pl-8 tabular-nums"
-                            inputMode="decimal"
-                            autoComplete="off"
-                            placeholder="e.g. 5,000"
-                            value={field.state.value}
-                            aria-invalid={!!error}
-                            aria-describedby={
-                              error ? `${id}-amount-error` : undefined
-                            }
-                            onBlur={field.handleBlur}
-                            onChange={(event) => {
-                              clearField('amount')
-                              field.handleChange(event.target.value)
-                            }}
-                          />
-                        </div>
-                        {preview && !error && (
-                          <p className="text-sm text-base-content/60">
-                            Sets a limit of{' '}
-                            <Money value={preview} className="font-medium" />{' '}
-                            per month
-                          </p>
-                        )}
-                        <ErrorText id={`${id}-amount-error`} message={error} />
+                        <select
+                          id={`${id}-month`}
+                          className="select w-full min-w-0"
+                          value={field.state.value}
+                          aria-invalid={!!error}
+                          aria-describedby={
+                            error ? `${id}-month-error` : undefined
+                          }
+                          onChange={(event) => {
+                            clearField('month')
+                            field.handleChange(event.target.value)
+                          }}
+                        >
+                          {monthOptions.map((option) => (
+                            <option key={option} value={option}>
+                              {formatMonthHeading(option)}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="text-xs text-base-content/70">
+                          Changes apply from this month; earlier months keep
+                          what they had.
+                        </p>
+                        <ErrorText id={`${id}-month-error`} message={error} />
                       </div>
                     )
                   }}
                 </form.Field>
+
+                <form.Subscribe selector={(state) => state.values.periodKind}>
+                  {(periodKind) => (
+                    <form.Field
+                      name="amount"
+                      validators={{
+                        onBlur: setBudgetInput.shape.amount.in,
+                      }}
+                    >
+                      {(field) => {
+                        const error =
+                          fields.amount || fieldError(field.state.meta.errors)
+                        return (
+                          /* The label follows the period (plan §Readers):
+                             monthly limit, rollover monthly amount, annual
+                             limit. */
+                          <AmountInput
+                            id={`${id}-amount`}
+                            label={
+                              periodKind === 'monthly'
+                                ? 'Monthly limit'
+                                : periodKind === 'rollover'
+                                  ? 'Monthly amount'
+                                  : 'Annual limit'
+                            }
+                            inputRef={amountInput}
+                            value={field.state.value}
+                            error={error}
+                            errorId={`${id}-amount-error`}
+                            placeholder="e.g. 5,000"
+                            onBlur={field.handleBlur}
+                            onChange={(next) => {
+                              clearField('amount')
+                              field.handleChange(next)
+                            }}
+                          />
+                        )
+                      }}
+                    </form.Field>
+                  )}
+                </form.Subscribe>
+
+                <form.Subscribe selector={(state) => state.values}>
+                  {(values) => {
+                    // Rollover only, and only when the chosen month starts a
+                    // run (plan §Readers): the helper proves mid-run where it
+                    // can, otherwise the field shows and the server decides.
+                    const showCarry =
+                      values.periodKind === 'rollover' &&
+                      openingCarryVisible({
+                        editing,
+                        budgetPeriodKind: budget?.periodKind,
+                        viewedMonth: month,
+                        chosenMonth: values.month,
+                      })
+                    let preview: string | undefined
+                    try {
+                      preview = budgetPreviewLine({
+                        periodKind: values.periodKind,
+                        amountMinor: parseAmount(values.amount),
+                        openingCarryMinor:
+                          values.periodKind === 'rollover'
+                            ? parseAmount(values.openingCarry)
+                            : 0,
+                        month: values.month,
+                        currency: budget?.currency ?? 'INR',
+                        yearToDate:
+                          editing &&
+                          budget.periodKind === 'annual' &&
+                          budget.baseMinor !== undefined
+                            ? {
+                                spentMinor: budget.spentMinor,
+                                year: month.slice(0, 4),
+                              }
+                            : undefined,
+                      })
+                    } catch {
+                      // Instant-feedback preview only; the schema reports why.
+                    }
+                    return (
+                      <>
+                        {showCarry && (
+                          <form.Field
+                            name="openingCarry"
+                            validators={{
+                              onBlur:
+                                setBudgetInput.shape.openingCarry.unwrap().in,
+                            }}
+                          >
+                            {(field) => {
+                              const error =
+                                fields.openingCarry ||
+                                fieldError(field.state.meta.errors)
+                              return (
+                                <div className="space-y-1">
+                                  <AmountInput
+                                    id={`${id}-opening-carry`}
+                                    label="Opening carry-in"
+                                    inputRef={openingCarryInput}
+                                    value={field.state.value}
+                                    error={error}
+                                    errorId={`${id}-opening-carry-error`}
+                                    placeholder="0"
+                                    onBlur={field.handleBlur}
+                                    onChange={(next) => {
+                                      clearField('openingCarry')
+                                      setCarryTouched(true)
+                                      field.handleChange(next)
+                                    }}
+                                  />
+                                  <p className="text-xs text-base-content/70">
+                                    Unused allowance this budget starts with —
+                                    only for the first month of a carry-forward
+                                    run.
+                                  </p>
+                                </div>
+                              )
+                            }}
+                          </form.Field>
+                        )}
+                        {values.periodKind === 'rollover' && (
+                          <form.Field
+                            name="carryCap"
+                            validators={{ onBlur: carryCapDraft }}
+                          >
+                            {(field) => {
+                              const error =
+                                fields.carryCap ||
+                                fieldError(field.state.meta.errors)
+                              return (
+                                <div className="space-y-1">
+                                  <AmountInput
+                                    id={`${id}-carry-cap`}
+                                    label="Cap on carried allowance (optional)"
+                                    inputRef={carryCapInput}
+                                    value={field.state.value}
+                                    error={error}
+                                    errorId={`${id}-carry-cap-error`}
+                                    placeholder="e.g. 10,000"
+                                    onBlur={field.handleBlur}
+                                    onChange={(next) => {
+                                      clearField('carryCap')
+                                      field.handleChange(next)
+                                    }}
+                                  />
+                                  <p className="text-xs text-base-content/70">
+                                    The most allowance one month may carry
+                                    forward. Leave empty to keep the current
+                                    setting.
+                                  </p>
+                                </div>
+                              )
+                            }}
+                          </form.Field>
+                        )}
+                        {preview && (
+                          <p className="text-sm text-base-content/60">
+                            {preview}
+                          </p>
+                        )}
+                      </>
+                    )
+                  }}
+                </form.Subscribe>
               </fieldset>
             )}
           </form.Subscribe>

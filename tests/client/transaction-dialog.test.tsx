@@ -502,3 +502,66 @@ test('an edit retains the saved classification until a different category is sel
   await category.selectOptions(FOOD)
   await expect.element(dialog.getByText(/Included in savings\./)).toBeVisible()
 })
+
+const CLOSED_MONTH_COPY =
+  'This date is in a closed month. Past reports and any carried budget allowance from that month onward are recalculated.'
+
+test('BUD-01 D11: a closed-month date warns in create mode without blocking the save', async () => {
+  const { onCreate } = renderDialog({ today: '2026-12-11' })
+  await page.getByRole('button', { name: 'Open' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add transaction' })
+  await dialog.getByRole('textbox', { name: 'Amount' }).fill('250')
+  await dialog
+    .getByRole('combobox', { name: 'Category' })
+    .selectOptions(GROCERIES)
+  // Today is not a closed month: no warning.
+  await expect
+    .element(dialog.getByText(CLOSED_MONTH_COPY))
+    .not.toBeInTheDocument()
+
+  // Pick 20 November: the picker opens on December, so step back a month.
+  await dialog.getByRole('textbox', { name: 'Date' }).click()
+  const panel = page.getByRole('dialog', { name: /Choose a date/ })
+  await panel.getByRole('button', { name: 'Go to the Previous Month' }).click()
+  await panel.getByRole('button', { name: '2026-11-20' }).click()
+  await expect.element(dialog.getByText(CLOSED_MONTH_COPY)).toBeVisible()
+
+  // Non-blocking (AC8.10): the past-dated transaction saves normally.
+  await dialog.getByRole('button', { name: 'Add transaction' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(onCreate).toHaveBeenCalledWith(
+    expect.objectContaining({ date: '2026-11-20' }),
+  )
+})
+
+test('BUD-01 D11: the warning hides again once the date is back in the current month', async () => {
+  renderDialog({ today: '2026-12-11' })
+  await page.getByRole('button', { name: 'Open' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add transaction' })
+
+  await dialog.getByRole('textbox', { name: 'Date' }).click()
+  const panel = page.getByRole('dialog', { name: /Choose a date/ })
+  await panel.getByRole('button', { name: 'Go to the Previous Month' }).click()
+  await panel.getByRole('button', { name: '2026-11-20' }).click()
+  await expect.element(dialog.getByText(CLOSED_MONTH_COPY)).toBeVisible()
+
+  await dialog.getByRole('button', { name: 'Today' }).click()
+  await expect
+    .element(dialog.getByText(CLOSED_MONTH_COPY))
+    .not.toBeInTheDocument()
+})
+
+test('BUD-01 D11: editing a saved transaction from a closed month warns too', async () => {
+  renderDialog({
+    today: '2026-12-11',
+    editWith: { ...savedTransaction, date: '2026-11-05' },
+  })
+  await page.getByRole('button', { name: 'Open edit' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit transaction' })
+  await expect.element(dialog.getByText(CLOSED_MONTH_COPY)).toBeVisible()
+
+  await dialog.getByRole('button', { name: 'Today' }).click()
+  await expect
+    .element(dialog.getByText(CLOSED_MONTH_COPY))
+    .not.toBeInTheDocument()
+})

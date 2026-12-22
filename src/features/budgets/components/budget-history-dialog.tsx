@@ -39,6 +39,17 @@ export function BudgetHistoryDialog({
       label: 'Effective from',
       format: dayRevisionValue(style),
     },
+    // BUD-01: the period travels with the row, so its changes read here too.
+    periodKind: { label: 'Period' },
+    openingCarryMinor: {
+      label: 'Opening carry-in',
+      format: moneyRevisionValue(budget.currency),
+    },
+    carryCapMinor: {
+      label: 'Carry cap',
+      format: (value) =>
+        value === null ? 'None' : moneyRevisionValue(budget.currency)(value),
+    },
     archivedAt: { label: 'Archived', format: timestampRevisionValue() },
   }
   return (

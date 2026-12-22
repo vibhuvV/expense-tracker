@@ -15,9 +15,11 @@ import { formatMoney } from '../../../lib/money'
 import { getCategoryIcon } from '../../categories/client/appearance'
 import { categoriesQuery } from '../../categories/client/queries'
 import { BUDGET_STATUS_STYLES } from './budget-status'
+import { integerPercent } from '../client/period-form'
 import { budgetMonthQuery, invalidateBudgets } from '../client/queries'
 import { readBudgetError } from '../client/request-error'
 import { setBudgetInput } from '../schema'
+import type { BudgetPeriodKind } from '../contracts'
 import type {
   BudgetCoverage,
   BudgetProgress,
@@ -67,15 +69,31 @@ export function BudgetsPage({
   const refresh = () => invalidateBudgets(client, userId)
 
   const saveBudget = useMutation({
-    // The RAW amount string travels untouched: setBudget's schema parses
-    // it into paise exactly once, server-side (ADR-0005).
+    // The RAW amount strings travel untouched: setBudget's schema parses
+    // them into paise exactly once, server-side (ADR-0005). The dialog
+    // owns the effective month and period (D5/D6); the one-click set is
+    // explicitly monthly so its "Monthly budget" label never lies — an
+    // omitted period would silently inherit an older row's rollover.
     mutationFn: async (input: {
       categoryId: string
       amount: string
+      month: string
+      periodKind: BudgetPeriodKind
+      openingCarry?: string
+      carryCap?: string
       name: string
     }) =>
       setBudget({
-        data: { categoryId: input.categoryId, amount: input.amount, month },
+        data: {
+          categoryId: input.categoryId,
+          amount: input.amount,
+          month: input.month,
+          periodKind: input.periodKind,
+          ...(input.openingCarry !== undefined
+            ? { openingCarry: input.openingCarry }
+            : {}),
+          ...(input.carryCap !== undefined ? { carryCap: input.carryCap } : {}),
+        },
       }),
     onSuccess: async (_dto, variables) => {
       await refresh()
@@ -147,15 +165,15 @@ export function BudgetsPage({
             ) : (
               <BudgetDialog
                 month={month}
+                currentMonth={currentMonth}
                 categories={pickable}
                 disabled={busy || !canModify}
-                onSave={({ categoryId, amount }) =>
+                onSave={(draft) =>
                   saveBudget.mutateAsync({
-                    categoryId,
-                    amount,
+                    ...draft,
                     name:
                       categories.data?.find(
-                        (category) => category.id === categoryId,
+                        (category) => category.id === draft.categoryId,
                       )?.name ?? 'category',
                   })
                 }
@@ -235,10 +253,11 @@ export function BudgetsPage({
                     canModify={canSetLimit(budget.categoryId)}
                     busy={busy}
                     month={month}
-                    onSave={({ amount }) =>
+                    currentMonth={currentMonth}
+                    projected={month > currentMonth}
+                    onSave={(draft) =>
                       saveBudget.mutateAsync({
-                        categoryId: budget.categoryId,
-                        amount,
+                        ...draft,
                         name: budget.categoryName,
                       })
                     }
@@ -281,6 +300,10 @@ export function BudgetsPage({
                       await saveBudget.mutateAsync({
                         categoryId: category.categoryId,
                         amount,
+                        month,
+                        // The one-click set is the plain monthly budget its
+                        // label promises — never an inherited older period.
+                        periodKind: 'monthly',
                         name: category.categoryName,
                       })
                     }}
@@ -305,7 +328,18 @@ interface BudgetCardProps {
   canModify: boolean
   busy: boolean
   month: string
-  onSave: (value: { categoryId: string; amount: string }) => Promise<unknown>
+  /** The current month — the card's edit dialog anchors its options to it. */
+  currentMonth: string
+  /** True when the viewed month is after the current one (plan §Risks). */
+  projected: boolean
+  onSave: (value: {
+    categoryId: string
+    amount: string
+    month: string
+    periodKind: BudgetPeriodKind
+    openingCarry?: string
+    carryCap?: string
+  }) => Promise<unknown>
   /** Return a user-facing error to keep the confirm dialog open. */
   onRemove: () => Promise<void | string>
 }
@@ -316,6 +350,8 @@ function BudgetCard({
   canModify,
   busy,
   month,
+  currentMonth,
+  projected,
   onSave,
   onRemove,
 }: BudgetCardProps) {
@@ -325,6 +361,8 @@ function BudgetCard({
   const status = BUDGET_STATUS_STYLES[budget.status]
   const over = budget.status === 'over'
   const atLimit = budget.status === 'at_limit'
+  const rollover = budget.periodKind === 'rollover'
+  const annual = budget.periodKind === 'annual'
   // A fixed commitment paid exactly to its limit was the plan, not a
   // squeeze: its badge says so (AC8.4).
   const badge =
@@ -360,6 +398,11 @@ function BudgetCard({
                 {budget.categoryName}
               </h3>
               <span className={`badge badge-sm ${status.badge}`}>{badge}</span>
+              {/* Plan §Risks: a future month's allowance is a projection —
+                  it assumes no further spend. */}
+              {projected && (
+                <span className="badge badge-sm badge-ghost">Projected</span>
+              )}
             </div>
             {/* The browser clamps the fill when spent passes the budget —
                 the ratio never becomes client-side float math. */}
@@ -369,28 +412,106 @@ function BudgetCard({
               max={budget.budgetMinor}
               aria-label={`Budget used for ${budget.categoryName}`}
             />
-            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
-              <span className="text-base-content/80">
-                Spent{' '}
+            {/* BUD-01 (AC8.9): a rollover month names the allowance's parts
+                — the wire's base, carry-in and allowance, printed as-is. */}
+            {rollover && (
+              <p className="mt-2 text-sm text-base-content/80">
                 <Money
-                  value={formatMoney(budget.spentMinor, budget.currency)}
+                  value={formatMoney(
+                    budget.baseMinor ?? budget.budgetMinor,
+                    budget.currency,
+                  )}
                   className="font-medium"
                 />{' '}
-                of{' '}
+                this month +{' '}
+                <Money
+                  value={formatMoney(budget.carryInMinor ?? 0, budget.currency)}
+                  className="font-medium"
+                />{' '}
+                carried in ={' '}
                 <Money
                   value={formatMoney(budget.budgetMinor, budget.currency)}
-                />
-              </span>
+                />{' '}
+                allowance
+              </p>
+            )}
+            <div
+              className={`${rollover ? 'mt-1' : 'mt-2'} flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm`}
+            >
+              {annual ? (
+                <span className="text-base-content/80">
+                  <Money
+                    value={formatMoney(budget.spentMinor, budget.currency)}
+                    className="font-medium"
+                  />{' '}
+                  of{' '}
+                  <Money
+                    value={formatMoney(budget.budgetMinor, budget.currency)}
+                  />{' '}
+                  used this year · {budget.annualMonthsElapsed ?? 1} of 12
+                  months elapsed
+                </span>
+              ) : (
+                <span className="text-base-content/80">
+                  Spent{' '}
+                  <Money
+                    value={formatMoney(budget.spentMinor, budget.currency)}
+                    className="font-medium"
+                  />{' '}
+                  of{' '}
+                  <Money
+                    value={formatMoney(budget.budgetMinor, budget.currency)}
+                  />
+                </span>
+              )}
               {atLimit ? (
                 <span className="text-base-content/60">
                   Fully used — nothing over
                 </span>
               ) : over ? (
-                <span className="font-medium text-error">
-                  Over by{' '}
+                rollover ? (
+                  <span className="font-medium text-error">
+                    <Money
+                      value={formatMoney(
+                        -budget.remainingMinor,
+                        budget.currency,
+                      )}
+                    />{' '}
+                    over — nothing carries to next month
+                  </span>
+                ) : (
+                  <span className="font-medium text-error">
+                    Over by{' '}
+                    <Money
+                      value={formatMoney(
+                        -budget.remainingMinor,
+                        budget.currency,
+                      )}
+                    />
+                  </span>
+                )
+              ) : rollover ? (
+                <span className="text-base-content/60">
                   <Money
-                    value={formatMoney(-budget.remainingMinor, budget.currency)}
-                  />
+                    value={formatMoney(budget.remainingMinor, budget.currency)}
+                  />{' '}
+                  left ·{' '}
+                  {/* A cap can clip what actually flows on (AC8.7): say so
+                      with the wire's carry-out, never recomputed here. */}
+                  {(budget.carriesOutMinor ?? budget.remainingMinor) <
+                  budget.remainingMinor ? (
+                    <>
+                      <Money
+                        value={formatMoney(
+                          budget.carriesOutMinor ?? 0,
+                          budget.currency,
+                        )}
+                      />{' '}
+                      carries forward (capped)
+                    </>
+                  ) : (
+                    'carries forward'
+                  )}
                 </span>
               ) : (
                 <span className="text-base-content/60">
@@ -401,6 +522,32 @@ function BudgetCard({
                 </span>
               )}
             </div>
+            {annual && (
+              <p className="mt-1 text-sm text-base-content/70">
+                About{' '}
+                <Money
+                  value={formatMoney(
+                    budget.monthlyFundingMinor ?? 0,
+                    budget.currency,
+                  )}
+                  className="font-medium"
+                />{' '}
+                a month ·{' '}
+                {integerPercent(budget.spentMinor, budget.budgetMinor)}% used ·{' '}
+                {integerPercent(budget.annualMonthsElapsed ?? 0, 12)}% of the
+                year elapsed
+              </p>
+            )}
+            {rollover && (
+              <p className="mt-1 text-xs text-base-content/60">
+                Carried allowance is permission to spend, not money set aside.
+              </p>
+            )}
+            {projected && (
+              <p className="mt-1 text-xs text-base-content/60">
+                Projected — the allowance assumes no further spend.
+              </p>
+            )}
             {showReason && (
               <p className="mt-1 text-sm text-base-content/70">
                 {budget.reason}
@@ -413,6 +560,7 @@ function BudgetCard({
               <BudgetDialog
                 budget={budget}
                 month={month}
+                currentMonth={currentMonth}
                 disabled={busy}
                 onSave={onSave}
               />
