@@ -13,6 +13,7 @@ import {
   type BudgetRowLike,
   type SpentRowLike,
 } from '../../../src/features/budgets/assemble'
+import type { BudgetPeriodMonth } from '../../../src/features/budgets/periods'
 
 const MONTH = '2026-06'
 
@@ -445,5 +446,119 @@ describe('buildBudgetMonth: extreme-magnitude ratio ordering', () => {
     // Both warning (status tie) → the bigger ratio leads.
     expect(view.budgets[0]?.categoryId).toBe('big')
     expect(view.budgets[1]?.categoryId).toBe('small')
+  })
+})
+
+/* ----------------------------------------------------------------------- *
+ * BUD-01: the period fold on the wire (D7) and the AC8.5 coverage fix
+ * ----------------------------------------------------------------------- */
+const ROLLOVER_JUNE: BudgetPeriodMonth = {
+  periodKind: 'rollover',
+  baseMinor: 500_000,
+  budgetMinor: 1_500_000,
+  carryInMinor: 1_000_000,
+  spentMinor: 1_090_000,
+  carriesOutMinor: 410_000,
+  annualMonthsElapsed: null,
+  monthlyFundingMinor: null,
+}
+
+const ANNUAL_JUNE: BudgetPeriodMonth = {
+  periodKind: 'annual',
+  baseMinor: 600_000,
+  budgetMinor: 600_000,
+  carryInMinor: 0,
+  spentMinor: 700_000, // year to date, NOT the month's ₹1,200.00
+  carriesOutMinor: null,
+  annualMonthsElapsed: 6,
+  monthlyFundingMinor: 50_000,
+}
+
+describe('buildBudgetMonth with the period fold (BUD-01, D7)', () => {
+  test('a rollover row carries the fold’s parts and the composed reason', () => {
+    const view = buildBudgetMonth(
+      MONTH,
+      [budget()],
+      [spent({ total: 1_090_000 })],
+      new Map([['food|INR', ROLLOVER_JUNE]]),
+    )
+    expect(view.budgets[0]).toMatchObject({
+      budgetMinor: 1_500_000, // the ALLOWANCE drives the status (D7)
+      spentMinor: 1_090_000,
+      remainingMinor: 410_000,
+      status: 'ok',
+      periodKind: 'rollover',
+      baseMinor: 500_000,
+      carryInMinor: 1_000_000,
+      carriesOutMinor: 410_000,
+      annualMonthsElapsed: null,
+      monthlyFundingMinor: null,
+      reason:
+        '₹4,100.00 left of the ₹15,000.00 allowance (₹10,000.00 carried in).',
+    })
+  })
+
+  test('an annual row reports year-to-date spend without inflating coverage (AC8.5)', () => {
+    const view = buildBudgetMonth(
+      MONTH,
+      [budget({ amountMinor: 600_000 })],
+      [spent({ total: 120_000 })], // the viewed month's spend
+      new Map([['food|INR', ANNUAL_JUNE]]),
+    )
+    expect(view.budgets[0]).toMatchObject({
+      periodKind: 'annual',
+      budgetMinor: 600_000,
+      spentMinor: 700_000, // year to date drives the status/remaining
+      remainingMinor: -100_000,
+      status: 'over',
+      carryInMinor: 0,
+      carriesOutMinor: null,
+      annualMonthsElapsed: 6,
+      monthlyFundingMinor: 50_000,
+      reason: '₹1,000.00 over the ₹6,000.00 annual budget (year to date).',
+    })
+    // Coverage counts the VIEWED MONTH's spend (₹1,200.00), never the
+    // year-to-date ₹7,000.00 the row's spentMinor carries.
+    expect(view.coverage).toEqual([
+      {
+        currency: 'INR',
+        budgetedMinor: 120_000,
+        unbudgetedMinor: 0,
+        coveredPercent: 1,
+      },
+    ])
+  })
+
+  test('a monthly fold entry assembles byte-identically to the constants', () => {
+    const monthly: BudgetPeriodMonth = {
+      periodKind: 'monthly',
+      baseMinor: 100_000,
+      budgetMinor: 100_000,
+      carryInMinor: 0,
+      spentMinor: 80_000,
+      carriesOutMinor: null,
+      annualMonthsElapsed: null,
+      monthlyFundingMinor: null,
+    }
+    const plain = buildBudgetMonth(
+      MONTH,
+      [budget()],
+      [spent({ total: 80_000 })],
+    )
+    const folded = buildBudgetMonth(
+      MONTH,
+      [budget()],
+      [spent({ total: 80_000 })],
+      new Map([['food|INR', monthly]]),
+    )
+    expect(folded).toEqual(plain)
+    expect(plain.budgets[0]).toMatchObject({
+      periodKind: 'monthly',
+      baseMinor: 100_000,
+      carryInMinor: 0,
+      carriesOutMinor: null,
+      annualMonthsElapsed: null,
+      monthlyFundingMinor: null,
+    })
   })
 })

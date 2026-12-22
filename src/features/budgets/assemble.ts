@@ -61,43 +61,67 @@ export function buildBudgetMonth(
   // BUD-01 (task 4.3): the pure period fold's results, keyed
   // `${categoryId}|${currency}` like spentByKey. Optional — without it
   // every budget reads monthly (allowance = the row's amount, spent = the
-  // month's total), exactly as before this feature existed.
+  // month's total), exactly as before this feature existed. The read path
+  // only ever passes entries for rollover/annual rows, so monthly rows
+  // assemble byte-identically to the pre-BUD-01 output.
   periods?: ReadonlyMap<string, BudgetPeriodMonth>,
 ): BudgetMonth {
   const spentByKey = new Map(
     spentRows.map((row) => [`${row.categoryId}|${row.currency}`, row.total]),
   )
-  const budgets = budgetRows
-    .map((row): BudgetProgress => {
-      // The fold overrides the allowance (rollover carry-in, annual limit)
-      // and the spend (month or year to date) for its (category, currency);
-      // D7: the status is computed against the allowance either way.
-      const period = periods?.get(`${row.categoryId}|${row.currency}`)
-      const budgetMinor = period?.budgetMinor ?? row.amountMinor
-      const spent = period
-        ? period.spentMinor
-        : (spentByKey.get(`${row.categoryId}|${row.currency}`) ?? 0)
-      return {
-        id: row.id,
-        categoryId: row.categoryId,
-        categoryName: row.categoryName,
-        categoryColor: row.categoryColor,
-        categoryIcon: row.categoryIcon,
-        currency: row.currency,
+  // One derived row per budget: the wire DTO plus the VIEWED MONTH's spend
+  // for coverage (AC8.5). An annual row's spentMinor is year to date and
+  // must not inflate the month figure, so annual rows take their month
+  // spend straight from the month aggregate; the other kinds already
+  // report exactly the month as spent.
+  const derived = budgetRows.map((row) => {
+    const key = `${row.categoryId}|${row.currency}`
+    const period = periods?.get(key)
+    const monthSpent =
+      period?.periodKind === 'annual'
+        ? (spentByKey.get(key) ?? 0)
+        : period
+          ? period.spentMinor
+          : (spentByKey.get(key) ?? 0)
+    const budgetMinor = period?.budgetMinor ?? row.amountMinor
+    const spent = period ? period.spentMinor : (spentByKey.get(key) ?? 0)
+    const progress: BudgetProgress = {
+      id: row.id,
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      categoryColor: row.categoryColor,
+      categoryIcon: row.categoryIcon,
+      currency: row.currency,
+      budgetMinor,
+      spentMinor: spent,
+      remainingMinor: sumMinor(budgetMinor, -spent),
+      status: budgetStatus(spent, budgetMinor),
+      reason: budgetReason(
+        spent,
         budgetMinor,
-        spentMinor: spent,
-        remainingMinor: sumMinor(budgetMinor, -spent),
-        status: budgetStatus(spent, budgetMinor),
-        reason: budgetReason(
-          spent,
-          budgetMinor,
-          row.currency,
-          row.categoryIsFixed,
-        ),
-        categoryIsFixed: row.categoryIsFixed,
-        effectiveFrom: row.effectiveFrom,
-      }
-    })
+        row.currency,
+        row.categoryIsFixed,
+        period
+          ? {
+              periodKind: period.periodKind,
+              carryInMinor: period.carryInMinor,
+            }
+          : undefined,
+      ),
+      categoryIsFixed: row.categoryIsFixed,
+      effectiveFrom: row.effectiveFrom,
+      // BUD-01 period fields: the fold's parts, or the monthly constants.
+      periodKind: period?.periodKind ?? 'monthly',
+      baseMinor: period?.baseMinor ?? row.amountMinor,
+      carryInMinor: period?.carryInMinor ?? 0,
+      carriesOutMinor: period?.carriesOutMinor ?? null,
+      annualMonthsElapsed: period?.annualMonthsElapsed ?? null,
+      monthlyFundingMinor: period?.monthlyFundingMinor ?? null,
+    }
+    return { progress, monthSpent }
+  })
+  const budgets = derived
+    .map((d) => d.progress)
     .sort(
       (a, b) =>
         // Most-urgent first: over budgets, then at limit, then warnings,
@@ -140,14 +164,23 @@ export function buildBudgetMonth(
     month,
     budgets,
     unbudgeted,
-    coverage: buildCoverage(budgets, unbudgeted),
+    coverage: buildCoverage(
+      derived.map((d) => ({
+        currency: d.progress.currency,
+        spentMinor: d.monthSpent,
+      })),
+      unbudgeted,
+    ),
   }
 }
 
 /**
- * Budget coverage per currency (AC8.5), summed straight off the two lists
- * the page renders — so the figure can never disagree with them. A currency
- * appears when it has a budget or unbudgeted spend.
+ * Budget coverage per currency (AC8.5), summed from the budgeted rows'
+ * VIEWED-MONTH spend and the unbudgeted list the page renders — so the
+ * figure can never disagree with them. A currency appears when it has a
+ * budget or unbudgeted spend. (BUD-01: the month figure, not the DTO's
+ * `spentMinor`, so an annual budget's year-to-date spend never inflates
+ * the coverage of the month being viewed.)
  *
  * Two ways a currency reports no share rather than a misleading one:
  * - `coveredPercent` is null unless both parts are non-negative and add up
@@ -159,7 +192,7 @@ export function buildBudgetMonth(
  *   budgets page — every per-budget figure above is unaffected.
  */
 function buildCoverage(
-  budgets: BudgetProgress[],
+  budgetedSpends: Array<{ currency: string; spentMinor: number }>,
   unbudgeted: UnbudgetedCategory[],
 ): BudgetCoverage[] {
   // A null part means the running total has left the safe integer range.
@@ -176,8 +209,8 @@ function buildCoverage(
     part[kind] = part[kind] === null ? null : addMinor(part[kind], amount)
     parts.set(currency, part)
   }
-  for (const budget of budgets)
-    add(budget.currency, 'budgeted', budget.spentMinor)
+  for (const spend of budgetedSpends)
+    add(spend.currency, 'budgeted', spend.spentMinor)
   for (const row of unbudgeted) add(row.currency, 'unbudgeted', row.spentMinor)
 
   const coverage: BudgetCoverage[] = []

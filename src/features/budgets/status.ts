@@ -24,6 +24,7 @@
  * would be wrong at the boundary — 0.8 is not exactly representable.
  */
 import { formatMoney, sumMinor } from '../../lib/money'
+import type { BudgetPeriodKind } from './contracts'
 import type { BudgetStatus } from './schema'
 
 export const BUDGET_WARNING_NUMERATOR = 4 // 4/5 = 80 %
@@ -63,30 +64,74 @@ export function budgetStatus(
   return 'ok'
 }
 
+/** The period context the reason's wording needs (BUD-01): the kind and,
+ * for a rollover month, the carry folded into the allowance. Absent (or
+ * `monthly`) means the plain monthly wording, unchanged. */
+export interface BudgetReasonPeriod {
+  periodKind: BudgetPeriodKind
+  /** The carry-in included in the allowance (rollover months, else 0). */
+  carryInMinor: number
+}
+
 /**
  * The plain-language reason for one budget's status (AC8.2): final text,
  * composed here on the server so every reader — the budgets page, MCP —
  * shows the same words instead of recomposing its own. A fixed commitment
  * (the category's `is_fixed` flag — FIN-02 D3) that lands exactly on its
  * limit was planned, so it reads "Paid in full" rather than "fully used".
+ *
+ * BUD-01: with a rollover/annual `period` the sentence composes the period
+ * into the words — a rollover month names its carried-in amount and notes
+ * that nothing carries forward once the allowance is gone; an annual month
+ * frames spend as year to date. Without a period (or for `monthly`) the
+ * wording is BYTE-IDENTICAL to the pre-BUD-01 text.
  */
 export function budgetReason(
   spentMinor: number,
   budgetMinor: number,
   currency: string,
   categoryIsFixed: boolean,
+  period?: BudgetReasonPeriod,
 ): string {
   const budget = formatMoney(budgetMinor, currency)
   switch (budgetStatus(spentMinor, budgetMinor)) {
     case 'ok':
+      if (period?.periodKind === 'rollover') {
+        return `${formatMoney(sumMinor(budgetMinor, -spentMinor), currency)} left of the ${budget} allowance (${formatMoney(period.carryInMinor, currency)} carried in).`
+      }
+      if (period?.periodKind === 'annual') {
+        return `${formatMoney(sumMinor(budgetMinor, -spentMinor), currency)} left of the ${budget} annual budget (year to date).`
+      }
       return `${formatMoney(sumMinor(budgetMinor, -spentMinor), currency)} left of ${budget}.`
     case 'warning':
+      if (period?.periodKind === 'rollover') {
+        return `${formatMoney(sumMinor(budgetMinor, -spentMinor), currency)} left of the ${budget} allowance (${formatMoney(period.carryInMinor, currency)} carried in) — 80 % or more used.`
+      }
+      if (period?.periodKind === 'annual') {
+        return `${formatMoney(sumMinor(budgetMinor, -spentMinor), currency)} left of the ${budget} annual budget (year to date) — 80 % or more used.`
+      }
       return `${formatMoney(sumMinor(budgetMinor, -spentMinor), currency)} left of ${budget} — 80 % or more used.`
     case 'at_limit':
+      if (period?.periodKind === 'rollover') {
+        return categoryIsFixed
+          ? `Paid in full — exactly the ${budget} planned. Not an overrun. Nothing carries to next month.`
+          : `Fully used — ${formatMoney(spentMinor, currency)} of the ${budget} allowance. Nothing carries to next month.`
+      }
+      if (period?.periodKind === 'annual') {
+        return categoryIsFixed
+          ? `Paid in full — exactly the ${budget} planned for the year. Not an overrun.`
+          : `Fully used — ${formatMoney(spentMinor, currency)} of the ${budget} annual budget (year to date). Anything more is over.`
+      }
       return categoryIsFixed
         ? `Paid in full — exactly the ${budget} planned. Not an overrun.`
         : `Fully used — ${formatMoney(spentMinor, currency)} of ${budget}. Anything more is over.`
     case 'over':
+      if (period?.periodKind === 'rollover') {
+        return `${formatMoney(sumMinor(spentMinor, -budgetMinor), currency)} over the ${budget} allowance — nothing carries to next month.`
+      }
+      if (period?.periodKind === 'annual') {
+        return `${formatMoney(sumMinor(spentMinor, -budgetMinor), currency)} over the ${budget} annual budget (year to date).`
+      }
       return `${formatMoney(sumMinor(spentMinor, -budgetMinor), currency)} over the ${budget} limit.`
   }
 }

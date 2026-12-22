@@ -163,3 +163,76 @@ describe('budgetReason: the server-composed reason for every state (AC8.2)', () 
     )
   })
 })
+
+describe('budgetReason: period-aware wording (BUD-01)', () => {
+  // The roadmap's health fixture: allowance ₹15,000.00 = carry ₹10,000.00 +
+  // base ₹5,000.00. All amounts below are integer paise of these rupees.
+  const ROLLOVER = {
+    periodKind: 'rollover' as const,
+    carryInMinor: 1_000_000,
+  }
+  const ANNUAL = { periodKind: 'annual' as const, carryInMinor: 0 }
+  const ALLOWANCE = 1_500_000 // ₹15,000.00
+  const YEAR = 6_000_000 // ₹60,000.00
+  const BUDGET = 50_000 // ₹500.00
+
+  test('a monthly context (or none) keeps the plain wording byte-identical', () => {
+    const monthly = { periodKind: 'monthly' as const, carryInMinor: 0 }
+    for (const period of [undefined, monthly]) {
+      expect(budgetReason(30_000, BUDGET, 'INR', false, period)).toBe(
+        '₹200.00 left of ₹500.00.',
+      )
+      expect(budgetReason(BUDGET, BUDGET, 'INR', true, period)).toBe(
+        'Paid in full — exactly the ₹500.00 planned. Not an overrun.',
+      )
+    }
+  })
+
+  test('rollover ok composes the carry into the sentence', () => {
+    expect(budgetReason(1_090_000, ALLOWANCE, 'INR', false, ROLLOVER)).toBe(
+      '₹4,100.00 left of the ₹15,000.00 allowance (₹10,000.00 carried in).',
+    )
+  })
+
+  test('rollover warning keeps the threshold note after the carry', () => {
+    expect(budgetReason(1_250_000, ALLOWANCE, 'INR', false, ROLLOVER)).toBe(
+      '₹2,500.00 left of the ₹15,000.00 allowance (₹10,000.00 carried in) — 80 % or more used.',
+    )
+  })
+
+  test('rollover at limit notes that nothing carries, fixed or not', () => {
+    expect(budgetReason(ALLOWANCE, ALLOWANCE, 'INR', false, ROLLOVER)).toBe(
+      'Fully used — ₹15,000.00 of the ₹15,000.00 allowance. Nothing carries to next month.',
+    )
+    expect(budgetReason(ALLOWANCE, ALLOWANCE, 'INR', true, ROLLOVER)).toBe(
+      'Paid in full — exactly the ₹15,000.00 planned. Not an overrun. Nothing carries to next month.',
+    )
+  })
+
+  test('rollover over reads against the allowance, with the no-carry note', () => {
+    expect(budgetReason(1_599_182, ALLOWANCE, 'INR', false, ROLLOVER)).toBe(
+      '₹991.82 over the ₹15,000.00 allowance — nothing carries to next month.',
+    )
+  })
+
+  test('annual frames spend as year to date', () => {
+    expect(budgetReason(1_200_000, YEAR, 'INR', false, ANNUAL)).toBe(
+      '₹48,000.00 left of the ₹60,000.00 annual budget (year to date).',
+    )
+    expect(budgetReason(4_900_000, YEAR, 'INR', false, ANNUAL)).toBe(
+      '₹11,000.00 left of the ₹60,000.00 annual budget (year to date) — 80 % or more used.',
+    )
+    expect(budgetReason(YEAR, YEAR, 'INR', false, ANNUAL)).toBe(
+      'Fully used — ₹60,000.00 of the ₹60,000.00 annual budget (year to date). Anything more is over.',
+    )
+    expect(budgetReason(6_500_000, YEAR, 'INR', false, ANNUAL)).toBe(
+      '₹5,000.00 over the ₹60,000.00 annual budget (year to date).',
+    )
+  })
+
+  test('annual at limit on a fixed commitment reads paid for the year', () => {
+    expect(budgetReason(YEAR, YEAR, 'INR', true, ANNUAL)).toBe(
+      'Paid in full — exactly the ₹60,000.00 planned for the year. Not an overrun.',
+    )
+  })
+})

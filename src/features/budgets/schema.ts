@@ -17,6 +17,8 @@ import {
   type AmountParseFailure,
 } from '../../lib/money'
 
+import { budgetPeriodKindSchema } from './contracts'
+
 const monthInput = z
   .string()
   .regex(/^\d{4}-(?:0[1-9]|1[0-2])$/, 'Use the YYYY-MM month format.')
@@ -30,6 +32,12 @@ const AMOUNT_MESSAGES: Record<AmountParseFailure, string> = {
   zero: 'Enter an amount greater than zero.',
   range: 'That amount is too large.',
 }
+
+/** The safe-integer paise guard every amount field on the wire carries. */
+const safeAmountMinor = z
+  .number()
+  .int()
+  .refine(Number.isSafeInteger, 'Amount is not a safe integer.')
 
 /**
  * Raw string in → integer paise out. The refine carries the specific
@@ -48,6 +56,55 @@ const amountInput = z
     }
   })
   .transform((value) => parseAmount(value))
+
+/**
+ * The same pipeline, but a plain `0` is ACCEPTED (as 0 paise): an opening
+ * carry-in may legitimately be zero, unlike a budget amount. Every other
+ * parseAmount rejection keeps its usual field message.
+ */
+const amountInputAllowingZero = z
+  .string()
+  .trim()
+  .superRefine((value, ctx) => {
+    try {
+      parseAmount(value)
+    } catch (error) {
+      if (error instanceof AmountParseError && error.reason === 'zero') return
+      const reason = error instanceof AmountParseError ? error.reason : 'format'
+      ctx.addIssue({ code: 'custom', message: AMOUNT_MESSAGES[reason] })
+    }
+  })
+  .transform((value) => {
+    try {
+      return parseAmount(value)
+    } catch (error) {
+      // superRefine already rejected every non-zero failure, so this catch
+      // can only be the zero case.
+      if (error instanceof AmountParseError && error.reason === 'zero') {
+        return 0
+      }
+      throw error
+    }
+  })
+
+/**
+ * The carry ceiling: `null` CLEARS the cap, an amount string sets it. The
+ * amount must be strictly positive (unlike the opening carry, a zero cap is
+ * meaningless) — parsed through the same pipeline so every rejection keeps
+ * its usual field message.
+ */
+const carryCapInput = z
+  .union([z.string().trim(), z.null()])
+  .superRefine((value, ctx) => {
+    if (value === null) return
+    try {
+      parseAmount(value)
+    } catch (error) {
+      const reason = error instanceof AmountParseError ? error.reason : 'format'
+      ctx.addIssue({ code: 'custom', message: AMOUNT_MESSAGES[reason] })
+    }
+  })
+  .transform((value) => (value === null ? null : parseAmount(value)))
 
 /**
  * Budget status over the month (AC8.2, as amended by FIN-02) — see
@@ -76,7 +133,20 @@ export const budgetDto = z.object({
 })
 export type BudgetDto = z.infer<typeof budgetDto>
 
-/** One budgeted category's month view (progress + status, AC8.2). */
+/**
+ * One budgeted category's month view (progress + status, AC8.2). The BUD-01
+ * period fields (D7) carry the allowance's parts: `budgetMinor` IS the
+ * allowance the status was computed against (monthly → base; rollover →
+ * carry-in + base; annual → the limit) and `spentMinor` is the month's spend
+ * (year to date for annual), so a reader that ignores the new fields still
+ * compares spend with the right number. For a monthly budget every new field
+ * is a constant.
+ *
+ * The fields are optional IN THE TYPE only so existing BudgetProgress
+ * fixtures keep compiling until the UI wave extends them — assemble.ts
+ * always puts them on the wire, with the monthly constants for rows without
+ * a period fold.
+ */
 export const budgetProgressDto = z.object({
   /** The effective budget row's id. */
   id: z.string(),
@@ -85,20 +155,11 @@ export const budgetProgressDto = z.object({
   categoryColor: z.string(),
   categoryIcon: z.string(),
   currency: z.string().length(3),
-  budgetMinor: z
-    .number()
-    .int()
-    .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+  budgetMinor: safeAmountMinor,
   /** Spent in the BUDGET's currency only — never summed across currencies. */
-  spentMinor: z
-    .number()
-    .int()
-    .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+  spentMinor: safeAmountMinor,
   /** budget − spent, signed (negative = over). */
-  remainingMinor: z
-    .number()
-    .int()
-    .refine(Number.isSafeInteger, 'Amount is not a safe integer.'),
+  remainingMinor: safeAmountMinor,
   status: budgetStatusSchema,
   /** Final text from the server (status.ts `budgetReason`): why this state. */
   reason: z.string(),
@@ -108,6 +169,24 @@ export const budgetProgressDto = z.object({
   effectiveFrom: z
     .string()
     .refine(isIsoDate, 'Date must be an ISO YYYY-MM-DD.'),
+  /** BUD-01 period fields (plan §Contracts, D7) — always on the wire. */
+  periodKind: budgetPeriodKindSchema.optional(),
+  /** The configured limit of the row governing the month. */
+  baseMinor: safeAmountMinor.optional(),
+  /** Unused allowance brought in: 0 for monthly and annual. */
+  carryInMinor: safeAmountMinor.optional(),
+  /** What flows to the next month; null when the period carries nothing. */
+  carriesOutMinor: safeAmountMinor.nullable().optional(),
+  /** Annual only: 1–12, the viewed month's number in its year. */
+  annualMonthsElapsed: safeAmountMinor
+    .nullable()
+    .refine(
+      (value) => value === null || (value >= 1 && value <= 12),
+      'Months elapsed must be between 1 and 12.',
+    )
+    .optional(),
+  /** Annual only: limit ÷ 12, rounded to the paisa. */
+  monthlyFundingMinor: safeAmountMinor.nullable().optional(),
 })
 export type BudgetProgress = z.infer<typeof budgetProgressDto>
 
@@ -158,15 +237,33 @@ export type BudgetMonth = z.infer<typeof budgetMonthDto>
 
 const categoryId = z.uuid()
 
+/** Target for the history/Trash functions (task 8.5): one budget ROW id.
+ * Moved here from server/validation.ts (BUD-01, task 4.4) — its header
+ * asked for exactly that once schema.ts was next edited. */
+export const budgetIdInput = z.strictObject({ id: z.uuid() })
+export type BudgetIdInput = z.infer<typeof budgetIdInput>
+
 /**
  * Set (create or change) the budget for one category, effective from
  * `month` (AC8.1/AC8.3). `month` defaults to the CURRENT month — the
  * service refuses months before it, so a change can never rewrite history.
+ * When the request SWITCHES the period kind (BUD-01 decision D5), the
+ * default becomes the NEXT month: a mid-month switch has ambiguous carry.
+ *
+ * Period fields (BUD-01, plan §Contracts): omitted fields are inherited
+ * from the row that would otherwise govern the target month (a brand-new
+ * row gets monthly defaults and never copies an opening carry). `carryCap`
+ * takes an amount string to SET the cap or an explicit null to CLEAR it.
  */
 export const setBudgetInput = z.strictObject({
   categoryId,
   amount: amountInput,
   month: monthInput.optional(),
+  periodKind: budgetPeriodKindSchema.optional(),
+  /** Opening carry-in of a rollover run's FIRST month — may be 0. */
+  openingCarry: amountInputAllowingZero.optional(),
+  /** The carry ceiling: an amount string to set it, null to clear it. */
+  carryCap: carryCapInput.optional(),
 })
 export type SetBudgetInput = z.infer<typeof setBudgetInput>
 

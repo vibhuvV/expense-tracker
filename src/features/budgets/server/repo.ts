@@ -15,6 +15,7 @@ import {
   desc,
   eq,
   gte,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -207,6 +208,119 @@ export async function findByCategoryAndMonth(
   return row
 }
 
+/**
+ * The LIVE row governing one category at `monthStart` (BUD-01, plan §Read
+ * path): the greatest effective_from ≤ monthStart that is not archived —
+ * the same as-of rule listEffectiveForMonth applies, for a single category.
+ * Answers "which row governs month M" (field inheritance) and "is this a
+ * run start" (the month-before check for an opening carry).
+ */
+export async function findGoverningRow(
+  scope: Scope,
+  categoryId: string,
+  monthStart: string,
+  tx: BudgetWrite,
+): Promise<BudgetRow | undefined> {
+  const [row] = await tx
+    .select()
+    .from(budgets)
+    .where(
+      ownedFilter(
+        budgets,
+        scope,
+        eq(budgets.categoryId, categoryId),
+        isNull(budgets.archivedAt),
+        sql`${budgets.effectiveFrom} <= ${monthStart}`,
+      ),
+    )
+    // The greatest effective_from ≤ monthStart wins.
+    .orderBy(desc(budgets.effectiveFrom))
+    .limit(1)
+  return row
+}
+
+/**
+ * Non-archived budget rows of the given categories with effective_from ≤
+ * monthStart (BUD-01, plan §Read path): the row history the pure period
+ * fold walks. All columns including the period fields; ordered for a
+ * stable fold input (category, then month). The existing unique index on
+ * (user_id, category_id, effective_from) serves the as-of filter.
+ */
+export async function listHistoryForCategories(
+  scope: Scope,
+  categoryIds: string[],
+  monthStart: string,
+): Promise<BudgetRow[]> {
+  if (categoryIds.length === 0) return []
+  return db
+    .select()
+    .from(budgets)
+    .where(
+      ownedFilter(
+        budgets,
+        scope,
+        inArray(budgets.categoryId, categoryIds),
+        isNull(budgets.archivedAt),
+        sql`${budgets.effectiveFrom} <= ${monthStart}`,
+      ),
+    )
+    .orderBy(asc(budgets.categoryId), asc(budgets.effectiveFrom))
+}
+
+/** One (category, MONTH, currency) expense total (BUD-01, plan §Read path). */
+export interface SpendByCategoryMonthRow {
+  categoryId: string
+  /** `YYYY-MM`, derived in SQL from the transaction date. */
+  month: string
+  currency: string
+  total: number
+}
+
+/**
+ * Signed expense spend grouped by (category, month, currency) inside the
+ * half-open range — the per-month series the period fold consumes. The
+ * same isSpending/soft-delete/archived-category filters as
+ * listSpentByCategory; the month is derived with the insights read model's
+ * to_char(::timestamp) pattern (local midnight — no zone in play).
+ */
+export async function listSpentByCategoryMonth(
+  scope: Scope,
+  range: { start: string; endExclusive: string },
+): Promise<SpendByCategoryMonthRow[]> {
+  const monthExpr = sql<string>`to_char(${transactions.date}::timestamp, 'YYYY-MM')`
+  return db
+    .select({
+      categoryId: categories.id,
+      month: monthExpr,
+      currency: transactions.currency,
+      total: sql<number>`sum(${signedExpenseMinor})::bigint`,
+    })
+    .from(transactions)
+    .innerJoin(
+      categories,
+      and(
+        eq(categories.id, transactions.categoryId),
+        eq(categories.userId, transactions.userId),
+      ),
+    )
+    .where(
+      ownedFilter(
+        transactions,
+        scope,
+        isNull(transactions.deletedAt),
+        isSpending,
+        eq(categories.isArchived, false),
+        gte(transactions.date, range.start),
+        lt(transactions.date, range.endExclusive),
+      ),
+    )
+    .groupBy(
+      categories.id,
+      transactions.currency,
+      sql`to_char(${transactions.date}::timestamp, 'YYYY-MM')`,
+    )
+}
+
 export async function insert(
   scope: Scope,
   values: NewBudget,
@@ -223,7 +337,19 @@ export async function insert(
 export async function updateById(
   scope: Scope,
   id: string,
-  changes: Partial<Pick<NewBudget, 'amountMinor' | 'currency' | 'archivedAt'>> &
+  // BUD-01: the period columns join the change set (task 4.4 — an update
+  // persists periodKind/openingCarryMinor/carryCapMinor with the amount).
+  changes: Partial<
+    Pick<
+      NewBudget,
+      | 'amountMinor'
+      | 'currency'
+      | 'archivedAt'
+      | 'periodKind'
+      | 'openingCarryMinor'
+      | 'carryCapMinor'
+    >
+  > &
     Pick<NewBudget, 'updatedAt'>,
   tx: BudgetWrite,
 ): Promise<BudgetRow | undefined> {
