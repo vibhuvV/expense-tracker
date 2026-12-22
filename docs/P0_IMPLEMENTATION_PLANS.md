@@ -11,9 +11,16 @@ Status: **in progress.** The owner agreed to decisions D1–D11 on 21 December 2
   `phase/12-trust` and merged to `main` on 22 December 2026 (suite
   `tests/server/budget-at-limit.server.test.ts`). **Release A is complete.** FIN-02b (configurable
   threshold) stays optional (`phase/15-budget-threshold`).
-- ▶️ **Next: BUD-01** (`phase/13-budget-periods`, Release B) and **PAY-01** slices a–c
-  (`phase/14-obligations`, Release C) — B and C touch different features and may run concurrently;
-  merge one before the other rebases (they share the MCP files and the dashboard page).
+- ✅ **BUD-01** — rollover and annual budgets ([plan](BUD_01_ROLLOVER_BUDGETS_PLAN.md)), implemented
+  on `phase/13-budget-periods` and merged to `main` on 22 December 2026: period kinds (`monthly` /
+  `rollover` / `annual`), the derived allowance fold ([ADR-0019](DECISIONS/0019-derived-budget-allowance.md)),
+  the closed-month warning, the seeded rollover demo budget, both slices a and b (suites
+  `tests/server/budgets-periods.server.test.ts`, `tests/unit/budgets/periods.test.ts`; the new
+  rollover step in `tests/e2e/budgets.spec.ts`). **Release B is complete.** One review limitation is
+  recorded in the plan's §Risks (the dialog's fresh-switch annual preview cannot show year-to-date
+  spend client-side).
+- ▶️ **Next: PAY-01** slices a–c (`phase/14-obligations`, Release C) — note it shares the MCP files
+  and the dashboard page with the code BUD-01 just changed, so it rebases on this merge.
 
 The roadmap was written from the dashboard, the transaction list and the MCP tools, and says so
 ("not a source-code or UI audit"). Each plan below was written against the code on `main` at `9032bd5`
