@@ -77,7 +77,7 @@ import {
   monthRange,
   todayIn,
 } from '../lib/dates.ts'
-import { MAX_AMOUNT_MINOR, formatMoney } from '../lib/money.ts'
+import { MAX_AMOUNT_MINOR, formatMoney, sumMinor } from '../lib/money.ts'
 import { db, pool } from './client.ts'
 import { ownedFilter, type Scope } from './owned.ts'
 import {
@@ -725,6 +725,8 @@ interface SeededBudget {
   statusWord: string
   budgetMinor: number
   spentMinor: number
+  /** Extra run-summary note, e.g. a rollover budget's carried-in part. */
+  periodNote?: string
 }
 
 /**
@@ -748,7 +750,8 @@ async function seedBudgets(
         minor > 0 && byKindAndName.has(`expense:${name.toLowerCase()}`),
     )
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
-    .slice(0, slots.length)
+    // One extra rank: the fifth category becomes the rollover demo (BUD-01).
+    .slice(0, slots.length + 1)
   if (ranked.length === 0) {
     throw new AppError(
       'VALIDATION',
@@ -788,6 +791,45 @@ async function seedBudgets(
       spentMinor,
       statusWord: statusWord(status),
     })
+  }
+
+  // BUD-01: the fifth-ranked category carries forward, with a small typed
+  // opening carry so the month card shows the allowance breakdown. Fresh or
+  // --force runs always see an empty history, so the row starts its run.
+  const rollover = ranked[slots.length]
+  if (rollover) {
+    const [name, spentMinor] = rollover
+    const baseMinor = budgetAmount('ok', spentMinor) // spend at 50 % of base
+    const openingMinor = 200_000 // ₹2,000 — a small, visible demo carry
+    const allowance = sumMinor(baseMinor, openingMinor)
+    const status = budgetStatus(spentMinor, allowance)
+    if (status !== 'ok') {
+      throw new Error(
+        `seed bug: rollover budget for ${name} computes status "${status}"`,
+      )
+    }
+    await setBudget(
+      scope,
+      {
+        categoryId: byKindAndName.get(`expense:${name.toLowerCase()}`)!,
+        amount: amountString(baseMinor),
+        month: currentMonth,
+        periodKind: 'rollover',
+        openingCarry: amountString(openingMinor),
+      },
+      now,
+    )
+    seeded.push({
+      name,
+      budgetMinor: allowance,
+      spentMinor,
+      statusWord: statusWord(status),
+      periodNote: `carries forward, ${formatMoney(openingMinor, DEFAULT_CURRENCY)} carried in`,
+    })
+  } else {
+    console.log(
+      '  note: fewer than five spending categories — no rollover demo budget seeded.',
+    )
   }
   return seeded
 }
@@ -1162,8 +1204,9 @@ async function main(): Promise<void> {
       seededBudgets
         .map(
           (budget) =>
-            `${budget.name} ${budget.statusWord} ` +
-            `(${formatMoney(budget.budgetMinor, DEFAULT_CURRENCY)} budget vs ` +
+            `${budget.name} ${budget.statusWord}` +
+            (budget.periodNote ? `, ${budget.periodNote}` : '') +
+            ` (${formatMoney(budget.budgetMinor, DEFAULT_CURRENCY)} budget vs ` +
             `${formatMoney(budget.spentMinor, DEFAULT_CURRENCY)} spent)`,
         )
         .join(', ')
