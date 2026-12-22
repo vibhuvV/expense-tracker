@@ -20,6 +20,14 @@
  * never summed across currencies. Dates per ADR-0006: `date` columns are
  * ISO `YYYY-MM-DD` strings; effective_from is always a month's first day
  * (enforced by the check constraint).
+ *
+ * Periods (BUD-01, task 4.2): `period_kind` selects monthly reset (the
+ * default — existing rows keep their behaviour), rollover carry-forward or
+ * annual year coverage; `opening_carry_minor` is the explicit opening
+ * carry-in typed on a run's FIRST rollover row and `carry_cap_minor` its
+ * optional ceiling, with checks keeping both at zero/null on every other
+ * kind. The derived carry itself is never stored — the pure fold in
+ * features/budgets/periods.ts computes it on read (plan decision D4).
  */
 import { sql } from 'drizzle-orm'
 import {
@@ -28,6 +36,7 @@ import {
   check,
   date,
   foreignKey,
+  pgEnum,
   pgTable,
   text,
   timestamp,
@@ -37,6 +46,15 @@ import {
 
 import { users } from './auth'
 import { categories } from './categories'
+// The enum DERIVES from the feature's shared tuple (the recurring pattern):
+// contracts.ts imports only zod, so the schema adds no dependencies and the
+// pgEnum, the Zod contracts and the fold share the exact same union.
+import { BUDGET_PERIOD_KINDS } from '../../features/budgets/contracts'
+
+export const budgetPeriodKindEnum = pgEnum(
+  'budget_period_kind',
+  BUDGET_PERIOD_KINDS,
+)
 
 export const budgets = pgTable(
   'budgets',
@@ -50,6 +68,18 @@ export const budgets = pgTable(
     /** Integer paise (ADR-0005); a plain number in TypeScript. */
     amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
     currency: char('currency', { length: 3 }).notNull(),
+    /** BUD-01: monthly reset (default), rollover carry or annual year. */
+    periodKind: budgetPeriodKindEnum('period_kind')
+      .notNull()
+      .default('monthly'),
+    /** Explicit opening carry-in of a rollover run's FIRST row (BUD-01
+     * rule 3) — typed by the user, never computed; zero elsewhere (checked). */
+    openingCarryMinor: bigint('opening_carry_minor', { mode: 'number' })
+      .notNull()
+      .default(0),
+    /** Ceiling on what a rollover month may carry out; null = uncapped
+     * (only ever set on rollover rows, > 0 when set — both checked). */
+    carryCapMinor: bigint('carry_cap_minor', { mode: 'number' }),
     /** First day of the month this row governs (ADR-0006 ISO string). */
     effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
     /** ADR-0015 soft removal; set by removeBudget, cleared by a re-set. */
@@ -73,9 +103,21 @@ export const budgets = pgTable(
     ),
     // The month-selection query (greatest effective_from ≤ month start,
     // not archived) is served by the unique index above; nothing extra.
+    check('budgets_amount_minor_positive_check', sql`${t.amountMinor} > 0`),
+    // BUD-01 period knobs: the opening carry is never negative, a cap is
+    // positive when present, and carry settings appear on rollover rows
+    // only ("rollover, or opening 0 and no cap").
     check(
-      'budgets_amount_minor_positive_check',
-      sql`${t.amountMinor} > 0`,
+      'budgets_opening_carry_minor_nonnegative_check',
+      sql`${t.openingCarryMinor} >= 0`,
+    ),
+    check(
+      'budgets_carry_cap_minor_positive_check',
+      sql`${t.carryCapMinor} is null or ${t.carryCapMinor} > 0`,
+    ),
+    check(
+      'budgets_carry_only_on_rollover_check',
+      sql`(${t.periodKind} = 'rollover') or (${t.openingCarryMinor} = 0 and ${t.carryCapMinor} is null)`,
     ),
     // A budget is monthly: effective_from must BE a month's first day.
     // The date → timestamp cast is local midnight (no zone in play).

@@ -101,6 +101,10 @@ export async function listEffectiveForMonth(
         categoryId: budgets.categoryId,
         amountMinor: budgets.amountMinor,
         currency: budgets.currency,
+        // BUD-01 period columns (task 4.2): carried on every read.
+        periodKind: budgets.periodKind,
+        openingCarryMinor: budgets.openingCarryMinor,
+        carryCapMinor: budgets.carryCapMinor,
         effectiveFrom: budgets.effectiveFrom,
         archivedAt: budgets.archivedAt,
         createdAt: budgets.createdAt,
@@ -339,6 +343,11 @@ export async function listArchivedWithCategory(
       categoryId: budgets.categoryId,
       amountMinor: budgets.amountMinor,
       currency: budgets.currency,
+      // BUD-01 period columns (task 4.2): carried so the row stays a full
+      // BudgetRow (Trash restore must keep them, plan §Service rules).
+      periodKind: budgets.periodKind,
+      openingCarryMinor: budgets.openingCarryMinor,
+      carryCapMinor: budgets.carryCapMinor,
       effectiveFrom: budgets.effectiveFrom,
       archivedAt: budgets.archivedAt,
       createdAt: budgets.createdAt,

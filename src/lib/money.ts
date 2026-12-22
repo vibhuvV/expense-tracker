@@ -175,3 +175,42 @@ export function sumMinor(...values: number[]): number {
   }
   return total
 }
+
+/* --------------------------------------------------------------------- *
+ * Exact scaling (moved here from the health score for BUD-01, whose
+ * monthly funding divides a limit by 12 — the health score re-exports
+ * mulDivRound so its callers and tests are untouched).
+ * --------------------------------------------------------------------- */
+
+/** Exact product, throwing when it would leave the safe integer range. */
+export function mulGuard(a: number, b: number): number {
+  const product = a * b
+  if (!Number.isSafeInteger(product)) {
+    throw new RangeError(
+      `multiplication left the safe integer range: ${String(a)} × ${String(b)}`,
+    )
+  }
+  return product
+}
+
+/**
+ * round((amount × num) ÷ den) in exact integers — the frequency
+ * conversion's building block (health score) and the monthly funding
+ * split's (budgets, BUD-01). Splits amount into quotient and remainder
+ * so no intermediate exceeds the safe range; throws if the RESULT does
+ * (same philosophy as sumMinor: overflow throws, never silently rounds).
+ */
+export function mulDivRound(amount: number, num: number, den: number): number {
+  if (!Number.isSafeInteger(amount) || den <= 0) {
+    throw new RangeError(
+      'mulDivRound expects a safe integer amount and a positive denominator',
+    )
+  }
+  const whole = Math.floor(amount / den)
+  const remainder = amount % den
+  const scaled = mulGuard(whole, num) + Math.round((remainder * num) / den)
+  if (!Number.isSafeInteger(scaled)) {
+    throw new RangeError('The scaled amount left the safe integer range.')
+  }
+  return scaled
+}

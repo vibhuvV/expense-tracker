@@ -172,6 +172,131 @@ describe('migrate', () => {
       'transactions_payment_check',
     ])
 
+    // BUD-01 (task 4.2): the budgets period columns exist at head with the
+    // migration's types, defaults and nullability, and the new enum and
+    // checks landed beside the existing ones.
+    const periodColumns = await pool.query<{
+      column_name: string
+      data_type: string
+      udt_name: string
+      is_nullable: string
+      column_default: string | null
+    }>(
+      `select column_name, data_type, udt_name, is_nullable, column_default
+       from information_schema.columns
+       where table_schema = $1 and table_name = 'budgets'
+         and column_name in ('period_kind', 'opening_carry_minor', 'carry_cap_minor')
+       order by column_name`,
+      [FRESH],
+    )
+    expect(periodColumns.rows).toEqual([
+      {
+        column_name: 'carry_cap_minor',
+        data_type: 'bigint',
+        udt_name: 'int8',
+        is_nullable: 'YES',
+        column_default: null,
+      },
+      {
+        column_name: 'opening_carry_minor',
+        data_type: 'bigint',
+        udt_name: 'int8',
+        is_nullable: 'NO',
+        column_default: '0',
+      },
+      {
+        column_name: 'period_kind',
+        data_type: 'USER-DEFINED',
+        udt_name: 'budget_period_kind',
+        is_nullable: 'NO',
+        column_default: `'monthly'::budget_period_kind`,
+      },
+    ])
+    const kindLabels = await pool.query<{ enumlabel: string }>(
+      `select e.enumlabel from pg_enum e
+       join pg_type t on t.oid = e.enumtypid
+       join pg_namespace n on n.oid = t.typnamespace
+       where n.nspname = $1 and t.typname = 'budget_period_kind'
+       order by e.enumsortorder`,
+      [FRESH],
+    )
+    expect(kindLabels.rows.map((row) => row.enumlabel)).toEqual([
+      'monthly',
+      'rollover',
+      'annual',
+    ])
+    const budgetChecks = await pool.query<{ conname: string }>(
+      `select c.conname from pg_constraint c
+       join pg_class r on r.oid = c.conrelid
+       join pg_namespace n on n.oid = r.relnamespace
+       where n.nspname = $1 and r.relname = 'budgets' and c.contype = 'c'
+       order by c.conname`,
+      [FRESH],
+    )
+    expect(budgetChecks.rows.map((row) => row.conname)).toEqual([
+      'budgets_amount_minor_positive_check',
+      'budgets_carry_cap_minor_positive_check',
+      'budgets_carry_only_on_rollover_check',
+      'budgets_effective_from_month_start_check',
+      'budgets_opening_carry_minor_nonnegative_check',
+    ])
+
+    // The checks bite: a default (monthly) row is fine, carry settings on
+    // a non-rollover row or out-of-range values are rejected at the
+    // database level, and a rollover row keeps its explicit opening and cap.
+    await pool.query(`
+      insert into users (id, name, email) values ('u', 'Example', 'example@example.test');
+      insert into categories (id, user_id, name, kind, icon, color)
+        values ('c', 'u', 'Food', 'expense', 'tag', '#334455');
+      insert into budgets (id, user_id, category_id, amount_minor, currency, effective_from)
+        values ('budget-monthly', 'u', 'c', 12345, 'INR', '2026-01-01');
+    `)
+    await expect(
+      pool.query(
+        `insert into budgets (id, user_id, category_id, amount_minor, currency, effective_from, period_kind, opening_carry_minor)
+         values ('budget-bad-open', 'u', 'c', 1, 'INR', '2026-02-01', 'monthly', 100)`,
+      ),
+    ).rejects.toThrow(/carry_only_on_rollover_check/)
+    await expect(
+      pool.query(
+        `insert into budgets (id, user_id, category_id, amount_minor, currency, effective_from, period_kind, carry_cap_minor)
+         values ('budget-bad-cap', 'u', 'c', 1, 'INR', '2026-03-01', 'monthly', 5000)`,
+      ),
+    ).rejects.toThrow(/carry_only_on_rollover_check/)
+    await expect(
+      pool.query(
+        `insert into budgets (id, user_id, category_id, amount_minor, currency, effective_from, period_kind, carry_cap_minor)
+         values ('budget-zero-cap', 'u', 'c', 1, 'INR', '2026-04-01', 'rollover', 0)`,
+      ),
+    ).rejects.toThrow(/carry_cap_minor_positive_check/)
+    await expect(
+      pool.query(
+        `insert into budgets (id, user_id, category_id, amount_minor, currency, effective_from, period_kind, opening_carry_minor)
+         values ('budget-negative-open', 'u', 'c', 1, 'INR', '2026-05-01', 'rollover', -1)`,
+      ),
+    ).rejects.toThrow(/opening_carry_minor_nonnegative_check/)
+    await pool.query(
+      `insert into budgets (id, user_id, category_id, amount_minor, currency, effective_from, period_kind, opening_carry_minor, carry_cap_minor)
+       values ('budget-rollover', 'u', 'c', 5000, 'INR', '2026-06-01', 'rollover', 10000, 20000)`,
+    )
+    const rollover = await pool.query<{
+      period_kind: string
+      opening_carry_minor: string
+      carry_cap_minor: string | null
+    }>(
+      `select period_kind,
+              opening_carry_minor::text as opening_carry_minor,
+              carry_cap_minor::text as carry_cap_minor
+       from budgets where id = 'budget-rollover'`,
+    )
+    expect(rollover.rows).toEqual([
+      {
+        period_kind: 'rollover',
+        opening_carry_minor: '10000',
+        carry_cap_minor: '20000',
+      },
+    ])
+
     // A second run is a no-op: nothing pending, nothing re-recorded.
     await migrate(drizzle(pool), config)
     expect(await ledgerOf(pool, FRESH)).toHaveLength(files.length)
@@ -203,6 +328,11 @@ describe('migrate', () => {
           values ('t', 'u', 'expense', 12345, 'INR', '2026-12-01', 'c');
         insert into entity_revisions (id, user_id, entity_type, entity_id, action, diff)
           values ('r', 'u', 'transaction', 't', 'create', '{"amountMinor":{"before":null,"after":12345}}');
+        -- BUD-01: a pre-existing budget row must survive the head migration
+        -- with its values and read as monthly afterwards (AC: existing
+        -- monthly budgets are unchanged by the migration).
+        insert into budgets (id, user_id, category_id, amount_minor, currency, effective_from)
+          values ('budget-1', 'u', 'c', 12345, 'INR', '2026-12-01');
       `)
       const transactionRows =
         'select id, user_id, kind, amount_minor, currency, date, category_id, updated_at from transactions order by id'
@@ -225,6 +355,32 @@ describe('migrate', () => {
           )
         ).rows,
       ).toEqual([{ payment_method: null, card_id: null, is_refund: false }])
+      // BUD-01: the pre-existing budget row keeps its values and reads as
+      // monthly with an empty carry — the defaults, applied row by row.
+      expect(
+        (
+          await pool.query<{
+            id: string
+            amount_minor: string
+            period_kind: string
+            opening_carry_minor: string
+            carry_cap_minor: string | null
+          }>(
+            `select id, amount_minor::text as amount_minor, period_kind,
+                    opening_carry_minor::text as opening_carry_minor,
+                    carry_cap_minor::text as carry_cap_minor
+             from budgets order by id`,
+          )
+        ).rows,
+      ).toEqual([
+        {
+          id: 'budget-1',
+          amount_minor: '12345',
+          period_kind: 'monthly',
+          opening_carry_minor: '0',
+          carry_cap_minor: null,
+        },
+      ])
     } finally {
       await rm(folder, { recursive: true, force: true })
     }

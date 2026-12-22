@@ -113,6 +113,13 @@
       "when": 1797800281177,
       "tag": "0015_investment_reporting",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797934676434,
+      "tag": "0016_typical_ricochet",
+      "breakpoints": true
     }
   ]
 }

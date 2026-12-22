@@ -17,6 +17,7 @@ import type {
   BudgetProgress,
   UnbudgetedCategory,
 } from './schema'
+import type { BudgetPeriodMonth } from './periods'
 import { budgetReason, budgetStatus } from './status'
 
 /** One effective budget row joined with its category's display snapshot. */
@@ -57,13 +58,25 @@ export function buildBudgetMonth(
   month: string,
   budgetRows: BudgetRowLike[],
   spentRows: SpentRowLike[],
+  // BUD-01 (task 4.3): the pure period fold's results, keyed
+  // `${categoryId}|${currency}` like spentByKey. Optional — without it
+  // every budget reads monthly (allowance = the row's amount, spent = the
+  // month's total), exactly as before this feature existed.
+  periods?: ReadonlyMap<string, BudgetPeriodMonth>,
 ): BudgetMonth {
   const spentByKey = new Map(
     spentRows.map((row) => [`${row.categoryId}|${row.currency}`, row.total]),
   )
   const budgets = budgetRows
     .map((row): BudgetProgress => {
-      const spent = spentByKey.get(`${row.categoryId}|${row.currency}`) ?? 0
+      // The fold overrides the allowance (rollover carry-in, annual limit)
+      // and the spend (month or year to date) for its (category, currency);
+      // D7: the status is computed against the allowance either way.
+      const period = periods?.get(`${row.categoryId}|${row.currency}`)
+      const budgetMinor = period?.budgetMinor ?? row.amountMinor
+      const spent = period
+        ? period.spentMinor
+        : (spentByKey.get(`${row.categoryId}|${row.currency}`) ?? 0)
       return {
         id: row.id,
         categoryId: row.categoryId,
@@ -71,13 +84,13 @@ export function buildBudgetMonth(
         categoryColor: row.categoryColor,
         categoryIcon: row.categoryIcon,
         currency: row.currency,
-        budgetMinor: row.amountMinor,
+        budgetMinor,
         spentMinor: spent,
-        remainingMinor: sumMinor(row.amountMinor, -spent),
-        status: budgetStatus(spent, row.amountMinor),
+        remainingMinor: sumMinor(budgetMinor, -spent),
+        status: budgetStatus(spent, budgetMinor),
         reason: budgetReason(
           spent,
-          row.amountMinor,
+          budgetMinor,
           row.currency,
           row.categoryIsFixed,
         ),

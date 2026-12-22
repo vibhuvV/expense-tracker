@@ -75,7 +75,7 @@
  * — reachable only far beyond the amounts parseAmount can produce.
  */
 import { shiftMonth } from '../../lib/dates'
-import { formatMoney, sumMinor } from '../../lib/money'
+import { formatMoney, mulDivRound, mulGuard, sumMinor } from '../../lib/money'
 import {
   healthScoreInputDto,
   type HealthBudgetStatus,
@@ -85,6 +85,14 @@ import {
   type HealthScoreDto,
   type HealthScoreInput,
 } from './schema'
+
+/**
+ * BUD-01 moved `mulDivRound` (with its `mulGuard` helper) to its natural
+ * home in src/lib/money.ts, so budgets can divide a limit into monthly
+ * funding without importing this feature. Re-exported here so this
+ * module's existing callers and tests are untouched.
+ */
+export { mulDivRound }
 
 /**
  * AC16.3: every constant of the formula in one exported object. The
@@ -153,40 +161,10 @@ export const HEALTH_SCORE = {
 type Frequency = HealthScoreInput['rules'][number]['frequency']
 
 /* --------------------------------------------------------------------- *
- * Integer-math helpers (exact, ADR-0005)
+ * Integer-math helpers (exact, ADR-0005): `mulGuard` and `mulDivRound`
+ * now live in src/lib/money.ts (re-exported above); only the helpers
+ * unique to this formula remain here.
  * --------------------------------------------------------------------- */
-
-/** Exact product, throwing when it would leave the safe integer range. */
-function mulGuard(a: number, b: number): number {
-  const product = a * b
-  if (!Number.isSafeInteger(product)) {
-    throw new RangeError(
-      `health-score multiplication left the safe integer range: ${String(a)} × ${String(b)}`,
-    )
-  }
-  return product
-}
-
-/**
- * round((amount × num) ÷ den) in exact integers — the frequency
- * conversion's building block. Splits amount into quotient and remainder
- * so no intermediate exceeds the safe range; throws if the RESULT does
- * (same philosophy as sumMinor: overflow throws, never silently rounds).
- */
-export function mulDivRound(amount: number, num: number, den: number): number {
-  if (!Number.isSafeInteger(amount) || den <= 0) {
-    throw new RangeError(
-      'mulDivRound expects a safe integer amount and a positive denominator',
-    )
-  }
-  const whole = Math.floor(amount / den)
-  const remainder = amount % den
-  const scaled = mulGuard(whole, num) + Math.round((remainder * num) / den)
-  if (!Number.isSafeInteger(scaled)) {
-    throw new RangeError('The scaled amount left the safe integer range.')
-  }
-  return scaled
-}
 
 /** Smallest integer ≥ n ÷ d — exact (remainder test), never a float ceil. */
 function ceilDiv(n: number, d: number): number {
